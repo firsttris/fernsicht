@@ -16,7 +16,7 @@
 set -eu
 
 ffmpeg_version=9.1
-ffmpeg_sha256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+ffmpeg_sha256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 # NVENC/NVDEC API (header only; CUDA is loaded at runtime). 12.1 is the
 # oldest FFmpeg takes: NVENC then works with NVIDIA drivers from 530 on.
 nvcodec_tag=n12.1.14.1
