@@ -13,8 +13,8 @@
 # is less reliable). A prefix already built with this version is kept.
 set -eu
 
-sdl_version=3.4.18
-sdl_sha256=9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
+sdl_version=3.4.22
+sdl_sha256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
 
 cd "$(dirname "$0")/.."
 prefix=$(realpath -m "${1:-target/sdl3}")
