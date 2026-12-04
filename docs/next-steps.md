@@ -40,6 +40,9 @@ From the [performance](performance.md) page, in its recommended order:
 
 ## 4. Features
 
+- **Monitors on several GPUs in one list:** today the client lists and switches between the monitors
+  of the captured card only. Switching to another card means opening its KMS device and an encoder
+  on its GPU.
 - **File transfer** between client and host, and pictures in the clipboard (text works).
 - **Rumble in the web viewer**, more than four controllers, and the DualSense's adaptive triggers
   and lightbar (gyro and touchpad work).

@@ -125,7 +125,7 @@ impl HostDescription {
             EncoderKind::Vaapi { render_node } | EncoderKind::Vulkan { render_node } => {
                 Some(render_node.clone())
             }
-            EncoderKind::Nvenc { .. } => render_nodes(Path::new("/sys"))
+            EncoderKind::Nvenc { .. } => render_nodes(Path::new("/sys"), &CaptureKind::TestPattern)
                 .into_iter()
                 .find(|(_, v)| *v == NVIDIA)
                 .map(|(n, _)| n),

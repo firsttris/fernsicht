@@ -731,21 +731,26 @@ fn read_cursor_image(card: &Card, fb: framebuffer::Handle) -> Result<CursorImage
     result
 }
 
-/// `/dev/dri/card*`, in order.
+/// `/dev/dri/card*`, by number (the host's automatic encoder choice ranks
+/// GPUs in the same order).
 fn list_cards(dir: &Path) -> Vec<PathBuf> {
-    let mut cards: Vec<PathBuf> = std::fs::read_dir(dir)
+    let mut cards: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("card") && n[4..].parse::<u32>().is_ok())
+        .filter_map(|p| {
+            let n = p
+                .file_name()?
+                .to_str()?
+                .strip_prefix("card")?
+                .parse()
+                .ok()?;
+            Some((n, p))
         })
         .collect();
     cards.sort();
-    cards
+    cards.into_iter().map(|(_, p)| p).collect()
 }
 
 /// Converts a CLOCK_MONOTONIC timestamp (what vblank events carry) into an
@@ -1096,12 +1101,22 @@ mod tests {
     fn card_nodes_are_listed_in_order() {
         let dir = std::env::temp_dir().join(format!("fernsicht-dri-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["card1", "renderD128", "card0", "card-x", "by-path"] {
+        for name in [
+            "card10",
+            "card1",
+            "renderD128",
+            "card0",
+            "card-x",
+            "by-path",
+        ] {
             std::fs::write(dir.join(name), "").unwrap();
         }
         let cards = list_cards(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(cards, vec![dir.join("card0"), dir.join("card1")]);
+        assert_eq!(
+            cards,
+            vec![dir.join("card0"), dir.join("card1"), dir.join("card10")]
+        );
         assert!(list_cards(Path::new("/does/not/exist")).is_empty());
     }
 

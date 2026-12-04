@@ -17,7 +17,7 @@ use crate::backends::{
     make_encoder, render_nodes,
 };
 use crate::capture::switch_monitor;
-use crate::config::{EncoderKind, HostDescription, SessionParams, describe_gpu};
+use crate::config::{CaptureKind, EncoderKind, HostDescription, SessionParams, describe_gpu};
 use crate::encode::{Rebuild, encode_loop};
 use crate::health::RepeatedError;
 use crate::link::{Link, UdpLink};
@@ -421,52 +421,121 @@ fn the_stream_takes_the_shape_of_the_monitor_shown() {
     );
 }
 
+/// A GPU in a [`FakeSys`]: PCI address, vendor, card, render node, and
+/// connectors with their `enabled` state.
+type FakeGpu<'a> = (&'a str, &'a str, &'a str, &'a str, &'a [(&'a str, &'a str)]);
+
+/// A stand-in `/sys` with GPUs; removed on drop.
+struct FakeSys(std::path::PathBuf);
+
+impl FakeSys {
+    fn new(gpus: &[FakeGpu]) -> Self {
+        use std::os::unix::fs::symlink;
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let sys = std::env::temp_dir().join(format!("fernsicht-gpus-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&sys);
+        let drm = sys.join("class/drm");
+        for (pci, vendor, card, render, connectors) in gpus {
+            let dev = sys.join("devices/pci").join(pci);
+            std::fs::create_dir_all(&dev).unwrap();
+            std::fs::write(dev.join("vendor"), vendor).unwrap();
+            for node in [card, render] {
+                std::fs::create_dir_all(drm.join(node)).unwrap();
+                symlink(&dev, drm.join(node).join("device")).unwrap();
+            }
+            for (name, state) in *connectors {
+                let connector = drm.join(format!("{card}-{name}"));
+                std::fs::create_dir_all(&connector).unwrap();
+                std::fs::write(connector.join("enabled"), state).unwrap();
+            }
+        }
+        Self(sys)
+    }
+}
+
+impl Drop for FakeSys {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn kms(card: Option<&str>, connector: Option<&str>) -> CaptureKind {
+    CaptureKind::Kms {
+        card: card.map(Into::into),
+        connector: connector.map(Into::into),
+    }
+}
+
 #[test]
 fn the_gpu_that_shows_the_monitor_comes_first() {
-    use std::os::unix::fs::symlink;
-    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    let sys = std::env::temp_dir().join(format!("fernsicht-gpus-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&sys);
-    let drm = sys.join("class/drm");
     // A laptop: Intel iGPU (renderD128) drives no monitor here; the AMD
     // dGPU (renderD129) drives DP-1.
-    for (pci, vendor, card, render, monitor) in [
+    let sys = FakeSys::new(&[
         (
             "0000:00:02.0",
             "0x8086",
             "card0",
             "renderD128",
-            ("eDP-1", "disabled"),
+            &[("eDP-1", "disabled")],
         ),
         (
             "0000:03:00.0",
             "0x1002",
             "card1",
             "renderD129",
-            ("DP-1", "enabled"),
+            &[("DP-1", "enabled")],
         ),
-    ] {
-        let dev = sys.join("devices/pci").join(pci);
-        std::fs::create_dir_all(&dev).unwrap();
-        std::fs::write(dev.join("vendor"), vendor).unwrap();
-        for node in [card, render] {
-            std::fs::create_dir_all(drm.join(node)).unwrap();
-            symlink(&dev, drm.join(node).join("device")).unwrap();
-        }
-        let connector = drm.join(format!("{card}-{}", monitor.0));
-        std::fs::create_dir_all(&connector).unwrap();
-        std::fs::write(connector.join("enabled"), monitor.1).unwrap();
-    }
-    let gpus = render_nodes(&sys);
+    ]);
+    let order = [
+        ("/dev/dri/renderD129".to_owned(), 0x1002),
+        ("/dev/dri/renderD128".to_owned(), 0x8086),
+    ];
+    assert_eq!(render_nodes(&sys.0, &CaptureKind::TestPattern), order);
+    assert_eq!(render_nodes(&sys.0, &kms(None, None)), order);
+}
+
+#[test]
+fn the_encoder_runs_on_the_gpu_kms_captures_from() {
+    // A desktop with two AMD cards that both drive monitors, numbered the
+    // other way round as card and render node: the iGPU is card0 but
+    // renderD129. KMS captures the first card with a monitor on; an
+    // encoder on the other card would read its framebuffer in a tiling it
+    // does not use, and the picture comes out as noise.
+    let sys = FakeSys::new(&[
+        (
+            "0000:0c:00.0",
+            "0x1002",
+            "card0",
+            "renderD129",
+            &[("HDMI-A-2", "enabled"), ("DP-4", "disabled")],
+        ),
+        (
+            "0000:01:00.0",
+            "0x1002",
+            "card1",
+            "renderD128",
+            &[("DP-2", "enabled"), ("DP-3", "enabled")],
+        ),
+    ]);
+    let igpu = ("/dev/dri/renderD129".to_owned(), 0x1002);
+    let dgpu = ("/dev/dri/renderD128".to_owned(), 0x1002);
+    let order = |capture| render_nodes(&sys.0, &capture);
+    assert_eq!(order(kms(None, None)), [igpu.clone(), dgpu.clone()]);
+    assert_eq!(order(kms(None, Some("DP-3"))), [dgpu.clone(), igpu.clone()]);
     assert_eq!(
-        gpus,
-        [
-            ("/dev/dri/renderD129".to_owned(), 0x1002),
-            ("/dev/dri/renderD128".to_owned(), 0x8086)
-        ]
+        order(kms(None, Some("HDMI-A-2"))),
+        [igpu.clone(), dgpu.clone()]
     );
-    std::fs::remove_dir_all(&sys).unwrap();
+    assert_eq!(order(kms(None, Some("DP-4"))), [dgpu.clone(), igpu.clone()]);
+    assert_eq!(
+        order(kms(Some("/dev/dri/card1"), None)),
+        [dgpu.clone(), igpu.clone()]
+    );
+    assert_eq!(
+        order(kms(Some("/dev/dri/card0"), Some("HDMI-A-2"))),
+        [igpu, dgpu]
+    );
 }
 
 #[test]
@@ -552,7 +621,7 @@ fn the_encoder_follows_the_gpu() {
     assert_eq!(choose_encoder(&[], true, true), None);
     // This machine: whatever GPUs it has, a build without hardware
     // encoders finds none to use.
-    let here = auto_encoder();
+    let here = auto_encoder(&CaptureKind::TestPattern);
     if !cfg!(any(feature = "vaapi", feature = "nvidia")) {
         assert!(here.unwrap_err().to_string().contains("--encoder"));
     }

@@ -223,8 +223,15 @@ fn main() -> anyhow::Result<()> {
     if let Some(cmd) = args.command {
         return command(cmd, args.control);
     }
+    let capture = match args.capture {
+        CaptureArg::TestPattern => CaptureKind::TestPattern,
+        CaptureArg::Kms => CaptureKind::Kms {
+            card: args.kms_card,
+            connector: args.kms_connector,
+        },
+    };
     let encoder = match args.encoder {
-        EncoderArg::Auto => fernsicht_host_agent::auto_encoder()?,
+        EncoderArg::Auto => fernsicht_host_agent::auto_encoder(&capture)?,
         EncoderArg::Synthetic => EncoderKind::Synthetic,
         EncoderArg::Vaapi => EncoderKind::Vaapi {
             render_node: args.render_node,
@@ -248,13 +255,7 @@ fn main() -> anyhow::Result<()> {
         max_bitrate_kbps: args.max_bitrate,
         loss: args.loss,
         pace_bytes_per_sec: args.pace_mbit * 1_000_000 / 8,
-        capture: match args.capture {
-            CaptureArg::TestPattern => CaptureKind::TestPattern,
-            CaptureArg::Kms => CaptureKind::Kms {
-                card: args.kms_card,
-                connector: args.kms_connector,
-            },
-        },
+        capture,
         audio: match (args.audio, args.capture) {
             (Some(AudioArg::Desktop), _) | (None, CaptureArg::Kms) => AudioKind::Desktop,
             (Some(AudioArg::Tone), _) => AudioKind::Tone,
