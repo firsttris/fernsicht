@@ -148,8 +148,7 @@ pub(crate) fn render_nodes(sys: &Path, capture: &CaptureKind) -> Vec<(String, u1
         .iter()
         .filter(|(name, _)| name.starts_with("renderD"))
         .filter_map(|(name, path)| {
-            let vendor = std::fs::read_to_string(path.join("device/vendor")).ok()?;
-            let vendor = u16::from_str_radix(vendor.trim().trim_start_matches("0x"), 16).ok()?;
+            let vendor = pci_vendor(path)?;
             let gpu = device(path);
             let rank = match gpu {
                 Some(d) if captured.as_ref() == Some(&d) => 0,
@@ -163,6 +162,27 @@ pub(crate) fn render_nodes(sys: &Path, capture: &CaptureKind) -> Vec<(String, u1
     gpus.into_iter()
         .map(|(_, node, vendor)| (node, vendor))
         .collect()
+}
+
+/// The PCI vendor of the device behind a node in `class/drm`.
+fn pci_vendor(node: &Path) -> Option<u16> {
+    let vendor = std::fs::read_to_string(node.join("device/vendor")).ok()?;
+    u16::from_str_radix(vendor.trim().trim_start_matches("0x"), 16).ok()
+}
+
+/// The encoder [`choose_encoder`] picks for the GPU with render node
+/// `/dev/dri/renderD<n>`, found under `sys`: where a switch to a monitor on
+/// that GPU moves an encoder that follows the capture.
+pub(crate) fn encoder_on(sys: &Path, n: u32) -> Option<EncoderKind> {
+    let name = format!("renderD{n}");
+    let vendor = pci_vendor(&sys.join("class/drm").join(&name))?;
+    let kind = choose_encoder(
+        &[(format!("/dev/dri/{name}"), vendor)],
+        cfg!(feature = "vaapi"),
+        cfg!(feature = "nvidia"),
+    )?;
+    log::info!("encoder for the GPU of /dev/dri/{name}: {kind:?}");
+    Some(kind)
 }
 
 /// The card node KMS capture opens, as `KmsCapture::open` picks it: the

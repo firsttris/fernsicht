@@ -275,6 +275,7 @@ fn main() -> anyhow::Result<()> {
         web: (!args.no_web).then(|| args.web.clone()),
         web_root: args.web_root.clone().or_else(installed_viewer),
         encoder,
+        encoder_follows_capture: matches!(args.encoder, EncoderArg::Auto),
         ..HostConfig::default()
     };
     let dir = args.state_dir.clone().unwrap_or_else(default_state_dir);

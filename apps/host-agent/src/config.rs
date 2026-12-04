@@ -28,6 +28,10 @@ pub struct HostConfig {
     pub client_timeout: Duration,
     pub capture: CaptureKind,
     pub encoder: EncoderKind,
+    /// The encoder was chosen for the captured GPU ([`auto_encoder`]
+    /// (crate::auto_encoder)): after a switch to a monitor on another GPU,
+    /// it is made anew there.
+    pub encoder_follows_capture: bool,
     /// What happens to the client's mouse and keyboard input.
     pub input: InputKind,
     /// Sound sent along.
@@ -254,6 +258,7 @@ impl Default for HostConfig {
             client_timeout: Duration::from_secs(5),
             capture: CaptureKind::default(),
             encoder: EncoderKind::default(),
+            encoder_follows_capture: false,
             input: InputKind::default(),
             audio: AudioKind::default(),
             clipboard: fernsicht_clipboard::Place::default(),

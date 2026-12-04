@@ -24,9 +24,12 @@ stream would show noise (a desktop with monitors on its iGPU and on a
 graphics card). `--encoder vaapi` and `vulkan` take `--render-node` as
 given; it has to be the captured card's GPU.
 
-Switching monitors stays on the captured card: with monitors on two GPUs,
-the client lists those of one. Pick the card with `--kms-card` or
-`--kms-connector`.
+The client lists the monitors of every card, card by card (a name a card
+before has already, two cards with a `DP-1`, is left out). A switch to a
+monitor on another card opens that card, and with `--encoder auto` the
+encoder is made anew on that card's GPU (the frames carry the GPU's render
+node); a hand-picked encoder stays where it is. The GPU clock boost stays on
+the GPU the session started on.
 
 The capture follows the monitor's refresh (vblank). If a vblank wait fails
 (the monitor switched off, a mode change), it paces by timer and tries the

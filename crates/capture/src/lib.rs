@@ -66,6 +66,9 @@ pub struct Frame {
     /// How its values are to be read: the depth the screen has, and
     /// whether it is HDR.
     pub colour: Colour,
+    /// The GPU whose memory holds `dmabuf`, as its render node's number
+    /// (`/dev/dri/renderD<n>`); `None` where the source does not know it.
+    pub gpu: Option<u32>,
 }
 
 impl Frame {
@@ -81,6 +84,7 @@ impl Frame {
             capture_us: 0,
             ready_us: 0,
             colour: Colour::SDR,
+            gpu: None,
         }
     }
 
@@ -97,6 +101,7 @@ impl Frame {
             seq: 0,
             capture_us: 0,
             ready_us: 0,
+            gpu: None,
         }
     }
 }
@@ -110,11 +115,11 @@ pub enum CaptureError {
 }
 
 /// The captured monitor, for mapping input onto it and offering the others.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScreenInfo {
     /// Connector name as the kernel and compositors call it, e.g. `DP-1`.
     pub connector: String,
-    /// All monitors that are on, captured or not.
+    /// All monitors that are on, captured or not, on any GPU.
     pub active: Vec<String>,
     /// Their sizes (mode), in the order of `active`.
     pub sizes: Vec<(u32, u32)>,
@@ -150,8 +155,14 @@ pub trait FrameSource: Send {
         None
     }
 
+    /// The GPU the frames come from, as in [`Frame::gpu`].
+    fn gpu(&self) -> Option<u32> {
+        None
+    }
+
     /// Shows another monitor (by connector name, one of
-    /// [`ScreenInfo::active`]) from the next frame on.
+    /// [`ScreenInfo::active`]) from the next frame on, also one on another
+    /// GPU.
     fn switch_to(&mut self, connector: &str) -> Result<(), CaptureError> {
         Err(CaptureError::Backend(format!(
             "this source shows one picture only, not {connector}"

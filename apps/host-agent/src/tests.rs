@@ -13,8 +13,8 @@ use fernsicht_proto::{Codec, CodecSet};
 use fernsicht_secure::{Identity, Peer, Trusted};
 
 use crate::backends::{
-    NVIDIA, auto_encoder, choose_encoder, codec_candidates, default_bitrate_kbps, fit, frame_rate,
-    make_encoder, render_nodes,
+    NVIDIA, auto_encoder, choose_encoder, codec_candidates, default_bitrate_kbps, encoder_on, fit,
+    frame_rate, make_encoder, render_nodes,
 };
 use crate::capture::switch_monitor;
 use crate::config::{CaptureKind, EncoderKind, HostDescription, SessionParams, describe_gpu};
@@ -244,7 +244,7 @@ fn a_gpu_that_stops_responding_ends_the_encode_loop() {
     let (free_frames_tx, _free_frames) = bounded(16);
     let (free_enc_tx, free_enc_rx) = bounded(16);
     free_enc_tx.send(EncodedFrame::default()).unwrap();
-    let rebuild: Rebuild = Box::new(|_, _, _| Ok(Box::new(LostGpu) as Box<dyn Encoder>));
+    let rebuild: Rebuild = Box::new(|_, _, _, _| Ok(Box::new(LostGpu) as Box<dyn Encoder>));
     let (done_tx, done_rx) = bounded(1);
     let encoder = {
         let (shared, slot) = (shared.clone(), slot.clone());
@@ -254,7 +254,7 @@ fn a_gpu_that_stops_responding_ends_the_encode_loop() {
                 rebuild,
                 2000,
                 ((1920, 1080), (1920, 1080)),
-                Colour::SDR,
+                (Colour::SDR, None),
                 &shared,
                 &slot,
                 &send_tx,
@@ -312,13 +312,13 @@ fn a_hung_encoder_call_shows_how_long_it_has_been_hanging() {
     let encoder = {
         let (shared, slot, release) = (shared.clone(), slot.clone(), release.clone());
         std::thread::spawn(move || {
-            let rebuild: Rebuild = Box::new(|_, _, _| anyhow::bail!("no rebuild"));
+            let rebuild: Rebuild = Box::new(|_, _, _, _| anyhow::bail!("no rebuild"));
             encode_loop(
                 Box::new(HungGpu { release }),
                 rebuild,
                 2000,
                 ((1920, 1080), (1920, 1080)),
-                Colour::SDR,
+                (Colour::SDR, None),
                 &shared,
                 &slot,
                 &send_tx,
@@ -356,7 +356,7 @@ fn the_stream_takes_the_shape_of_the_monitor_shown() {
     let rebuilt = Arc::new(Mutex::new(Vec::new()));
     let rebuild: Rebuild = {
         let rebuilt = rebuilt.clone();
-        Box::new(move |kbps, size, screen| {
+        Box::new(move |kbps, size, screen, _| {
             rebuilt.lock().unwrap().push((size, screen));
             Ok(Box::new(SyntheticEncoder::new(kbps, 60)) as Box<dyn Encoder>)
         })
@@ -369,7 +369,7 @@ fn the_stream_takes_the_shape_of_the_monitor_shown() {
                 rebuild,
                 2000,
                 ((1920, 1080), (1920, 1080)),
-                Colour::SDR,
+                (Colour::SDR, None),
                 &shared,
                 &slot,
                 &send_tx,
@@ -419,6 +419,85 @@ fn the_stream_takes_the_shape_of_the_monitor_shown() {
             ((1920, 1080), hdr)
         ]
     );
+}
+
+/// The GPUs an encode loop was rebuilt for, fed frames from `gpus` with
+/// the encoder on `start` (`None`: it does not follow the capture).
+fn rebuilt_for_gpus(start: Option<u32>, gpus: &[Option<u32>]) -> Vec<Option<u32>> {
+    let shared = Arc::new(shared());
+    let slot = Arc::new(Slot::new());
+    let (send_tx, send_rx) = bounded(16);
+    let (free_frames_tx, _free_frames) = bounded(16);
+    let (free_enc_tx, free_enc_rx) = bounded(16);
+    for _ in 0..8 {
+        free_enc_tx.send(EncodedFrame::default()).unwrap();
+    }
+    let rebuilt = Arc::new(Mutex::new(Vec::new()));
+    let rebuild: Rebuild = {
+        let rebuilt = rebuilt.clone();
+        Box::new(move |kbps, _, _, gpu| {
+            rebuilt.lock().unwrap().push(gpu);
+            Ok(Box::new(SyntheticEncoder::new(kbps, 60)) as Box<dyn Encoder>)
+        })
+    };
+    let encoder = {
+        let (shared, slot) = (shared.clone(), slot.clone());
+        std::thread::spawn(move || {
+            encode_loop(
+                Box::new(SyntheticEncoder::new(2000, 60)),
+                rebuild,
+                2000,
+                ((1920, 1080), (1920, 1080)),
+                (Colour::SDR, start),
+                &shared,
+                &slot,
+                &send_tx,
+                &free_frames_tx,
+                &free_enc_rx,
+                &free_enc_tx,
+            );
+        })
+    };
+    for &gpu in gpus {
+        let mut frame = Frame::new(1920, 1080, fernsicht_capture::PixelFormat::Nv12);
+        frame.gpu = gpu;
+        slot.put(frame);
+        let _: EncodedFrame = send_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    }
+    slot.close();
+    encoder.join().unwrap();
+    rebuilt.lock().unwrap().clone()
+}
+
+#[test]
+fn the_encoder_follows_a_monitor_to_another_gpu() {
+    // The iGPU's HDMI-A-2 (renderD129), then the card's DP-2 (renderD128)
+    // and back: rebuilt once each way.
+    let frames = [Some(129), Some(129), Some(128), Some(128), Some(129)];
+    assert_eq!(rebuilt_for_gpus(Some(129), &frames), [Some(128), Some(129)]);
+    // A source that does not say its GPU: the encoder stays.
+    assert_eq!(rebuilt_for_gpus(Some(129), &[None, None]), []);
+    // An encoder picked by hand does not follow.
+    assert_eq!(rebuilt_for_gpus(None, &frames), []);
+}
+
+#[test]
+fn an_encoder_for_the_gpu_of_a_render_node() {
+    let sys = FakeSys::new(&[
+        ("0000:0c:00.0", "0x1002", "card0", "renderD129", &[]),
+        ("0000:01:00.0", "0x10de", "card1", "renderD128", &[]),
+    ]);
+    assert_eq!(
+        encoder_on(&sys.0, 129),
+        cfg!(feature = "vaapi").then(|| EncoderKind::Vaapi {
+            render_node: "/dev/dri/renderD129".into()
+        })
+    );
+    assert_eq!(
+        encoder_on(&sys.0, 128),
+        cfg!(feature = "nvidia").then_some(EncoderKind::Nvenc { gpu: 0 })
+    );
+    assert_eq!(encoder_on(&sys.0, 130), None);
 }
 
 /// A GPU in a [`FakeSys`]: PCI address, vendor, card, render node, and
