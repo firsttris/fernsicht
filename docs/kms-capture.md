@@ -16,8 +16,20 @@ This works on both machines:
   1080p.
 
 `--encoder auto` picks the encoder that matches the graphics card. With
-several GPUs (a laptop's iGPU and dGPU) it takes the one that drives a
-monitor, so the picture never has to cross devices.
+several GPUs it takes the one KMS captures from: the card given with
+`--kms-card`, else the first card (by number) with the `--kms-connector`
+monitor, or with any monitor on. The picture never has to cross devices:
+another GPU would read the framebuffer in a tiling it does not use, and the
+stream would show noise (a desktop with monitors on its iGPU and on a
+graphics card). `--encoder vaapi` and `vulkan` take `--render-node` as
+given; it has to be the captured card's GPU.
+
+The client lists the monitors of every card, card by card (a name a card
+before has already, two cards with a `DP-1`, is left out). A switch to a
+monitor on another card opens that card, and with `--encoder auto` the
+encoder is made anew on that card's GPU (the frames carry the GPU's render
+node); a hand-picked encoder stays where it is. The GPU clock boost stays on
+the GPU the session started on.
 
 The capture follows the monitor's refresh (vblank). If a vblank wait fails
 (the monitor switched off, a mode change), it paces by timer and tries the

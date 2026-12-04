@@ -1,6 +1,7 @@
 //! The encode thread: frames from the slot to the send queue, a new
-//! encoder for a new size or a screen that changed its colour (HDR on or
-//! off, another depth), a new bitrate on the running one.
+//! encoder for a new size, a screen that changed its colour (HDR on or
+//! off, another depth) or a monitor on another GPU, a new bitrate on the
+//! running one.
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -15,10 +16,10 @@ use crate::backends::fit;
 use crate::health::{Busy, RepeatedError};
 use crate::shared::{HostStats, Shared};
 
-/// Makes an encoder for another stream size or screen colour (at a
-/// bitrate, kbit/s).
+/// Makes an encoder for another stream size, screen colour or GPU (at a
+/// bitrate, kbit/s; the GPU as in [`Frame::gpu`]).
 pub(crate) type Rebuild =
-    Box<dyn FnMut(u32, (u16, u16), Colour) -> anyhow::Result<Box<dyn Encoder>> + Send>;
+    Box<dyn FnMut(u32, (u16, u16), Colour, Option<u32>) -> anyhow::Result<Box<dyn Encoder>> + Send>;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn encode_loop(
@@ -27,8 +28,9 @@ pub(crate) fn encode_loop(
     mut kbps: u32,
     // The stream's size now, and the box it is fitted into.
     (mut size, bounds): ((u16, u16), (u16, u16)),
-    // What the screen held when the encoder was made.
-    mut screen: Colour,
+    // What the screen held when the encoder was made, and the GPU it is
+    // on when it follows the frames' (`None`: it stays where it is).
+    (mut screen, mut gpu): (Colour, Option<u32>),
     shared: &Shared,
     in_slot: &Slot<Frame>,
     send_tx: &Sender<EncodedFrame>,
@@ -49,12 +51,18 @@ pub(crate) fn encode_loop(
         // Another monitor (switched to) has its own size: the stream takes
         // its shape instead of squeezing it into the old one. A screen
         // switched to HDR, or to another depth, gets a stream in its
-        // colour. The new encoder starts with a keyframe that carries both.
-        let wanted = (fit((frame.width, frame.height), bounds), frame.colour);
-        if wanted != (size, screen) && Some(wanted) != failed {
+        // colour. A monitor on another GPU gets an encoder there: one GPU
+        // reads another's framebuffer in a tiling it does not use. The new
+        // encoder starts with a keyframe that carries all of it.
+        let wanted = (
+            fit((frame.width, frame.height), bounds),
+            frame.colour,
+            gpu.and(frame.gpu).or(gpu),
+        );
+        if wanted != (size, screen, gpu) && Some(wanted) != failed {
             let rebuilt = {
                 let _busy = Busy::enter(&shared.encoding_since);
-                rebuild(kbps, wanted.0, wanted.1)
+                rebuild(kbps, wanted.0, wanted.1, wanted.2)
             };
             match rebuilt {
                 Ok(e) => {
@@ -67,7 +75,7 @@ pub(crate) fn encode_loop(
                         if c.is_hdr() { ", HDR" } else { "" }
                     );
                     encoder = e;
-                    (size, screen) = wanted;
+                    (size, screen, gpu) = wanted;
                 }
                 Err(e) => {
                     log::warn!(
