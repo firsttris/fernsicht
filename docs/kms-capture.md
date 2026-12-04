@@ -151,8 +151,13 @@ toggle full screen as before. When the window loses focus, the client
 releases all keys so that nothing gets stuck on the host.
 
 With several monitors, the host reads the layout from KDE's
-`~/.config/kwinoutputconfig.json`, so that the pointer lands on the
-streamed monitor. The output shows `pointer input mapped to DP-1: …`.
+`~/.config/kwinoutputconfig.json` or GNOME's `~/.config/monitors.xml`, so
+that the pointer lands on the streamed monitor. It counts the monitors on
+every graphics card (from sysfs) and picks the arrangement saved for
+exactly the monitors plugged in; for GNOME that means the same connectors
+and, from their EDID, the same maker, model and serial number. The output
+shows `pointer input mapped to DP-1: …`, or a warning when no arrangement
+fits.
 
 ## Options
 

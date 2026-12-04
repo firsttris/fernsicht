@@ -42,6 +42,7 @@ drm = "0.15"
 libc = "0.2"
 libloading = "0.9"
 log = "0.4"
+quick-xml = { version = "0.41", features = ["serialize"] }
 naga = { version = "30", features = ["wgsl-in", "spv-out"] }
 raw-window-handle = "0.6"
 env_logger = "0.11"
