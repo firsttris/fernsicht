@@ -2,62 +2,38 @@
 //! pointer input (compositors spread an absolute pointer over all
 //! monitors together).
 //!
-//! KMS knows the monitors but not how the compositor arranges them. KDE
-//! Plasma stores the arrangement in `~/.config/kwinoutputconfig.json`; it
-//! is read from the home of the desktop's user (see
-//! `fernsicht_core::desktop`). Elsewhere, or if that fails, the captured
-//! monitor is taken as the whole desktop (right for a single monitor).
+//! KMS knows the monitors but not how the compositor arranges them. The
+//! monitors plugged in come from sysfs, across all GPUs (a desktop may
+//! drive monitors from its iGPU and a graphics card at once); the
+//! arrangement from the compositor's own file in the home of the desktop's
+//! user (see `fernsicht_core::desktop`): KDE Plasma's
+//! `~/.config/kwinoutputconfig.json` ([`kwin`]) or GNOME's
+//! `~/.config/monitors.xml` ([`mutter`]). Elsewhere, or if that fails, the
+//! captured monitor is taken as the whole desktop (right for a single
+//! monitor).
 
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+mod edid;
+mod kwin;
+mod mutter;
+
+use std::path::Path;
 
 use fernsicht_input::uinput::AbsArea;
-use serde::Deserialize;
 
-#[derive(Deserialize)]
-struct Section {
-    name: String,
-    data: serde_json::Value,
-}
+pub use edid::MonitorId;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Output {
-    connector_name: String,
-    mode: Mode,
-    #[serde(default = "one")]
-    scale: f64,
-    #[serde(default)]
-    transform: String,
-}
+const KWIN_CONFIG: &str = ".config/kwinoutputconfig.json";
+const MUTTER_CONFIG: &str = ".config/monitors.xml";
 
-fn one() -> f64 {
-    1.0
-}
-
-#[derive(Deserialize)]
-struct Mode {
-    width: f64,
-    height: f64,
-}
-
-#[derive(Deserialize)]
-struct Setup {
-    outputs: Vec<SetupOutput>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SetupOutput {
-    enabled: bool,
-    output_index: usize,
-    position: Position,
-}
-
-#[derive(Deserialize)]
-struct Position {
-    x: f64,
-    y: f64,
+/// A monitor plugged in to one of the GPUs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Monitor {
+    /// The kernel's connector name, e.g. `HDMI-A-1`.
+    pub connector: String,
+    /// Whether it shows a picture.
+    pub on: bool,
+    /// Who made it, from its EDID; `None` where that cannot be read.
+    pub id: Option<MonitorId>,
 }
 
 /// A monitor's rectangle in desktop coordinates.
@@ -69,63 +45,8 @@ struct Rect {
     h: f64,
 }
 
-/// The captured monitor's area, from KWin's output configuration:
-/// `captured` is its connector, `active` the connectors that are on.
-pub fn from_kwin(json: &str, captured: &str, active: &[String]) -> Result<AbsArea, String> {
-    let sections: Vec<Section> =
-        serde_json::from_str(json).map_err(|e| format!("not KWin's output config: {e}"))?;
-    let data = |name: &str| {
-        sections
-            .iter()
-            .find(|s| s.name == name)
-            .map(|s| s.data.clone())
-            .ok_or_else(|| format!("no \"{name}\" in KWin's output config"))
-    };
-    let outputs: Vec<Output> =
-        serde_json::from_value(data("outputs")?).map_err(|e| format!("outputs: {e}"))?;
-    let setups: Vec<Setup> =
-        serde_json::from_value(data("setups")?).map_err(|e| format!("setups: {e}"))?;
-
-    let wanted: BTreeSet<&str> = active.iter().map(String::as_str).collect();
-    // The arrangement saved for exactly the monitors that are on now.
-    let setup = setups
-        .iter()
-        .find(|s| {
-            let names: Option<BTreeSet<&str>> = s
-                .outputs
-                .iter()
-                .filter(|o| o.enabled)
-                .map(|o| {
-                    outputs
-                        .get(o.output_index)
-                        .map(|out| out.connector_name.as_str())
-                })
-                .collect();
-            names.is_some_and(|n| n == wanted)
-        })
-        .ok_or_else(|| format!("no saved arrangement for {active:?}"))?;
-
-    let mut rects = Vec::new();
-    let mut target = None;
-    for o in setup.outputs.iter().filter(|o| o.enabled) {
-        let out = &outputs[o.output_index];
-        let scale = if out.scale > 0.0 { out.scale } else { 1.0 };
-        let (mut w, mut h) = (out.mode.width / scale, out.mode.height / scale);
-        if out.transform.contains("90") || out.transform.contains("270") {
-            std::mem::swap(&mut w, &mut h);
-        }
-        let r = Rect {
-            x: o.position.x,
-            y: o.position.y,
-            w,
-            h,
-        };
-        if out.connector_name == captured {
-            target = Some(r);
-        }
-        rects.push(r);
-    }
-    let t = target.ok_or_else(|| format!("{captured} is not in the arrangement"))?;
+/// `target` as a part of the desktop that `rects` span together.
+fn area_of(rects: &[Rect], target: Rect) -> Result<AbsArea, String> {
     let min_x = rects.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
     let min_y = rects.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
     let max_x = rects
@@ -141,31 +62,76 @@ pub fn from_kwin(json: &str, captured: &str, active: &[String]) -> Result<AbsAre
         return Err("empty desktop".into());
     }
     Ok(AbsArea {
-        x: (t.x - min_x) / dw,
-        y: (t.y - min_y) / dh,
-        width: t.w / dw,
-        height: t.h / dh,
+        x: (target.x - min_x) / dw,
+        y: (target.y - min_y) / dh,
+        width: target.w / dw,
+        height: target.h / dh,
     })
 }
 
-/// KWin's output config of the desktop's user (also when the host runs as
-/// root: sudo, or a system service).
-fn kwin_config_path() -> Option<PathBuf> {
-    let user = fernsicht_core::desktop::desktop_user()?;
-    Some(user.home.join(".config/kwinoutputconfig.json"))
+/// The monitors plugged in to any GPU under `sys` (`/sys`, or a stand-in
+/// in tests), by connector name.
+pub fn plugged_in(sys: &Path) -> Vec<Monitor> {
+    let mut found: Vec<Monitor> = std::fs::read_dir(sys.join("class/drm"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let (card, connector) = name.split_once('-')?;
+            card.strip_prefix("card")?.parse::<u32>().ok()?;
+            let path = e.path();
+            let read = |file: &str| {
+                std::fs::read_to_string(path.join(file))
+                    .map(|s| s.trim().to_owned())
+                    .unwrap_or_default()
+            };
+            (read("status") == "connected").then_some(())?;
+            Some(Monitor {
+                connector: connector.to_owned(),
+                on: read("enabled") == "enabled",
+                id: std::fs::read(path.join("edid"))
+                    .ok()
+                    .and_then(|bytes| edid::parse(&bytes)),
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.connector.cmp(&b.connector));
+    found
+}
+
+/// The captured monitor's area among the `monitors` plugged in, from the
+/// compositor's file under the desktop user's `home`; the whole desktop
+/// when there is one monitor or the arrangement is unknown.
+fn area_in(captured: &str, monitors: &[Monitor], home: Option<&Path>) -> Result<AbsArea, String> {
+    let active: Vec<String> = monitors
+        .iter()
+        .filter(|m| m.on)
+        .map(|m| m.connector.clone())
+        .collect();
+    if active.len() <= 1 {
+        return Ok(AbsArea::default());
+    }
+    let home = home.ok_or("no home directory")?;
+    let read = |file: &str| std::fs::read_to_string(home.join(file));
+    match (read(KWIN_CONFIG), read(MUTTER_CONFIG)) {
+        (Ok(json), Err(_)) => kwin::from_kwin(&json, captured, &active),
+        (Err(_), Ok(xml)) => mutter::from_mutter(&xml, captured, monitors),
+        (Ok(json), Ok(xml)) => kwin::from_kwin(&json, captured, &active).or_else(|kde| {
+            mutter::from_mutter(&xml, captured, monitors).map_err(|gnome| format!("{kde}; {gnome}"))
+        }),
+        (Err(e), Err(_)) => Err(format!(
+            "neither ~/{KWIN_CONFIG} nor ~/{MUTTER_CONFIG} ({e})"
+        )),
+    }
 }
 
 /// The captured monitor's area in the desktop, or the whole desktop when
 /// the arrangement is unknown (logged).
-pub fn input_area(captured: &str, active: &[String]) -> AbsArea {
-    if active.len() <= 1 {
-        return AbsArea::default();
-    }
-    let found = kwin_config_path()
-        .ok_or_else(|| "no home directory".to_string())
-        .and_then(|p| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display())))
-        .and_then(|json| from_kwin(&json, captured, active));
-    match found {
+pub fn input_area(captured: &str) -> AbsArea {
+    let monitors = plugged_in(Path::new("/sys"));
+    let home = fernsicht_core::desktop::desktop_user().map(|u| u.home);
+    match area_in(captured, &monitors, home.as_deref()) {
         Ok(area) => {
             log::info!("pointer input mapped to {captured}: {area:?} of the desktop");
             area
@@ -183,86 +149,79 @@ pub fn input_area(captured: &str, active: &[String]) -> AbsArea {
 mod tests {
     use super::*;
 
-    /// The structure of zentrale's file: DP-2 left, DP-1 right, plus
-    /// remembered arrangements with other monitors.
-    const ZENTRALE: &str = r#"[
-      {"name": "outputs", "data": [
-        {"connectorName": "DP-1", "edidIdentifier": "AOC 1", "mode": {"width": 2560, "height": 1440, "refreshRate": 165000, "flags": 0}, "scale": 1, "transform": "Normal"},
-        {"connectorName": "DP-2", "edidIdentifier": "AOC 2", "mode": {"width": 2560, "height": 1440, "refreshRate": 165000, "flags": 0}, "scale": 1, "transform": "Normal"},
-        {"connectorName": "HDMI-A-1", "edidIdentifier": "LHC", "mode": {"width": 3440, "height": 1440, "refreshRate": 59999, "flags": 1}, "scale": 1, "transform": "Normal"}
-      ]},
-      {"name": "setups", "data": [
-        {"lidClosed": false, "outputs": [
-          {"enabled": true, "outputIndex": 0, "position": {"x": 2560, "y": 0}, "priority": 2, "replicationSource": ""},
-          {"enabled": true, "outputIndex": 1, "position": {"x": 0, "y": 0}, "priority": 1, "replicationSource": ""}]},
-        {"lidClosed": false, "outputs": [
-          {"enabled": true, "outputIndex": 1, "position": {"x": 0, "y": 0}, "priority": 0, "replicationSource": ""},
-          {"enabled": true, "outputIndex": 0, "position": {"x": 2560, "y": 0}, "priority": 1, "replicationSource": ""},
-          {"enabled": true, "outputIndex": 2, "position": {"x": 5120, "y": 0}, "priority": 2, "replicationSource": ""}]}
-      ]}
-    ]"#;
-
-    fn names(n: &[&str]) -> Vec<String> {
-        n.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn two_monitors_side_by_side() {
-        let active = names(&["DP-1", "DP-2"]);
-        let right = from_kwin(ZENTRALE, "DP-1", &active).unwrap();
-        assert_eq!(
-            right,
-            AbsArea {
-                x: 0.5,
-                y: 0.0,
-                width: 0.5,
-                height: 1.0
-            }
-        );
-        let left = from_kwin(ZENTRALE, "DP-2", &active).unwrap();
-        assert_eq!((left.x, left.width), (0.0, 0.5));
-    }
-
-    #[test]
-    fn the_arrangement_for_the_monitors_that_are_on_is_used() {
-        // With the ultrawide on: 2560 + 2560 + 3440 = 8560 wide.
-        let active = names(&["HDMI-A-1", "DP-1", "DP-2"]);
-        let a = from_kwin(ZENTRALE, "HDMI-A-1", &active).unwrap();
-        assert!((a.x - 5120.0 / 8560.0).abs() < 1e-9);
-        assert!((a.width - 3440.0 / 8560.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn scale_and_rotation_change_the_size() {
-        let json = r#"[
-          {"name": "outputs", "data": [
-            {"connectorName": "eDP-1", "mode": {"width": 2880, "height": 1800}, "scale": 2, "transform": "Normal"},
-            {"connectorName": "DP-1", "mode": {"width": 1920, "height": 1080}, "scale": 1, "transform": "Rotated90"}]},
-          {"name": "setups", "data": [
-            {"outputs": [
-              {"enabled": true, "outputIndex": 0, "position": {"x": 0, "y": 0}},
-              {"enabled": true, "outputIndex": 1, "position": {"x": 1440, "y": 0}}]}]}
-        ]"#;
-        // eDP-1: 1440×900 logical; DP-1 portrait 1080×1920. Desktop 2520×1920.
-        let active = names(&["eDP-1", "DP-1"]);
-        let laptop = from_kwin(json, "eDP-1", &active).unwrap();
-        assert!((laptop.width - 1440.0 / 2520.0).abs() < 1e-9);
-        assert!((laptop.height - 900.0 / 1920.0).abs() < 1e-9);
-        let portrait = from_kwin(json, "DP-1", &active).unwrap();
-        assert!((portrait.height - 1.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn unknown_situations_are_errors() {
-        let active = names(&["DP-1", "DP-2"]);
-        assert!(from_kwin("{}", "DP-1", &active).is_err());
-        assert!(from_kwin("[]", "DP-1", &active).is_err());
-        assert!(from_kwin(ZENTRALE, "DP-9", &active).is_err());
-        assert!(from_kwin(ZENTRALE, "DP-1", &names(&["DP-1", "HDMI-A-1"])).is_err());
+    fn monitor(connector: &str, on: bool) -> Monitor {
+        Monitor {
+            connector: connector.into(),
+            on,
+            id: None,
+        }
     }
 
     #[test]
     fn a_single_monitor_needs_no_config() {
-        assert_eq!(input_area("DP-1", &names(&["DP-1"])), AbsArea::default());
+        let one = [monitor("DP-1", true), monitor("HDMI-A-1", false)];
+        assert_eq!(area_in("DP-1", &one, None), Ok(AbsArea::default()));
+        let two = [monitor("DP-1", true), monitor("HDMI-A-1", true)];
+        assert!(area_in("DP-1", &two, None).is_err());
+    }
+
+    #[test]
+    fn the_desktop_spans_all_rectangles() {
+        let left = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 3840.0,
+            h: 2160.0,
+        };
+        let below = Rect {
+            x: 1920.0,
+            y: 2160.0,
+            w: 2560.0,
+            h: 1440.0,
+        };
+        let a = area_of(&[left, below], below).unwrap();
+        assert!((a.x - 1920.0 / 4480.0).abs() < 1e-9);
+        assert!((a.y - 0.6).abs() < 1e-9);
+        assert!((a.width - 2560.0 / 4480.0).abs() < 1e-9);
+        assert!((a.height - 0.4).abs() < 1e-9);
+        assert!(area_of(&[], left).is_err());
+    }
+
+    #[test]
+    fn monitors_are_read_from_every_gpu() {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let sys = std::env::temp_dir().join(format!("fernsicht-layout-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&sys);
+        let drm = sys.join("class/drm");
+        for (node, status, enabled) in [
+            ("card0-HDMI-A-2", "connected", "enabled"),
+            ("card0-DP-4", "disconnected", "disabled"),
+            ("card0-Writeback-1", "unknown", "disabled"),
+            ("card1-DP-2", "connected", "enabled"),
+            ("card1-DP-3", "connected", "disabled"),
+        ] {
+            std::fs::create_dir_all(drm.join(node)).unwrap();
+            std::fs::write(drm.join(node).join("status"), format!("{status}\n")).unwrap();
+            std::fs::write(drm.join(node).join("enabled"), format!("{enabled}\n")).unwrap();
+        }
+        std::fs::create_dir_all(drm.join("card0")).unwrap();
+        std::fs::create_dir_all(drm.join("renderD128")).unwrap();
+        std::fs::write(drm.join("card1-DP-2/edid"), edid::tests::EDID_LEN).unwrap();
+        let found = plugged_in(&sys);
+        std::fs::remove_dir_all(&sys).unwrap();
+        assert_eq!(
+            found,
+            [
+                Monitor {
+                    connector: "DP-2".into(),
+                    on: true,
+                    id: edid::parse(&edid::tests::EDID_LEN),
+                },
+                monitor("DP-3", false),
+                monitor("HDMI-A-2", true),
+            ]
+        );
+        assert!(found[0].id.is_some());
     }
 }
