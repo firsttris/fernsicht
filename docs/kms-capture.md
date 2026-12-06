@@ -24,12 +24,24 @@ stream would show noise (a desktop with monitors on its iGPU and on a
 graphics card). `--encoder vaapi` and `vulkan` take `--render-node` as
 given; it has to be the captured card's GPU.
 
-The client lists the monitors of every card, card by card (a name a card
-before has already, two cards with a `DP-1`, is left out). A switch to a
-monitor on another card opens that card, and with `--encoder auto` the
-encoder is made anew on that card's GPU (the frames carry the GPU's render
-node); a hand-picked encoder stays where it is. The GPU clock boost stays on
-the GPU the session started on.
+With `--encoder auto` the client lists the monitors of every card, card by
+card; with a hand-picked encoder only those of the captured card (another
+GPU's would show noise). Kernel connector names count per card, so a name
+that two cards have (both have a `DP-1`) is offered with its card,
+`DP-1 (card0)`, except on the captured card. The captured card's monitors
+come from its KMS state; the other cards' from sysfs (connected and
+enabled, the size of their preferred mode), so the host does not open them
+every few seconds and never becomes their DRM master. Firmware
+framebuffers (simpledrm) are left out.
+
+A switch to a monitor on another card opens that card, and the encoder is
+made anew on that card's GPU (the frames carry the GPU's render node). If
+it cannot be made there (that GPU has no encoder for the session's codec,
+AV1 on an older card, say), the capture goes back to the monitor before
+and the log says why; frames from that GPU are not encoded meanwhile. The
+GPU clock boost stays on the GPU the session started on. With two NVIDIA
+cards NVENC always runs on CUDA device 0: following onto the second one is
+not supported yet.
 
 The capture follows the monitor's refresh (vblank). If a vblank wait fails
 (the monitor switched off, a mode change), it paces by timer and tries the

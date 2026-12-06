@@ -41,7 +41,8 @@ With several monitors the host lists them to the client, those of every GPU; a s
 monitor, on its card, and the stream takes that monitor's shape (a new encoder at the fitted size,
 starting with a keyframe; see [protocol](protocol.md#monitors)). A monitor on another GPU gets an
 encoder on that GPU (with `--encoder auto`; each frame names its GPU's render node): one GPU reads
-another's framebuffer in a tiling it does not use.
+another's framebuffer in a tiling it does not use. If that GPU cannot encode the session's codec,
+the capture goes back to the monitor before.
 
 The session's **frame rate** is what the client asked for, but at most the monitor's refresh rate:
 a client asking for 144 fps from a 60 Hz monitor gets 60, and the encoder sizes each frame for 60.

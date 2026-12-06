@@ -119,10 +119,23 @@ pub enum CaptureError {
 pub struct ScreenInfo {
     /// Connector name as the kernel and compositors call it, e.g. `DP-1`.
     pub connector: String,
-    /// All monitors that are on, captured or not, on any GPU.
+    /// The captured monitor's card, e.g. `card1`; empty where unknown.
+    pub card: String,
+    /// All monitors that are on, captured or not, on any GPU, by the name
+    /// they are offered and switched by: the connector, and for a name
+    /// another card has too, the card (`DP-1 (card0)`).
     pub active: Vec<String>,
     /// Their sizes (mode), in the order of `active`.
     pub sizes: Vec<(u32, u32)>,
+    /// Where each of `active` is, in its order; empty where unknown.
+    pub ports: Vec<Port>,
+}
+
+/// A monitor's place: its card (`card0`) and the kernel's connector name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Port {
+    pub card: String,
+    pub connector: String,
 }
 
 pub trait FrameSource: Send {

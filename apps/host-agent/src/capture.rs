@@ -25,6 +25,9 @@ pub(crate) fn capture_loop(
     let (mut failures, mut errors) = (0u32, RepeatedError::default());
     let mut rescanned = Instant::now();
     let (mut last_change, mut last_encoded) = (Instant::now(), Instant::now());
+    // The monitor shown before the last switch, to go back to if the
+    // encoder cannot follow onto its GPU.
+    let mut previous: Option<String> = None;
     while shared.running.load(Ordering::Acquire) {
         // Monitors plugged in or out: the client's list and the input
         // mapping follow.
@@ -42,7 +45,13 @@ pub(crate) fn capture_loop(
             .unwrap_or_else(|e| e.into_inner())
             .take();
         if let Some(index) = request {
-            switch_monitor(source.as_mut(), shared, &mut cursor, index);
+            previous = switch_monitor(source.as_mut(), shared, &mut cursor, index).or(previous);
+        }
+        if shared.gpu_refused.swap(false, Ordering::AcqRel)
+            && let Some(back) = previous.take()
+        {
+            log::warn!("no encoder on that monitor's GPU for this session; back to {back}");
+            show(source.as_mut(), shared, &mut cursor, &back);
         }
         monitors.tick(shared);
         let Ok(mut frame) = free_rx.recv_timeout(Duration::from_millis(100)) else {
@@ -98,24 +107,37 @@ pub(crate) fn switch_monitor(
     shared: &Shared,
     cursor: &mut CursorSender,
     index: u8,
-) {
-    let Some(name) = shared
-        .screen()
+) -> Option<String> {
+    let screen = shared.screen();
+    let Some(name) = screen
+        .as_ref()
         .and_then(|s| s.active.get(usize::from(index)).cloned())
     else {
         log::info!("monitor {index} asked for, but there is none");
-        return;
+        return None;
     };
-    if shared.screen().is_some_and(|s| s.connector == name) {
-        return;
-    }
-    match source.switch_to(&name) {
+    let shown = screen.map(|s| s.connector)?;
+    (shown != name && show(source, shared, cursor, &name)).then_some(shown)
+}
+
+/// Switches to the monitor offered as `name`; whether that worked.
+fn show(
+    source: &mut dyn FrameSource,
+    shared: &Shared,
+    cursor: &mut CursorSender,
+    name: &str,
+) -> bool {
+    match source.switch_to(name) {
         Ok(()) => {
             shared.set_screen(source.screen());
             cursor.set_screen((source.width(), source.height()));
             // The decoder needs a fresh start for the new picture.
             shared.keyframe_requested.store(true, Ordering::Relaxed);
+            true
         }
-        Err(e) => log::warn!("switching to {name}: {e}"),
+        Err(e) => {
+            log::warn!("switching to {name}: {e}");
+            false
+        }
     }
 }

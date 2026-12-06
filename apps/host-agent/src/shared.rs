@@ -69,6 +69,10 @@ pub(crate) struct Shared {
     /// The monitor shown and the others; changes count `screen_changes`.
     pub(crate) screen: std::sync::Mutex<Option<fernsicht_capture::ScreenInfo>>,
     pub(crate) screen_changes: AtomicU64,
+    /// The encoder could not be made on the GPU of the monitor switched to
+    /// (e.g. it has no encoder for the session's codec): the capture goes
+    /// back to the monitor before.
+    pub(crate) gpu_refused: AtomicBool,
     /// Where input last put the pointer, 0..65535 on the monitor shown, and
     /// when (packed, see [`Shared::note_pointer`]); `NO_POINTER` before.
     pub(crate) pointer: AtomicU64,

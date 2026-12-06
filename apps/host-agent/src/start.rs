@@ -226,7 +226,7 @@ impl HostAgent {
     /// turn out: the frame rate the monitor shows, the host's own size for
     /// a client that left it to the host, the codec the encoder makes.
     fn backends(&self, params: SessionParams) -> anyhow::Result<Backends> {
-        let source = make_source(&self.cfg.capture, &params)?;
+        let source = make_source(&self.cfg.capture, &params, self.cfg.encoder_follows_capture)?;
         let bounds = self.bounds(&params);
         // Before the default bitrate is worked out per frame.
         let params = SessionParams {
@@ -238,7 +238,7 @@ impl HostAgent {
         let source = match &self.cfg.capture {
             // The test pattern is drawn at whatever size the session uses.
             CaptureKind::TestPattern | CaptureKind::TestPatternWith { .. } => {
-                make_source(&self.cfg.capture, &params)?
+                make_source(&self.cfg.capture, &params, self.cfg.encoder_follows_capture)?
             }
             _ => source,
         };
@@ -371,6 +371,7 @@ fn new_shared(stats: &Arc<HostStats>, params: &SessionParams, loss: &LossEstimat
         monitor_request: Default::default(),
         screen: Default::default(),
         screen_changes: AtomicU64::new(0),
+        gpu_refused: AtomicBool::new(false),
         pointer: AtomicU64::new(crate::shared::NO_POINTER),
         encoding_since: AtomicU64::new(0),
     }

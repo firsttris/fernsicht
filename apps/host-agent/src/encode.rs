@@ -85,8 +85,17 @@ pub(crate) fn encode_loop(
                         wanted.1
                     );
                     failed = Some(wanted);
+                    if wanted.2 != gpu {
+                        shared.gpu_refused.store(true, Ordering::Release);
+                    }
                 }
             }
+        }
+        // A frame from a GPU the encoder could not follow onto: encoded
+        // here it would be noise. The capture goes back meanwhile.
+        if wanted.2 != gpu {
+            let _ = free_frames.send(frame);
+            continue;
         }
         let target = shared.target_kbps.load(Ordering::Relaxed);
         if target != kbps && target != failed_kbps && target > 0 {

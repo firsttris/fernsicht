@@ -36,6 +36,10 @@ use crate::dmabuf::{DmaBuf, DmaBufPlane, depth_of, formats};
 use crate::hdr;
 use crate::{CaptureError, CursorImage, CursorState, Frame, FrameSource, PixelFormat, ScreenInfo};
 
+mod monitors;
+
+pub use monitors::{MonitorOn, render_node_of, screen_info};
+
 /// Part of the error message when the process lacks the capability.
 pub const NEEDS_CAP_SYS_ADMIN: &str = "KMS capture needs CAP_SYS_ADMIN";
 
@@ -51,6 +55,10 @@ pub struct KmsConfig {
     /// Frames per second to deliver. Faster monitors are sampled at the
     /// vblank closest to the frame grid.
     pub fps: u32,
+    /// Offer the monitors of the other cards too. Only for an encoder that
+    /// follows the capture to their GPU: another GPU reads the framebuffer
+    /// in a tiling it does not use.
+    pub all_cards: bool,
 }
 
 struct Card(std::fs::File);
@@ -147,8 +155,8 @@ pub struct KmsCapture {
     /// The cursor plane of our CRTC, if the driver has one.
     cursor: Option<CursorPlane>,
     screen: ScreenInfo,
-    /// The card of each monitor in `screen.active`, for switching to it.
-    owners: Vec<PathBuf>,
+    /// Whether the other cards' monitors are offered ([`KmsConfig::all_cards`]).
+    all_cards: bool,
     /// This capture's card node (`/dev/dri/cardN`, links resolved).
     card_path: PathBuf,
     /// Its GPU's render node number (`/dev/dri/renderD<n>`).
@@ -268,19 +276,14 @@ impl KmsCapture {
         let hz = refresh.get(&sel.crtc).copied().unwrap_or(60).max(1);
 
         let cursor = find_cursor_plane(&card, &res, sel.crtc);
-        let own = CardMonitors {
-            path: path.clone(),
-            crtcs,
-            mode_size,
-        };
-        let (screen, owners) = screen_info(&with_other_cards(own), (&path, sel.crtc));
+        let screen = screen_on(&path, &crtcs, &mode_size, sel.crtc, cfg.all_cards);
         if cursor.is_none() {
             log::info!("no cursor plane for the captured display; the pointer is not reported");
         }
         let mut cap = Self {
             cursor,
             screen,
-            owners,
+            all_cards: cfg.all_cards,
             gpu: render_node_of(Path::new("/sys"), &path),
             card_path: path,
             fps: cfg.fps,
@@ -440,54 +443,30 @@ fn open_node(path: &Path) -> Result<Card, CaptureError> {
         .map_err(|e| backend("open", e))
 }
 
-/// One card's CRTCs with their monitors and mode sizes.
-#[derive(Clone, Debug, Default)]
-pub struct CardMonitors {
-    /// The card node, e.g. `/dev/dri/card1`.
-    pub path: PathBuf,
-    pub crtcs: Vec<CrtcCandidate>,
-    pub mode_size: HashMap<u32, (u32, u32)>,
-}
-
-/// `own` and the monitors of the machine's other cards, by card number.
-/// The other cards are opened only for reading and closed again: a card
-/// node held open could make this process its DRM master while no
-/// compositor is (a VT switch).
-fn with_other_cards(own: CardMonitors) -> Vec<CardMonitors> {
-    let others = list_cards(Path::new("/dev/dri"))
-        .into_iter()
-        .filter(|p| *p != own.path)
-        .filter_map(|path| {
-            let card = open_node(&path).ok()?;
-            let res = card.resource_handles().ok()?;
-            let o = read_outputs(&card, &res).ok()?;
-            Some(CardMonitors {
-                path,
-                crtcs: o.crtcs,
-                mode_size: o.mode_size,
-            })
-        })
-        .collect::<Vec<_>>();
-    let mut cards: Vec<CardMonitors> = std::iter::once(own).chain(others).collect();
-    cards.sort_by_key(|c| card_number(&c.path));
-    cards
-}
-
-/// The render node of the same GPU as card node `card` (by number, e.g.
-/// 128 for `/dev/dri/renderD128`): the one in the device's `drm` directory
-/// under `sys` (`/sys`, or a stand-in in tests).
-pub fn render_node_of(sys: &Path, card: &Path) -> Option<u32> {
-    let name = card.file_name()?.to_str()?;
-    std::fs::read_dir(sys.join("class/drm").join(name).join("device/drm"))
-        .ok()?
-        .flatten()
-        .find_map(|e| {
-            e.file_name()
-                .to_str()?
-                .strip_prefix("renderD")?
-                .parse()
-                .ok()
-        })
+/// The captured monitor (on CRTC `crtc` of card `path`) and all monitors
+/// on: this card's from its KMS state, with `all_cards` the other cards'
+/// too.
+fn screen_on(
+    path: &Path,
+    crtcs: &[CrtcCandidate],
+    mode_size: &HashMap<u32, (u32, u32)>,
+    crtc: u32,
+    all_cards: bool,
+) -> ScreenInfo {
+    let card = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let mut on = monitors::on_card(card, crtcs, mode_size);
+    if all_cards {
+        on.extend(monitors::on_other_cards(Path::new("/sys"), card));
+    }
+    let connector = crtcs
+        .iter()
+        .find(|c| c.id == crtc)
+        .and_then(|c| c.connectors.first().cloned())
+        .unwrap_or_default();
+    screen_info(&on, card, &connector)
 }
 
 /// The card's CRTCs with their monitors, refresh rates and mode sizes.
@@ -540,45 +519,6 @@ fn read_outputs(card: &Card, res: &ResourceHandles) -> Result<Outputs, CaptureEr
         refresh,
         mode_size,
     })
-}
-
-/// The monitor on CRTC `crtc` of card `card`, and all monitors that are on,
-/// card by card; with the card of each. A name an earlier card has already
-/// (two cards with a `DP-1`) is left out: monitors are switched by name.
-pub fn screen_info(
-    cards: &[CardMonitors],
-    (card, crtc): (&Path, u32),
-) -> (ScreenInfo, Vec<PathBuf>) {
-    let all: Vec<(&String, (u32, u32), &PathBuf)> = cards
-        .iter()
-        .flat_map(|c| {
-            c.crtcs.iter().filter(|x| x.active).flat_map(move |x| {
-                let size = c.mode_size.get(&x.id).copied().unwrap_or_default();
-                x.connectors.iter().map(move |name| (name, size, &c.path))
-            })
-        })
-        .collect();
-    let unique: Vec<_> = all
-        .iter()
-        .enumerate()
-        .filter(|(i, (name, _, _))| !all[..*i].iter().any(|(n, _, _)| n == name))
-        .map(|(_, m)| *m)
-        .collect();
-    let screen = ScreenInfo {
-        connector: cards
-            .iter()
-            .filter(|c| c.path == card)
-            .flat_map(|c| &c.crtcs)
-            .find(|x| x.id == crtc)
-            .and_then(|x| x.connectors.first().cloned())
-            .unwrap_or_default(),
-        active: unique.iter().map(|(name, _, _)| (*name).clone()).collect(),
-        sizes: unique.iter().map(|(_, size, _)| *size).collect(),
-    };
-    (
-        screen,
-        unique.into_iter().map(|(_, _, p)| p.clone()).collect(),
-    )
 }
 
 fn nonzero(id: u32) -> Result<control::RawResourceHandle, CaptureError> {
@@ -945,43 +885,49 @@ impl FrameSource for KmsCapture {
             return;
         };
         if let Ok(o) = read_outputs(&self.card, &res) {
-            let own = CardMonitors {
-                path: self.card_path.clone(),
-                crtcs: o.crtcs,
-                mode_size: o.mode_size,
-            };
-            let (mut screen, owners) =
-                screen_info(&with_other_cards(own), (&self.card_path, self.sel.crtc));
+            let mut screen = screen_on(
+                &self.card_path,
+                &o.crtcs,
+                &o.mode_size,
+                self.sel.crtc,
+                self.all_cards,
+            );
             // The captured monitor unplugged: capture fails until another
             // is chosen; its name stays for the client meanwhile.
             if screen.connector.is_empty() {
                 screen.connector = self.screen.connector.clone();
             }
-            (self.screen, self.owners) = (screen, owners);
+            self.screen = screen;
         }
     }
 
     /// Opens the card of `connector` (this one or another) for it; the old
     /// capture stays if that fails.
     fn switch_to(&mut self, connector: &str) -> Result<(), CaptureError> {
-        let Some(card) = self
+        let Some(port) = self
             .screen
             .active
             .iter()
             .position(|c| c == connector)
-            .and_then(|i| self.owners.get(i))
+            .and_then(|i| self.screen.ports.get(i))
         else {
             return Err(CaptureError::Backend(format!(
                 "{connector} is not an active monitor ({:?})",
                 self.screen.active
             )));
         };
+        let card = if self.screen.card == port.card {
+            self.card_path.clone()
+        } else {
+            Path::new("/dev/dri").join(&port.card)
+        };
         let next = Self::open_card(
-            card,
+            &card,
             &KmsConfig {
                 card: Some(card.clone()),
-                connector: Some(connector.into()),
+                connector: Some(port.connector.clone()),
                 fps: self.fps,
+                all_cards: self.all_cards,
             },
         )?;
         log::info!(
@@ -1086,57 +1032,16 @@ mod tests {
             crtc(42, true, &["HDMI-A-1"]),
         ];
         let sizes = HashMap::from([(40, (2560, 1440)), (42, (3440, 1440))]);
-        let card = CardMonitors {
-            path: "/dev/dri/card0".into(),
-            crtcs: crtcs.to_vec(),
-            mode_size: sizes,
-        };
-        let cards = [card];
-        let (s, _) = screen_info(&cards, (Path::new("/dev/dri/card0"), 42));
+        let card = Path::new("/dev/dri/card0");
+        let s = screen_on(card, &crtcs, &sizes, 42, false);
         assert_eq!(s.connector, "HDMI-A-1");
+        assert_eq!(s.card, "card0");
         assert_eq!(s.active, ["DP-2", "HDMI-A-1"]);
         assert_eq!(s.sizes, [(2560, 1440), (3440, 1440)]);
+        assert_eq!(s.ports[1].connector, "HDMI-A-1");
         // The captured CRTC lost its monitor (unplugged): no name.
-        let (s, _) = screen_info(&cards, (Path::new("/dev/dri/card0"), 41));
+        let s = screen_on(card, &crtcs, &sizes, 41, false);
         assert_eq!(s.connector, "");
-    }
-
-    #[test]
-    fn the_screen_lists_the_monitors_of_every_card() {
-        let crtc = |id, connectors: &[&str]| CrtcCandidate {
-            id,
-            index: id,
-            active: true,
-            connectors: connectors.iter().map(|c| c.to_string()).collect(),
-        };
-        // An iGPU with HDMI-A-2 and a card with DP-2 and DP-3; both have
-        // CRTC 40. The second card's DP-1 has a name the first has too.
-        let igpu = CardMonitors {
-            path: "/dev/dri/card0".into(),
-            crtcs: vec![crtc(40, &["HDMI-A-2"]), crtc(41, &["DP-1"])],
-            mode_size: HashMap::from([(40, (3840, 2160)), (41, (1920, 1080))]),
-        };
-        let dgpu = CardMonitors {
-            path: "/dev/dri/card1".into(),
-            crtcs: vec![
-                crtc(40, &["DP-2"]),
-                crtc(41, &["DP-3"]),
-                crtc(42, &["DP-1"]),
-            ],
-            mode_size: HashMap::from([(40, (2560, 1440)), (41, (3840, 2160))]),
-        };
-        let cards = [igpu, dgpu];
-        let (s, owners) = screen_info(&cards, (Path::new("/dev/dri/card1"), 40));
-        assert_eq!(s.connector, "DP-2");
-        assert_eq!(s.active, ["HDMI-A-2", "DP-1", "DP-2", "DP-3"]);
-        assert_eq!(
-            s.sizes,
-            [(3840, 2160), (1920, 1080), (2560, 1440), (3840, 2160)]
-        );
-        let card = |n| PathBuf::from(format!("/dev/dri/card{n}"));
-        assert_eq!(owners, [card(0), card(0), card(1), card(1)]);
-        let (s, _) = screen_info(&cards, (Path::new("/dev/dri/card0"), 40));
-        assert_eq!(s.connector, "HDMI-A-2");
     }
 
     #[test]
@@ -1328,6 +1233,7 @@ mod tests {
             card: Some("/dev/dri/card-does-not-exist".into()),
             connector: None,
             fps: 60,
+            all_cards: false,
         };
         let err = KmsCapture::open(&cfg).err().unwrap().to_string();
         assert!(err.contains("card-does-not-exist"), "{err}");

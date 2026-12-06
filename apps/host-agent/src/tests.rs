@@ -87,6 +87,7 @@ fn shared() -> Shared {
         monitor_request: Default::default(),
         screen: Default::default(),
         screen_changes: AtomicU64::new(0),
+        gpu_refused: AtomicBool::new(false),
         pointer: AtomicU64::new(crate::shared::NO_POINTER),
         encoding_since: AtomicU64::new(0),
     }
@@ -99,6 +100,7 @@ fn monitors_are_switched_on_request() {
             connector: "DP-2".into(),
             active: vec!["DP-2".into(), "HDMI-A-1".into()],
             sizes: vec![(2560, 1440), (1920, 1080)],
+            ..Default::default()
         },
         size: (2560, 1440),
     };
@@ -149,6 +151,7 @@ fn long_names_are_clipped_and_lists_capped() {
         connector: names[2].clone(),
         active: names.clone(),
         sizes: vec![(800, 600); 10],
+        ..Default::default()
     };
     let (current, list) = monitor_list(&screen).unwrap();
     assert_eq!((current, list.len()), (2, fernsicht_proto::MAX_MONITORS));
@@ -879,4 +882,54 @@ fn rumble_goes_to_the_native_client_only() {
     assert_eq!(p.duration_ms, u16::MAX, "long rumble clipped, not wrapped");
     let (tx, _rx) = crossbeam_channel::bounded(1);
     assert!(rumble_out(&crate::link::Link::Web(tx), 7).is_none());
+}
+
+/// The other GPU has no encoder for the session (another codec, say): the
+/// capture is told to go back, and its frames are not encoded into noise.
+#[test]
+fn a_gpu_without_an_encoder_sends_the_capture_back() {
+    let shared = Arc::new(shared());
+    let slot = Arc::new(Slot::new());
+    let (send_tx, send_rx) = bounded(16);
+    let (free_frames_tx, free_frames_rx) = bounded(16);
+    let (free_enc_tx, free_enc_rx) = bounded(16);
+    for _ in 0..8 {
+        free_enc_tx.send(EncodedFrame::default()).unwrap();
+    }
+    let rebuild: Rebuild = Box::new(|kbps, _, _, gpu| match gpu {
+        Some(128) => Err(anyhow::anyhow!("no AV1 encoder on renderD128")),
+        _ => Ok(Box::new(SyntheticEncoder::new(kbps, 60)) as Box<dyn Encoder>),
+    });
+    let encoder = {
+        let (shared, slot) = (shared.clone(), slot.clone());
+        std::thread::spawn(move || {
+            encode_loop(
+                Box::new(SyntheticEncoder::new(2000, 60)),
+                rebuild,
+                2000,
+                ((1920, 1080), (1920, 1080)),
+                (Colour::SDR, Some(129)),
+                &shared,
+                &slot,
+                &send_tx,
+                &free_frames_tx,
+                &free_enc_rx,
+                &free_enc_tx,
+            );
+        })
+    };
+    let put = |gpu| {
+        let mut frame = Frame::new(1920, 1080, fernsicht_capture::PixelFormat::Nv12);
+        frame.gpu = gpu;
+        slot.put(frame);
+        free_frames_rx.recv_timeout(Duration::from_secs(2)).unwrap()
+    };
+    put(Some(128));
+    assert!(shared.gpu_refused.load(Ordering::Acquire));
+    assert!(send_rx.is_empty(), "nothing encoded from the other GPU");
+    // Back on the old monitor: encoded again.
+    put(Some(129));
+    let _: EncodedFrame = send_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    slot.close();
+    encoder.join().unwrap();
 }

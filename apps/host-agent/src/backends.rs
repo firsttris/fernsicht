@@ -44,9 +44,12 @@ pub(crate) fn default_bitrate_kbps(width: u16, height: u16, fps: u16) -> u32 {
         .clamp(1_000.0, 200_000.0) as u32
 }
 
+/// The picture source. `all_cards`: KMS offers the monitors of every GPU,
+/// for an encoder that follows the capture there.
 pub(crate) fn make_source(
     kind: &CaptureKind,
     p: &SessionParams,
+    all_cards: bool,
 ) -> anyhow::Result<Box<dyn FrameSource>> {
     match kind {
         CaptureKind::TestPattern | CaptureKind::TestPatternWith { .. } => {
@@ -70,6 +73,7 @@ pub(crate) fn make_source(
                     card: card.as_ref().map(Into::into),
                     connector: connector.clone(),
                     fps: u32::from(p.fps),
+                    all_cards,
                 })?;
             log::info!(
                 "capturing {}×{} over KMS ({:?})",
@@ -81,6 +85,7 @@ pub(crate) fn make_source(
         }
         #[cfg(not(feature = "kms"))]
         CaptureKind::Kms { .. } => {
+            let _ = all_cards;
             anyhow::bail!("this build has no KMS capture (cargo feature \"kms\")")
         }
     }
