@@ -92,7 +92,8 @@ fn names(spec: &Spec, monitor: &Monitor) -> bool {
 }
 
 /// Whether `config` is the one for exactly the `monitors` plugged in (on or
-/// off), as Mutter picks it.
+/// off), as Mutter picks it: each monitor named by a spec of its own (two
+/// GPUs may both have an `HDMI-A-1`, told apart by their EDID).
 fn fits(config: &Configuration, monitors: &[Monitor]) -> bool {
     let specs: Vec<&Spec> = config
         .logical
@@ -100,12 +101,30 @@ fn fits(config: &Configuration, monitors: &[Monitor]) -> bool {
         .flat_map(|l| l.monitors.iter().map(|m| &m.monitorspec))
         .chain(config.disabled.iter().flat_map(|d| d.specs.iter()))
         .collect();
-    specs.len() == monitors.len() && monitors.iter().all(|m| specs.iter().any(|s| names(s, m)))
+    specs.len() == monitors.len() && one_each(&specs, monitors, &mut vec![false; specs.len()])
 }
 
-/// Mutter keeps a set of monitors in either layout mode; the logical one
-/// (sizes divided by the scale) is GNOME's on Wayland with fractional
-/// scaling, Ubuntu's default.
+/// Whether every one of `monitors` can be given its own spec among those
+/// not `taken` yet (a short search: a handful of monitors).
+fn one_each(specs: &[&Spec], monitors: &[Monitor], taken: &mut [bool]) -> bool {
+    let Some((first, rest)) = monitors.split_first() else {
+        return true;
+    };
+    (0..specs.len()).any(|i| {
+        if taken[i] || !names(specs[i], first) {
+            return false;
+        }
+        taken[i] = true;
+        let found = one_each(specs, rest, taken);
+        taken[i] = false;
+        found
+    })
+}
+
+/// Mutter keeps a set of monitors in either layout mode, and a missing
+/// `<layoutmode>` is the logical one (sizes divided by the scale). Mutter
+/// on Wayland lays out logically (meta-monitor-manager-native.c), on X11
+/// physically: `logical_first` says which the running session uses.
 fn is_logical(config: &Configuration) -> bool {
     config.layoutmode.as_deref() != Some("physical")
 }
@@ -137,9 +156,15 @@ fn rect(l: &LogicalMonitor, logical: bool) -> Option<Rect> {
     })
 }
 
-/// The captured monitor's area (`captured`, the kernel's connector name),
-/// from Mutter's `monitors.xml` and the `monitors` plugged in.
-pub fn from_mutter(xml: &str, captured: &str, monitors: &[Monitor]) -> Result<AbsArea, String> {
+/// The captured monitor's area (`captured`: its card, empty where unknown,
+/// and the kernel's connector name), from Mutter's `monitors.xml` and the
+/// `monitors` plugged in; `logical_first`: see [`is_logical`].
+pub fn from_mutter(
+    xml: &str,
+    (card, captured): (&str, &str),
+    monitors: &[Monitor],
+    logical_first: bool,
+) -> Result<AbsArea, String> {
     let file: Monitors =
         quick_xml::de::from_str(xml).map_err(|e| format!("not Mutter's monitors.xml: {e}"))?;
     let mut fitting: Vec<&Configuration> = file
@@ -147,18 +172,26 @@ pub fn from_mutter(xml: &str, captured: &str, monitors: &[Monitor]) -> Result<Ab
         .iter()
         .filter(|c| fits(c, monitors))
         .collect();
-    fitting.sort_by_key(|c| !is_logical(c));
+    fitting.sort_by_key(|c| is_logical(c) != logical_first);
     let config = fitting.first().ok_or_else(|| {
         let plugged: Vec<&str> = monitors.iter().map(|m| m.connector.as_str()).collect();
         format!("no saved arrangement in monitors.xml for {plugged:?}")
     })?;
     let logical = is_logical(config);
+    // The captured monitor itself, with its EDID: its connector name may be
+    // another GPU's too.
+    let own = monitors
+        .iter()
+        .find(|m| m.connector == captured && (card.is_empty() || m.card == card));
     let wanted = mutter_name(captured);
     let placed: Vec<(bool, Rect)> = config
         .logical
         .iter()
         .filter_map(|l| {
-            let shows = l.monitors.iter().any(|m| m.monitorspec.connector == wanted);
+            let shows = l.monitors.iter().any(|m| match own {
+                Some(own) => names(&m.monitorspec, own),
+                None => m.monitorspec.connector == wanted,
+            });
             Some((shows, rect(l, logical)?))
         })
         .collect();
@@ -252,6 +285,7 @@ mod tests {
 
     fn monitor(connector: &str, id: Option<(&str, &str, &str)>) -> Monitor {
         Monitor {
+            card: String::new(),
             connector: connector.into(),
             on: true,
             id: id.map(|(vendor, product, serial)| MonitorId {
@@ -272,13 +306,13 @@ mod tests {
 
     #[test]
     fn three_monitors_side_by_side() {
-        let right = from_mutter(THREE, "HDMI-A-2", &now()).unwrap();
+        let right = from_mutter(THREE, ("", "HDMI-A-2"), &now(), true).unwrap();
         assert!((right.x - 2.0 / 3.0).abs() < 1e-9);
         assert!((right.width - 1.0 / 3.0).abs() < 1e-9);
         assert_eq!((right.y, right.height), (0.0, 1.0));
-        let left = from_mutter(THREE, "DP-2", &now()).unwrap();
+        let left = from_mutter(THREE, ("", "DP-2"), &now(), true).unwrap();
         assert_eq!(left.x, 0.0);
-        let middle = from_mutter(THREE, "DP-3", &now()).unwrap();
+        let middle = from_mutter(THREE, ("", "DP-3"), &now(), true).unwrap();
         assert!((middle.x - 1.0 / 3.0).abs() < 1e-9);
     }
 
@@ -289,7 +323,7 @@ mod tests {
             monitor("DP-3", Some(("DEL", "DELL U2715H", "BBB"))),
             monitor("HDMI-A-2", Some(("IVM", "PL3288UH", "DDD"))),
         ];
-        let a = from_mutter(THREE, "HDMI-A-2", &other).unwrap();
+        let a = from_mutter(THREE, ("", "HDMI-A-2"), &other, true).unwrap();
         assert!((a.x - 0.5).abs() < 1e-9);
         assert!((a.width - 0.5).abs() < 1e-9);
         assert!((a.height - 1728.0 / (1728.0 + 1440.0)).abs() < 1e-9);
@@ -302,7 +336,7 @@ mod tests {
             monitor("DP-3", None),
             monitor("HDMI-A-2", None),
         ];
-        assert!(from_mutter(THREE, "HDMI-A-2", &unread).is_ok());
+        assert!(from_mutter(THREE, ("", "HDMI-A-2"), &unread, true).is_ok());
     }
 
     #[test]
@@ -312,9 +346,9 @@ mod tests {
             monitor("DP-6", Some(("DEL", "DELL U2715H", "BBB"))),
             monitor("HDMI-A-1", Some(("IVM", "PL3288UH", "CCC"))),
         ];
-        let below = from_mutter(THREE, "DP-6", &set).unwrap();
+        let below = from_mutter(THREE, ("", "DP-6"), &set, true).unwrap();
         assert!((below.y - 0.6).abs() < 1e-9);
-        assert!(from_mutter(THREE, "HDMI-A-1", &set).is_err());
+        assert!(from_mutter(THREE, ("", "HDMI-A-1"), &set, true).is_err());
     }
 
     #[test]
@@ -329,19 +363,82 @@ mod tests {
             <transform><rotation>right</rotation><flipped>no</flipped></transform></logicalmonitor>
         </configuration></monitors>"#;
         let set = [monitor("DP-1", None), monitor("eDP-1", None)];
-        let laptop = from_mutter(xml, "eDP-1", &set).unwrap();
+        let laptop = from_mutter(xml, ("", "eDP-1"), &set, true).unwrap();
         assert!((laptop.width - 1440.0 / 2520.0).abs() < 1e-9);
         assert!((laptop.height - 900.0 / 1920.0).abs() < 1e-9);
-        let portrait = from_mutter(xml, "DP-1", &set).unwrap();
+        let portrait = from_mutter(xml, ("", "DP-1"), &set, true).unwrap();
         assert!((portrait.height - 1.0).abs() < 1e-9);
     }
 
     #[test]
     fn unknown_situations_are_errors() {
-        assert!(from_mutter("", "DP-2", &now()).is_err());
-        assert!(from_mutter("<monitors/>", "DP-2", &now()).is_err());
-        assert!(from_mutter(THREE, "DP-2", &now()[..2]).is_err());
-        assert!(from_mutter(THREE, "DP-9", &now()).is_err());
+        assert!(from_mutter("", ("", "DP-2"), &now(), true).is_err());
+        assert!(from_mutter("<monitors/>", ("", "DP-2"), &now(), true).is_err());
+        assert!(from_mutter(THREE, ("", "DP-2"), &now()[..2], true).is_err());
+        assert!(from_mutter(THREE, ("", "DP-9"), &now(), true).is_err());
+    }
+
+    /// An iGPU and a graphics card both with an `HDMI-A-1`: the EDID
+    /// tells which is which, and each spec names one monitor only.
+    #[test]
+    fn the_same_connector_on_two_gpus() {
+        let xml = r#"<monitors version="2"><configuration>
+          <logicalmonitor><x>0</x><y>0</y><scale>1</scale>
+            <monitor><monitorspec><connector>HDMI-1</connector><vendor>AAA</vendor><product>Left</product><serial>1</serial></monitorspec>
+            <mode><width>1920</width><height>1080</height><rate>60</rate></mode></monitor>
+          </logicalmonitor>
+          <logicalmonitor><x>1920</x><y>0</y><scale>1</scale>
+            <monitor><monitorspec><connector>HDMI-1</connector><vendor>BBB</vendor><product>Right</product><serial>2</serial></monitorspec>
+            <mode><width>3840</width><height>2160</height><rate>60</rate></mode></monitor>
+          </logicalmonitor>
+        </configuration></monitors>"#;
+        let on = |card: &str, id| Monitor {
+            card: card.into(),
+            ..monitor("HDMI-A-1", Some(id))
+        };
+        let set = [
+            on("card0", ("AAA", "Left", "1")),
+            on("card1", ("BBB", "Right", "2")),
+        ];
+        let right = from_mutter(xml, ("card1", "HDMI-A-1"), &set, true).unwrap();
+        assert!((right.x - 1920.0 / 5760.0).abs() < 1e-9);
+        let left = from_mutter(xml, ("card0", "HDMI-A-1"), &set, true).unwrap();
+        assert_eq!(left.x, 0.0);
+        // Two monitors cannot share one spec.
+        let twice = [
+            on("card0", ("AAA", "Left", "1")),
+            on("card1", ("AAA", "Left", "1")),
+        ];
+        assert!(from_mutter(xml, ("card0", "HDMI-A-1"), &twice, true).is_err());
+    }
+
+    /// The same monitors kept in both layout modes: the running session's
+    /// mode wins (logical on Wayland, physical on X11).
+    #[test]
+    fn the_session_picks_the_layout_mode() {
+        let config = |mode: &str, scale: &str| {
+            format!(
+                r#"<configuration><layoutmode>{mode}</layoutmode>
+                <logicalmonitor><x>0</x><y>0</y><scale>{scale}</scale>
+                  <monitor><monitorspec><connector>DP-1</connector><vendor>A</vendor><product>A</product><serial>1</serial></monitorspec>
+                  <mode><width>3840</width><height>2160</height><rate>60</rate></mode></monitor></logicalmonitor>
+                <logicalmonitor><x>{x}</x><y>0</y><scale>1</scale>
+                  <monitor><monitorspec><connector>DP-2</connector><vendor>B</vendor><product>B</product><serial>2</serial></monitorspec>
+                  <mode><width>1920</width><height>1080</height><rate>60</rate></mode></monitor></logicalmonitor>
+                </configuration>"#,
+                x = if mode == "logical" { 1920 } else { 3840 }
+            )
+        };
+        let xml = format!(
+            "<monitors version=\"2\">{}{}</monitors>",
+            config("logical", "2"),
+            config("physical", "2")
+        );
+        let set = [monitor("DP-1", None), monitor("DP-2", None)];
+        let wayland = from_mutter(&xml, ("", "DP-1"), &set, true).unwrap();
+        assert!((wayland.width - 0.5).abs() < 1e-9);
+        let x11 = from_mutter(&xml, ("", "DP-1"), &set, false).unwrap();
+        assert!((x11.width - 3840.0 / 5760.0).abs() < 1e-9);
     }
 
     #[test]

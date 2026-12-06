@@ -1,8 +1,10 @@
 //! Who made a monitor, read from its EDID (VESA E-EDID 1.4, base block) the
 //! way Mutter names it in `monitors.xml`: `set_output_details_from_edid`
 //! (src/backends/meta-output.c) takes the vendor's three letters, the
-//! product name and serial descriptors, and their numbers as `0x%04x` and
-//! `0x%08x` where a descriptor is missing.
+//! product name and serial descriptors (the last of each, as libdisplay-info
+//! lists them to `decode_edid_info`, src/backends/edid-parse.c), and their
+//! numbers as `0x%04x` and `0x%08x` where a descriptor is missing, empty or
+//! not UTF-8.
 
 const HEADER: [u8; 8] = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00];
 const PRODUCT_NAME: u8 = 0xfc;
@@ -35,8 +37,9 @@ pub fn parse(edid: &[u8]) -> Option<MonitorId> {
             .as_chunks::<18>()
             .0
             .iter()
+            .rev()
             .find(|d| d[..3] == [0, 0, 0] && d[3] == tag)
-            .map(|d| descriptor_text(&d[5..18]))
+            .and_then(|d| descriptor_text(&d[5..18]))
             .filter(|s| !s.is_empty())
     };
     Some(MonitorId {
@@ -47,13 +50,15 @@ pub fn parse(edid: &[u8]) -> Option<MonitorId> {
 }
 
 /// A display descriptor's text: up to 13 bytes, ended by a line feed and
-/// padded with spaces.
-fn descriptor_text(bytes: &[u8]) -> String {
+/// padded with spaces; `None` if it is not UTF-8.
+fn descriptor_text(bytes: &[u8]) -> Option<String> {
     let end = bytes
         .iter()
         .position(|&b| b == b'\n')
         .unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end]).trim_end().to_owned()
+    std::str::from_utf8(&bytes[..end])
+        .ok()
+        .map(|s| s.trim_end().to_owned())
 }
 
 #[cfg(test)]
@@ -111,6 +116,18 @@ pub(super) mod tests {
         let id = parse(&e).unwrap();
         assert_eq!(id.product, "0x61f6");
         assert_eq!(id.serial, "0x01010101");
+    }
+
+    /// Two product name descriptors: the last one counts, as in Mutter. A
+    /// name that is not UTF-8 gives way to the number.
+    #[test]
+    fn the_last_descriptor_counts_and_must_be_utf8() {
+        let mut e = EDID_LEN;
+        e[90..108].copy_from_slice(b"\0\0\0\xfc\0FIRST NAME\n  ");
+        // The fixture's name (LEN P32p-20) comes after it.
+        assert_eq!(parse(&e).unwrap().product, "LEN P32p-20");
+        e[113] = 0xff;
+        assert_eq!(parse(&e).unwrap().product, "0x61f6");
     }
 
     #[test]

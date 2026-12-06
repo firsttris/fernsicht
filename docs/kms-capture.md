@@ -179,9 +179,16 @@ With several monitors, the host reads the layout from KDE's
 that the pointer lands on the streamed monitor. It counts the monitors on
 every graphics card (from sysfs) and picks the arrangement saved for
 exactly the monitors plugged in; for GNOME that means the same connectors
-and, from their EDID, the same maker, model and serial number. The output
-shows `pointer input mapped to DP-1: …`, or a warning when no arrangement
-fits.
+and, from their EDID, the same maker, model and serial number, each monitor
+matched to a saved one of its own. Two GPUs with the same connector name
+(both with an `HDMI-A-1`) are told apart by the captured monitor's card and
+EDID. It reads only the running desktop's file (KWin or GNOME Shell, from
+the processes), so an old file of the other desktop does not count; for
+GNOME it takes the layout mode of the session (logical on Wayland,
+physical on X11). With a laptop's lid closed its panel (eDP, LVDS, DSI) is
+left out, as Mutter does. A monitor counts as on when KMS or sysfs says
+so. The output shows `pointer input mapped to DP-1: …`, or a warning when
+no arrangement fits.
 
 ## Options
 
