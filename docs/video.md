@@ -37,9 +37,11 @@ HDR on an HDR display (an HDR10 swapchain), HLG, and the stream's mastering meta
 that move part of the colour pipeline into the display hardware (plane colour pipelines) scan out
 values that are not the signal yet; capture cannot undo that.
 
-With several monitors the host lists them to the client; a switch opens the other monitor on the same
-card, and the stream takes that monitor's shape (a new encoder at the fitted size, starting with a
-keyframe; see [protocol](protocol.md#monitors)).
+With several monitors the host lists them to the client, those of every GPU; a switch opens the other
+monitor, on its card, and the stream takes that monitor's shape (a new encoder at the fitted size,
+starting with a keyframe; see [protocol](protocol.md#monitors)). A monitor on another GPU gets an
+encoder on that GPU (with `--encoder auto`; each frame names its GPU's render node): one GPU reads
+another's framebuffer in a tiling it does not use.
 
 The session's **frame rate** is what the client asked for, but at most the monitor's refresh rate:
 a client asking for 144 fps from a 60 Hz monitor gets 60, and the encoder sizes each frame for 60.

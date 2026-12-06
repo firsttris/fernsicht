@@ -103,10 +103,12 @@ pub fn choose_encoder(gpus: &[(String, u16)], vaapi: bool, nvenc: bool) -> Optio
 }
 
 /// This machine's GPUs under `sys` (`/sys`, or a stand-in in tests):
-/// render node and PCI vendor. GPUs that drive a monitor come first: KMS
-/// captures the screen there, and an encoder on the same GPU takes the
-/// picture without crossing devices (a laptop's iGPU before its dGPU).
-pub(crate) fn render_nodes(sys: &Path) -> Vec<(String, u16)> {
+/// render node and PCI vendor. The GPU that KMS captures from comes first,
+/// then the others that drive a monitor: an encoder on the captured GPU
+/// takes the picture without crossing devices (a laptop's iGPU before its
+/// dGPU, and on a desktop with two cards the one whose monitor is shown;
+/// another GPU would read the framebuffer in a tiling it does not use).
+pub(crate) fn render_nodes(sys: &Path, capture: &CaptureKind) -> Vec<(String, u16)> {
     let drm = sys.join("class/drm");
     let entries: Vec<(String, PathBuf)> = std::fs::read_dir(&drm)
         .into_iter()
@@ -114,28 +116,46 @@ pub(crate) fn render_nodes(sys: &Path) -> Vec<(String, u16)> {
         .flatten()
         .filter_map(|e| Some((e.file_name().into_string().ok()?, e.path())))
         .collect();
-    // The devices with a monitor on: a card with an enabled connector.
-    let showing: Vec<PathBuf> = entries
-        .iter()
-        .filter(|(name, _)| name.starts_with("card") && !name.contains('-'))
-        .filter(|(name, _)| {
-            entries.iter().any(|(other, path)| {
-                other.starts_with(&format!("{name}-"))
-                    && std::fs::read_to_string(path.join("enabled"))
-                        .is_ok_and(|s| s.trim() == "enabled")
-            })
+    let device = |path: &Path| path.join("device").canonicalize().ok();
+    let lights = |card: &str, connector: Option<&str>| {
+        entries.iter().any(|(other, path)| {
+            other
+                .strip_prefix(card)
+                .and_then(|rest| rest.strip_prefix('-'))
+                .is_some_and(|name| connector.is_none_or(|want| name == want))
+                && std::fs::read_to_string(path.join("enabled"))
+                    .is_ok_and(|s| s.trim() == "enabled")
         })
-        .filter_map(|(_, path)| path.join("device").canonicalize().ok())
+    };
+    let mut cards: Vec<(u32, &str, &Path)> = entries
+        .iter()
+        .filter_map(|(name, path)| {
+            Some((
+                name.strip_prefix("card")?.parse().ok()?,
+                name.as_str(),
+                path.as_path(),
+            ))
+        })
         .collect();
-    let mut gpus: Vec<(bool, String, u16)> = entries
+    cards.sort();
+    let showing: Vec<PathBuf> = cards
+        .iter()
+        .filter(|(_, name, _)| lights(name, None))
+        .filter_map(|(_, _, path)| device(path))
+        .collect();
+    let captured = kms_card(capture, &cards, lights).and_then(device);
+    let mut gpus: Vec<(u8, String, u16)> = entries
         .iter()
         .filter(|(name, _)| name.starts_with("renderD"))
         .filter_map(|(name, path)| {
-            let vendor = std::fs::read_to_string(path.join("device/vendor")).ok()?;
-            let vendor = u16::from_str_radix(vendor.trim().trim_start_matches("0x"), 16).ok()?;
-            let device = path.join("device").canonicalize().ok();
-            let shows = device.is_some_and(|d| showing.contains(&d));
-            Some((!shows, format!("/dev/dri/{name}"), vendor))
+            let vendor = pci_vendor(path)?;
+            let gpu = device(path);
+            let rank = match gpu {
+                Some(d) if captured.as_ref() == Some(&d) => 0,
+                Some(d) if showing.contains(&d) => 1,
+                _ => 2,
+            };
+            Some((rank, format!("/dev/dri/{name}"), vendor))
         })
         .collect();
     gpus.sort();
@@ -144,9 +164,58 @@ pub(crate) fn render_nodes(sys: &Path) -> Vec<(String, u16)> {
         .collect()
 }
 
-/// [`choose_encoder`] for this machine's GPUs.
-pub fn auto_encoder() -> anyhow::Result<EncoderKind> {
-    let gpus = render_nodes(Path::new("/sys"));
+/// The PCI vendor of the device behind a node in `class/drm`.
+fn pci_vendor(node: &Path) -> Option<u16> {
+    let vendor = std::fs::read_to_string(node.join("device/vendor")).ok()?;
+    u16::from_str_radix(vendor.trim().trim_start_matches("0x"), 16).ok()
+}
+
+/// The encoder [`choose_encoder`] picks for the GPU with render node
+/// `/dev/dri/renderD<n>`, found under `sys`: where a switch to a monitor on
+/// that GPU moves an encoder that follows the capture.
+pub(crate) fn encoder_on(sys: &Path, n: u32) -> Option<EncoderKind> {
+    let name = format!("renderD{n}");
+    let vendor = pci_vendor(&sys.join("class/drm").join(&name))?;
+    let kind = choose_encoder(
+        &[(format!("/dev/dri/{name}"), vendor)],
+        cfg!(feature = "vaapi"),
+        cfg!(feature = "nvidia"),
+    )?;
+    log::info!("encoder for the GPU of /dev/dri/{name}: {kind:?}");
+    Some(kind)
+}
+
+/// The card node KMS capture opens, as `KmsCapture::open` picks it: the
+/// card named, else the first (by number) with the connector asked for, or
+/// with any monitor on.
+fn kms_card<'a>(
+    capture: &CaptureKind,
+    cards: &[(u32, &str, &'a Path)],
+    lights: impl Fn(&str, Option<&str>) -> bool,
+) -> Option<&'a Path> {
+    let CaptureKind::Kms { card, connector } = capture else {
+        return None;
+    };
+    let find = |want: &dyn Fn(&str) -> bool| {
+        cards
+            .iter()
+            .find(|(_, name, _)| want(name))
+            .map(|(_, _, path)| *path)
+    };
+    match card {
+        Some(card) => {
+            let node = std::fs::canonicalize(card).unwrap_or_else(|_| PathBuf::from(card));
+            let name = node.file_name()?.to_str()?.to_owned();
+            find(&|n: &str| n == name)
+        }
+        None => find(&|n: &str| lights(n, connector.as_deref())),
+    }
+}
+
+/// [`choose_encoder`] for this machine's GPUs, the one `capture` reads
+/// from first.
+pub fn auto_encoder(capture: &CaptureKind) -> anyhow::Result<EncoderKind> {
+    let gpus = render_nodes(Path::new("/sys"), capture);
     let kind = choose_encoder(&gpus, cfg!(feature = "vaapi"), cfg!(feature = "nvidia"))
         .ok_or_else(|| {
             anyhow::anyhow!("no GPU this build can encode with (found {gpus:x?}); pick --encoder")

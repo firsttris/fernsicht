@@ -21,7 +21,9 @@ use fernsicht_secure::session::{Responder, Transport};
 
 use crate::HostAgent;
 use crate::audio::{audio_loop, make_audio};
-use crate::backends::{default_bitrate_kbps, fit, frame_rate, make_encoder, make_source};
+use crate::backends::{
+    default_bitrate_kbps, encoder_on, fit, frame_rate, make_encoder, make_source,
+};
 use crate::capture::capture_loop;
 use crate::config::{AudioKind, CaptureKind, EncoderKind, SessionParams};
 use crate::encode::{Rebuild, encode_loop};
@@ -192,9 +194,10 @@ impl HostAgent {
                 slot.close();
             })
         };
+        let gpu = source.gpu().filter(|_| self.cfg.encoder_follows_capture);
         threads.add(spawn_capture(pipe, source, free_frames.clone())?);
         let rebuild = rebuild_for(self.cfg.encoder.clone(), pipe.params);
-        let encoding = (encoder, rebuild, bounds);
+        let encoding = (encoder, rebuild, bounds, gpu);
         threads.add(spawn_encode(
             pipe,
             encoding,
@@ -374,9 +377,14 @@ fn new_shared(stats: &Arc<HostStats>, params: &SessionParams, loss: &LossEstimat
 }
 
 /// A new encoder at another bitrate (for encoders that cannot change it
-/// while running) or size (another monitor).
+/// while running), size (another monitor) or GPU (another monitor, for an
+/// encoder that follows the capture).
 fn rebuild_for(kind: EncoderKind, params: SessionParams) -> Rebuild {
-    Box::new(move |kbps, (width, height), screen| {
+    Box::new(move |kbps, (width, height), screen, gpu| {
+        let kind = match gpu {
+            Some(n) => encoder_on(Path::new("/sys"), n).unwrap_or_else(|| kind.clone()),
+            None => kind.clone(),
+        };
         make_encoder(
             &kind,
             &SessionParams {
@@ -416,7 +424,7 @@ fn spawn_capture(
 /// Frames from the slot through the encoder to the send queue.
 fn spawn_encode(
     pipe: &Pipe<'_>,
-    (encoder, rebuild, bounds): (Box<dyn Encoder>, Rebuild, (u16, u16)),
+    (encoder, rebuild, bounds, gpu): (Box<dyn Encoder>, Rebuild, (u16, u16), Option<u32>),
     send_tx: Sender<EncodedFrame>,
     free_frames: &Sender<Frame>,
     (free_enc_tx, free_enc_rx): (Sender<EncodedFrame>, Receiver<EncodedFrame>),
@@ -433,7 +441,7 @@ fn spawn_encode(
             rebuild,
             params.bitrate_kbps,
             ((params.width, params.height), bounds),
-            params.screen,
+            (params.screen, gpu),
             &shared,
             &slot,
             &send_tx,
