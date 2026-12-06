@@ -409,8 +409,16 @@ fn a_narrow_path_lowers_the_browsers_bitrate() {
     let mut busy = Instant::now();
     let mut buf = vec![0u8; 2048];
     let deadline = Instant::now() + Duration::from_secs(20);
-    while cuts() == 0 {
-        assert!(Instant::now() < deadline, "the bitrate stayed");
+    // The estimate comes down in steps (str0m follows libwebrtc's delay
+    // and loss controllers), the host follows each at most once a second:
+    // within the deadline the bitrate fits the path.
+    while cuts() == 0 || started_kbps() > KBPS {
+        assert!(
+            Instant::now() < deadline,
+            "the bitrate stayed at {} kbit/s after {} cuts",
+            started_kbps(),
+            cuts()
+        );
         let timeout = loop {
             match rtc.poll_output().unwrap() {
                 Output::Timeout(t) => break t,

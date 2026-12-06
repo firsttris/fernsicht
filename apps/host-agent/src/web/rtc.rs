@@ -78,7 +78,9 @@ impl RtcSession {
         let mut rtc = setup.rtc;
         let start = Bitrate::kbps(u64::from(ceiling));
         rtc.bwe().reset(start);
-        rtc.bwe().set_desired_bitrate(start);
+        // No minimum: no padding to hold a rate the video does not use
+        // (str0m 0.26 `set_bitrate`, the old `set_desired_bitrate`).
+        rtc.bwe().set_bitrate(Bitrate::ZERO, start);
         Self {
             rate: WebRate::new(ceiling, Instant::now()),
             rtc,
