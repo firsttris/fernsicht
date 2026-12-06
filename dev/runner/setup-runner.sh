@@ -74,9 +74,10 @@ else
 fi
 
 # --- Images -------------------------------------------------------------------
-# FEDORA_VERSION overrides the host's: the runner's Mesa (MESA_VERSION in
-# runner/Containerfile) has to be in that release's repos.
-fedora="${FEDORA_VERSION:-$(rpm -E %fedora 2>/dev/null || echo 46)}"
+# The runner's Fedora is the release whose repos have the Mesa pinned in
+# runner/Containerfile (MESA_VERSION), not the host's; FEDORA_VERSION
+# overrides it (with MESA_VERSION= for the release's own Mesa).
+fedora="${FEDORA_VERSION:-44}"
 echo "==> Baue Images (Fedora ${fedora}) ..."
 podman build --build-arg "FEDORA_VERSION=${fedora}" -t localhost/fernsicht-dev:latest -f "${here}/../Containerfile" "${here}/.."
 podman build -t localhost/fernsicht-runner:latest -f "${here}/Containerfile" "$here"

@@ -16,7 +16,7 @@ RUN set -eux; \
       for p in $pkgs; do wanted="$wanted $p-${MESA_VERSION}"; done; \
       dnf install -y --allowerasing $wanted || { \
         echo "Mesa ${MESA_VERSION} is not in this Fedora's repos: build with" \
-             "FEDORA_VERSION=44 (setup-runner.sh) or another MESA_VERSION" >&2; exit 1; }; \
+             "the Fedora in setup-runner.sh or another MESA_VERSION" >&2; exit 1; }; \
       rpm -q mesa-dri-drivers | grep -F -- "-${MESA_VERSION}-"; \
       dnf clean all; \
     fi

@@ -26,8 +26,14 @@ jobs:
         run: shellcheck dev/*.sh dev/runner/*.sh
       - name: Build dev image
         run: docker build -t localhost/fernsicht-dev:latest -f dev/Containerfile dev
+      # On the Fedora setup-runner.sh builds it on (that of the pinned Mesa).
       - name: Build runner image
-        run: docker build -t localhost/fernsicht-runner:latest -f dev/runner/Containerfile dev/runner
+        run: |
+          fedora="$(sed -n 's/^fedora="${FEDORA_VERSION:-\([0-9]*\)}"$/\1/p' dev/runner/setup-runner.sh)"
+          test -n "$fedora"
+          docker build --build-arg "FEDORA_VERSION=${fedora}" -t localhost/fernsicht-runner-base:latest -f dev/Containerfile dev
+          docker build --build-arg BASE=localhost/fernsicht-runner-base:latest \
+            -t localhost/fernsicht-runner:latest -f dev/runner/Containerfile dev/runner
       - name: Toolchain present in the runner image
         run: |
           docker run --rm --entrypoint bash localhost/fernsicht-runner:latest -c '
