@@ -13,7 +13,7 @@
 //! converted to NV12 (BT.709, limited range) and scaled to the stream size
 //! by the GPU's video processor (`scale_vaapi`).
 
-use std::ffi::{CString, c_int};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::ptr;
 
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
@@ -38,6 +38,8 @@ pub const DEFAULT_RENDER_NODE: &str = "/dev/dri/renderD128";
 
 #[link(name = "va")]
 unsafe extern "C" {
+    /// The driver's name and version, owned by the display.
+    fn vaQueryVendorString(dpy: ffi::VADisplay) -> *const c_char;
     fn vaMaxNumProfiles(dpy: ffi::VADisplay) -> c_int;
     fn vaQueryConfigProfiles(dpy: ffi::VADisplay, profiles: *mut c_int, num: *mut c_int) -> c_int;
     fn vaMaxNumEntrypoints(dpy: ffi::VADisplay) -> c_int;
@@ -158,6 +160,36 @@ const VA_PROFILE_AV1_PROFILE0: c_int = 32;
 const VA_ENTRYPOINT_VLD: c_int = 1;
 const VA_ENTRYPOINT_ENC_SLICE: c_int = 6;
 const VA_ENTRYPOINT_ENC_SLICE_LP: c_int = 8;
+
+/// The VA driver behind `render_node` as it names itself, e.g. `Mesa
+/// Gallium driver 26.2.4 for AMD Radeon RX 7800 XT (radeonsi, …)`; `None`
+/// if the node cannot be opened.
+pub fn driver(render_node: &str) -> Option<String> {
+    let device = VaapiDevice::open(render_node).ok()?;
+    // SAFETY: an open display; the string lives as long as the display and
+    // is copied before the device is dropped.
+    unsafe {
+        let s = vaQueryVendorString(device.display());
+        (!s.is_null()).then(|| CStr::from_ptr(s).to_string_lossy().into_owned())
+    }
+}
+
+/// Whether this driver (as [`driver`] names it) on this kernel release
+/// (`/proc/sys/kernel/osrelease`) is known to hang the GPU's video encoder
+/// when an encoder is made anew at a size used before: Mesa 26.2 (26.2.4
+/// seen) with Linux 7.3 fails to map the output buffer ("Failed to map
+/// output buffers"), the VCN ring times out and the kernel resets the GPU.
+/// Mesa 26.0.3 on Linux 7.3 and Mesa 26.2.4 on Linux 7.2 are fine.
+pub fn known_encoder_hang(driver: &str, kernel: &str) -> bool {
+    let version = |s: &str, after: &str| -> Option<(u32, u32)> {
+        let rest = s.split(after).nth(1)?.trim_start();
+        let mut parts = rest.split(|c: char| !c.is_ascii_digit());
+        Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+    };
+    let mesa = version(driver, "Mesa Gallium driver");
+    let linux = version(&format!(" {kernel}"), " ");
+    matches!((mesa, linux), (Some((26, 2)), Some(k)) if k >= (7, 3))
+}
 
 /// Whether the GPU behind `render_node` decodes `codec` (H.264 High, HEVC
 /// Main or AV1 Main) in hardware. False if the node cannot be opened.

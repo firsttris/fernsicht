@@ -3,6 +3,24 @@
 ARG BASE=localhost/fernsicht-dev:latest
 FROM ${BASE}
 
+# Mesa 26.2 with Linux 7.3 hangs the GPU's video encoder when an encoder is
+# made anew at a size used before, and the kernel resets the GPU of the
+# machine the runner is on (see `known_encoder_hang` in
+# crates/codec/src/vaapi.rs). The runner keeps the Mesa it was tested with
+# until a fixed one is confirmed. Empty: whatever the base image has.
+ARG MESA_VERSION=26.0.3
+RUN set -eux; \
+    if [ -n "${MESA_VERSION}" ]; then \
+      pkgs="$(rpm -qa --qf '%{name}\n' 'mesa*' | sort -u)"; \
+      wanted=""; \
+      for p in $pkgs; do wanted="$wanted $p-${MESA_VERSION}"; done; \
+      dnf install -y --allowerasing $wanted || { \
+        echo "Mesa ${MESA_VERSION} is not in this Fedora's repos: build with" \
+             "FEDORA_VERSION=44 (setup-runner.sh) or another MESA_VERSION" >&2; exit 1; }; \
+      rpm -q mesa-dri-drivers | grep -F -- "-${MESA_VERSION}-"; \
+      dnf clean all; \
+    fi
+
 # Pin with --build-arg RUNNER_VERSION=2.x.y; "latest" asks GitHub. The
 # runner also updates itself when GitHub requires a newer version.
 ARG RUNNER_VERSION=latest

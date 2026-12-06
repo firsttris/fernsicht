@@ -16,7 +16,8 @@ use std::sync::Arc;
 use fernsicht_capture::dmabuf::{DmaBuf, DmaBufPlane, formats, fourcc, fourcc_name};
 use fernsicht_capture::{Frame, FrameSource, PixelFormat, TestPattern};
 use fernsicht_codec::vaapi::{
-    DEFAULT_RENDER_NODE, VaapiDecoder, VaapiEncoder, VaapiEncoderConfig, upload_as_dmabuf,
+    DEFAULT_RENDER_NODE, VaapiDecoder, VaapiEncoder, VaapiEncoderConfig, driver,
+    known_encoder_hang, upload_as_dmabuf,
 };
 use fernsicht_codec::{
     CodecError, DecodedFrame, Decoder, EncodedFrame, Encoder, Picture, PictureKind,
@@ -258,6 +259,17 @@ fn a_new_stream_size_gives_new_pictures() {
     // new surface pool, and the driver may reuse the surface ids: the
     // exported pictures must be the new ones, under a new pool key.
     let Some(node) = render_node() else { return };
+    // On a driver known to hang the encoder here, the test would reset the
+    // GPU of the machine it runs on (the runner is someone's desktop).
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    let name = driver(&node).unwrap_or_default();
+    if known_encoder_hang(&name, &kernel) {
+        eprintln!(
+            "skipped: {name} on Linux {} hangs the encoder here",
+            kernel.trim()
+        );
+        return;
+    }
     let mut dec = VaapiDecoder::new(&node).unwrap();
     let mut d = DecodedFrame::default();
     let mut shown = Vec::new();
@@ -278,6 +290,27 @@ fn a_new_stream_size_gives_new_pictures() {
         }
     }
     assert!(shown[0] != shown[1] && shown[1] != shown[2], "{shown:?}");
+}
+
+#[test]
+fn the_driver_that_hangs_the_encoder_is_known() {
+    let mesa =
+        |v: &str| format!("Mesa Gallium driver {v} for AMD Radeon RX 7800 XT (radeonsi, navi32)");
+    assert!(known_encoder_hang(
+        &mesa("26.2.4"),
+        "7.3.5-ogc3.1.fc45.x86_64\n"
+    ));
+    assert!(known_encoder_hang(&mesa("26.2.8"), "7.4.0"));
+    assert!(!known_encoder_hang(
+        &mesa("26.0.3"),
+        "7.3.5-ogc3.1.fc45.x86_64"
+    ));
+    assert!(!known_encoder_hang(
+        &mesa("26.2.4"),
+        "7.2.1-ogc4.1.fc44.x86_64"
+    ));
+    assert!(!known_encoder_hang("Intel iHD driver - 25.1.0", "7.3.5"));
+    assert!(!known_encoder_hang("", ""));
 }
 
 #[test]

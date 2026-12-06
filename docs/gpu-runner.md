@@ -211,7 +211,7 @@ your machine. The safeguards:
 
 | Task | Command |
 |---|---|
-| Rebuild after a Bazzite update | `dev/runner/setup-runner.sh --gpu amd` (does not register again) |
+| Rebuild after a Bazzite update | `FEDORA_VERSION=44 dev/runner/setup-runner.sh --gpu amd` (does not register again; see the pinned Mesa below) |
 | Pause | `systemctl --user stop fernsicht-runner-amd` |
 | Remove | `dev/runner/setup-runner.sh --gpu amd --remove`, then delete the runner on GitHub |
 | Clear the build cache | `podman volume rm fernsicht-runner-cache` (stop the service first) |
@@ -246,6 +246,18 @@ sudo usermod -aG render "$USER"
 Mesa VA driver without H.264. Check with
 `rpm -q mesa-va-drivers-freeworld` (it must be installed). Rebuild the
 image with `dev/setup.sh` or `setup-runner.sh`.
+
+**The GPU resets during a VAAPI test (AMD).** Mesa 26.2 with Linux 7.3
+hangs the video encoder when an encoder is made anew at a size used before
+("Failed to map output buffers", then `vcn_unified` ring timeouts and a
+GPU reset in `journalctl -k`). The runner image therefore installs a fixed
+Mesa (`MESA_VERSION` in `dev/runner/Containerfile`, now 26.0.3 from
+Fedora 44), and the test that reopens the encoder skips itself on that
+combination (`known_encoder_hang` in `crates/codec/src/vaapi.rs`). Before
+moving the runner to a newer Mesa, run
+`cargo test -p fernsicht-codec --features vaapi --test vaapi a_new_stream_size`
+once by hand with the check taken out, and only when nothing else on the
+desktop needs the GPU.
 
 **`nvidia-smi` fails in the container.** Usually the CDI specification is
 out of date after a driver update:
