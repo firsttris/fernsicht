@@ -30,7 +30,7 @@ pub(crate) fn make_input(kind: &InputKind, shared: &Arc<Shared>) -> Option<Box<d
 
 fn input_area(screen: Option<fernsicht_capture::ScreenInfo>) -> fernsicht_input::uinput::AbsArea {
     screen
-        .map(|s| crate::layout::input_area(&s.connector, &s.active))
+        .map(|s| crate::layout::input_area(&s.connector))
         .unwrap_or_default()
 }
 

@@ -41,6 +41,7 @@ fernsicht-proto.workspace = true
 fernsicht-secure.workspace = true
 libc.workspace = true
 log.workspace = true
+quick-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs = { workspace = true, optional = true }
