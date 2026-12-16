@@ -23,8 +23,8 @@ nvcodec_tag=n12.1.14.1
 nvcodec_commit=7c8e7fc751f803c672b42c37d9199c8a4f98b327
 # Vulkan headers (the loader is the system's, loaded at runtime); 1.4.317 or
 # newer enables the AV1 Vulkan encoder.
-vulkan_tag=vulkan-sdk-1.4.363.0
-vulkan_commit=6802bb4733b63ed5efd3adb308a6c885ef180ea1
+vulkan_tag=vulkan-sdk-1.4.370.0
+vulkan_commit=ca4ece43971296ea761ab4d80425b2bdc142db71
 
 cd "$(dirname "$0")/.."
 prefix=$(realpath -m "${1:-target/ffmpeg}")
