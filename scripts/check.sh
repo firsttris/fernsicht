@@ -48,9 +48,9 @@ if [[ -n "$shellcheck" ]]; then
     step "Shell scripts"
     "$shellcheck" packaging/*.sh scripts/*.sh dev/*.sh dev/runner/*.sh
 fi
-mkdocs=${MKDOCS:-$(command -v mkdocs || true)}
-if [[ -n "$mkdocs" ]]; then
+zensical=${ZENSICAL:-$(command -v zensical || true)}
+if [[ -n "$zensical" ]]; then
     step "Documentation"
-    "$mkdocs" build --strict --quiet --site-dir "$(mktemp -d)"
+    "$zensical" build --strict   # into site/, which .gitignore leaves out
 fi
 step "All green"

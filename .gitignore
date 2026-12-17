@@ -15,6 +15,6 @@ fuzz/coverage/
 web/e2e/test-results/
 web/e2e/playwright-report/
 
-# MkDocs (requirements-docs.txt)
+# Documentation (requirements-docs.txt, zensical build)
 .venv/
 site/

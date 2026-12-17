@@ -1,4 +1,4 @@
-# Fernsicht documentation
+# Overview
 
 Fernsicht is a self-hosted remote desktop and game streaming tool for Linux, written in Rust. It
 aims for the latency of Sunshine/Moonlight or Parsec with the comfort of TeamViewer: the app finds
