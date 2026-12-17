@@ -1,5 +1,6 @@
-# Builds docs/ with MkDocs Material and publishes it on GitHub Pages:
-# https://firsttris.github.io/fernsicht/
+# Builds docs/ with Zensical and publishes it on GitHub Pages: https://firsttris.github.io/fernsicht/
+# In pull requests it only builds, so a broken link or a page missing from the navigation shows
+# before the merge.
 # One-time prerequisite: Settings → Pages → Source "GitHub Actions"
 # (configure-pages with enablement switches it on by itself on the first run).
 name: Docs
@@ -10,26 +11,35 @@ on:
     paths:
       - 'docs/**'
       - 'mkdocs.yml'
+      - 'overrides/**'
+      - 'requirements-docs.txt'
+      - '.github/workflows/docs.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'overrides/**'
       - 'requirements-docs.txt'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Publishing never runs twice at once; pull requests have a group each and cancel outdated runs
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # git-revision-date needs the history
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'
@@ -37,16 +47,29 @@ jobs:
           cache-dependency-path: requirements-docs.txt
       - run: pip install -r requirements-docs.txt
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        if: github.event_name != 'pull_request'
         with:
           enablement: true
-      - run: mkdocs build --strict
+      - run: zensical build --strict
+      # The home page is the product page; the former overview stays in the navigation
+      - run: grep -q 'class="showcase-hero"' site/index.html
+      - run: test -f site/overview.html
+      # Preview when a link is shared, on every page (overrides/main.html)
+      - run: test -z "$(grep -L 'property="og:image"' site/*.html)"
+      - run: test -f site/social-preview.png
+      - run: grep -q 'application/ld+json' site/index.html
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
         with:
           path: site
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

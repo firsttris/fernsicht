@@ -123,13 +123,16 @@ images.
 
 ## Documentation
 
-These pages are built with [MkDocs Material](https://squidfunk.github.io/mkdocs-material/) and
-published to GitHub Pages by the **Docs** workflow on every push to `main`. Locally:
+These pages are built with [Zensical](https://zensical.org/), the successor of MkDocs Material,
+which reads `mkdocs.yml` as it is, and published to GitHub Pages by the **Docs** workflow on every
+push to `main`; in pull requests the workflow only builds. The home page (`index.md`) is the product
+page with the screenshots, `overview.md` lists every page; `overrides/main.html` adds the link
+preview (Open Graph) to every page. Locally:
 
 ```sh
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-docs.txt
-mkdocs serve        # http://127.0.0.1:8000
+zensical serve      # http://127.0.0.1:8000
 ```
 
 ## Releases

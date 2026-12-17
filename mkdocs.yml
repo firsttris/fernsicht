@@ -1,6 +1,7 @@
 # Documentation as a website: https://firsttris.github.io/fernsicht/
-# Source is docs/, built with MkDocs Material (.github/workflows/docs.yml).
-# Locally: pip install -r requirements-docs.txt && mkdocs serve
+# The source is docs/, built with Zensical (.github/workflows/docs.yml), the successor of MkDocs
+# Material; it reads this file as it is (https://zensical.org/docs/setup/basics/).
+# Locally: pip install -r requirements-docs.txt && zensical serve
 site_name: Fernsicht
 site_description: >-
   Low-latency remote desktop and game streaming for Linux: KMS capture, hardware
@@ -10,20 +11,23 @@ site_url: https://firsttris.github.io/fernsicht/
 repo_url: https://github.com/firsttris/fernsicht
 repo_name: firsttris/fernsicht
 edit_uri: edit/main/docs/
-copyright: License AGPL-3.0
+copyright: AGPL-3.0 · © Tristan Teufel and contributors
 
 docs_dir: docs
 # Pages as video.html instead of video/: keeps the relative image paths right,
 # which also have to work on GitHub
 use_directory_urls: false
+# The README's banner is not used on these pages; social-preview.png is the link preview
+# (overrides/main.html)
 exclude_docs: |
-  social-preview.png
+  banner.png
 # --strict also fails on links to missing headings
 validation:
   anchors: warn
 
 nav:
-  - Overview: README.md
+  - Start: index.md
+  - Overview: overview.md
   - Getting started:
       - Status: status.md
       - Installation: installation.md
@@ -52,6 +56,8 @@ nav:
 
 theme:
   name: material
+  # Preview picture when a link is shared, structured data on the home page (overrides/main.html)
+  custom_dir: overrides
   language: en
   logo: assets/icon.svg
   favicon: assets/icon.svg
@@ -90,14 +96,10 @@ theme:
 
 extra_css:
   - assets/stylesheets/extra.css
+  - assets/stylesheets/startseite.css
 
 plugins:
-  - search:
-      lang: en
-  - git-revision-date-localized:
-      type: date
-      locale: en
-      fallback_to_build_date: true
+  - search
 
 markdown_extensions:
   - admonition
@@ -121,9 +123,6 @@ markdown_extensions:
           format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.tabbed:
       alternate_style: true
-  - pymdownx.emoji:
-      emoji_index: !!python/name:material.extensions.emoji.twemoji
-      emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
 extra:
   social:

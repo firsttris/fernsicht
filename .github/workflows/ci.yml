@@ -10,9 +10,9 @@ on:
     # request (once, not a second time for the push).
     branches: ["main", "ccr-*"]
     # Documentation alone needs no build (docs.yml builds the site)
-    paths-ignore: ["**.md", "docs/**", "LICENSE", "NOTICE", "mkdocs.yml", "requirements-docs.txt"]
+    paths-ignore: ["**.md", "docs/**", "LICENSE", "NOTICE", "mkdocs.yml", "overrides/**", "requirements-docs.txt"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**", "LICENSE", "NOTICE", "mkdocs.yml", "requirements-docs.txt"]
+    paths-ignore: ["**.md", "docs/**", "LICENSE", "NOTICE", "mkdocs.yml", "overrides/**", "requirements-docs.txt"]
   schedule:
     # Nightly: long fuzzing and the soak test.
     - cron: "17 2 * * *"

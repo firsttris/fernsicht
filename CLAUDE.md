@@ -94,7 +94,7 @@ bun run check && bun run --filter '*' typecheck && bun run test
 bun run --filter @fernsicht/client-ui build  # the app needs the built UI
 cd apps/desktop && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 shellcheck packaging/*.sh scripts/*.sh dev/*.sh dev/runner/*.sh
-mkdocs build --strict                        # when docs/ or mkdocs.yml changed
+zensical build --strict                      # when docs/, overrides/ or mkdocs.yml changed
 ```
 
 Code behind the `vaapi`, `nvidia`, `kms` and `window` features is only checked where its
