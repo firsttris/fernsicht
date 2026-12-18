@@ -43,6 +43,11 @@
     "resources": {
       "../../web/viewer/dist/": "viewer/"
     },
+    "linux": {
+      "appimage": {
+        "files": { "/usr/share/metainfo/Fernsicht.appdata.xml": "../../packaging/appimage/Fernsicht.appdata.xml" }
+      }
+    },
     "longDescription": "Fernsicht streamt den Bildschirm eines Rechners mit sehr wenig Verzögerung zu anderen Geräten im Netz: Desktop und Spiele, mit Maus, Tastatur, Controller und Ton. Dieselbe App verbindet sich mit anderen Rechnern und gibt diesen Rechner frei."
   }
 }

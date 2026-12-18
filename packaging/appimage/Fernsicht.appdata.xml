@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata, shipped in the AppImage as usr/share/metainfo/Fernsicht.appdata.xml (the
+     name follows the desktop entry Tauri writes); the AppImage catalog (appimage.github.io) takes
+     its description, screenshots and links from here. -->
+<component type="desktop-application">
+  <id>io.github.firsttris.fernsicht</id>
+  <name>Fernsicht</name>
+  <summary>Low-latency remote desktop and game streaming for Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <developer id="io.github.firsttris">
+    <name>Tristan Teufel</name>
+  </developer>
+  <description>
+    <p>
+      Fernsicht streams a Linux desktop or games to another computer, a phone or a browser in about
+      10 ms in the LAN. Pair once with a PIN, then click and play: AMD, Intel and NVIDIA, Wayland
+      and X11, end-to-end encrypted, no account and no cloud. The same app connects to other
+      computers and shares this one.
+    </p>
+    <ul>
+      <li>KMS capture and hardware encoding (VAAPI, NVENC, Vulkan Video) in AV1, HEVC or H.264</li>
+      <li>Mouse, keyboard, sound, several monitors and a shared clipboard</li>
+      <li>Gaming mode with a captured pointer and up to four controllers, 60 to 144 fps</li>
+      <li>A web viewer served by the host, for any browser and phone in the LAN</li>
+      <li>Forward error correction and bitrate adaptation for Wi-Fi and lossy networks</li>
+      <li>A latency overlay that shows every step from capture to display</li>
+    </ul>
+    <p>The app's interface is in German; the documentation is in English.</p>
+  </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A session with the latency overlay</caption>
+      <image>https://raw.githubusercontent.com/firsttris/fernsicht/main/docs/screenshot-session.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Devices in the LAN</caption>
+      <image>https://raw.githubusercontent.com/firsttris/fernsicht/main/docs/screenshot-devices.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Connecting to a host</caption>
+      <image>https://raw.githubusercontent.com/firsttris/fernsicht/main/docs/screenshot-connect.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Settings for resolution, frame rate, bitrate and codec</caption>
+      <image>https://raw.githubusercontent.com/firsttris/fernsicht/main/docs/screenshot-settings.png</image>
+    </screenshot>
+  </screenshots>
+  <launchable type="desktop-id">Fernsicht.desktop</launchable>
+  <url type="homepage">https://firsttris.github.io/fernsicht/</url>
+  <url type="bugtracker">https://github.com/firsttris/fernsicht/issues</url>
+  <url type="vcs-browser">https://github.com/firsttris/fernsicht</url>
+  <categories>
+    <category>Network</category>
+    <category>RemoteAccess</category>
+  </categories>
+  <provides>
+    <binary>fernsicht</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

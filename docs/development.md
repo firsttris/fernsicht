@@ -149,6 +149,12 @@ SDL3 and the dev image's Fedora come as Renovate pull requests (`.github/renovat
 what to check); `renovate-pins.yml` sets the tarballs' sha256 and starts **Release** on the branch
 to build FFmpeg.
 
+The AppImage carries `packaging/appimage/Fernsicht.appdata.xml` as
+`usr/share/metainfo/Fernsicht.appdata.xml` (`bundle.linux.appimage.files`; `appimage.sh` packs the
+AppDir again with `--no-appstream`, which only skips appimagetool's check). The AppImage catalog
+([appimage.github.io](https://appimage.github.io/)) takes its description, screenshots and links from
+there, so update it along with the README's intro.
+
 The same build of the host goes into the release a second time, alone, for servers and other
 computers without the app (`packaging/host-bundle.sh`): `fernsicht-host-<version>-x86_64.tar.gz`
 with its FFmpeg beside it (found through its RPATH, `$ORIGIN/../lib`), the web viewer, the unit and
