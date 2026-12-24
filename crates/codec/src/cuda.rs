@@ -489,31 +489,6 @@ pub fn copy_2d(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn struct_layouts_match_cuda_h() {
-        // Sizes from cuda.h on x86_64.
-        assert_eq!(std::mem::size_of::<ExternalMemoryHandleDesc>(), 104);
-        assert_eq!(std::mem::size_of::<ExternalMemoryBufferDesc>(), 88);
-        assert_eq!(std::mem::size_of::<Memcpy2D>(), 128);
-        assert_eq!(std::mem::offset_of!(ExternalMemoryHandleDesc, size), 24);
-        assert_eq!(std::mem::offset_of!(Memcpy2D, src_host), 24);
-        assert_eq!(std::mem::offset_of!(Memcpy2D, dst_memory_type), 72);
-        assert_eq!(std::mem::size_of::<DecodeCaps>(), 88);
-        assert_eq!(std::mem::size_of::<MemAllocationProp>(), 32);
-        assert_eq!(
-            std::mem::offset_of!(MemAllocationProp, win32_handle_metadata),
-            16
-        );
-        assert_eq!(std::mem::size_of::<MemAccessDesc>(), 12);
-        assert_eq!(std::mem::offset_of!(DecodeCaps, supported), 24);
-        assert_eq!(std::mem::offset_of!(DecodeCaps, max_width), 28);
-    }
-}
-
 /// `CUVIDDECODECAPS` from nv-codec-headers (dynlink_cuviddec.h).
 #[repr(C)]
 #[derive(Default)]
@@ -573,5 +548,30 @@ pub fn nvdec_supports(
         };
         check(api()?, "query NVDEC", caps_fn(&mut caps))?;
         Ok(caps.supported != 0 && caps.max_width >= 1920 && caps.max_height >= 1080)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn struct_layouts_match_cuda_h() {
+        // Sizes from cuda.h on x86_64.
+        assert_eq!(std::mem::size_of::<ExternalMemoryHandleDesc>(), 104);
+        assert_eq!(std::mem::size_of::<ExternalMemoryBufferDesc>(), 88);
+        assert_eq!(std::mem::size_of::<Memcpy2D>(), 128);
+        assert_eq!(std::mem::offset_of!(ExternalMemoryHandleDesc, size), 24);
+        assert_eq!(std::mem::offset_of!(Memcpy2D, src_host), 24);
+        assert_eq!(std::mem::offset_of!(Memcpy2D, dst_memory_type), 72);
+        assert_eq!(std::mem::size_of::<DecodeCaps>(), 88);
+        assert_eq!(std::mem::size_of::<MemAllocationProp>(), 32);
+        assert_eq!(
+            std::mem::offset_of!(MemAllocationProp, win32_handle_metadata),
+            16
+        );
+        assert_eq!(std::mem::size_of::<MemAccessDesc>(), 12);
+        assert_eq!(std::mem::offset_of!(DecodeCaps, supported), 24);
+        assert_eq!(std::mem::offset_of!(DecodeCaps, max_width), 28);
     }
 }

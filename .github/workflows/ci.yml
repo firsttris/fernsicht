@@ -276,7 +276,7 @@ jobs:
         run: |
           secs=60
           if [ "${{ github.event_name }}" = "schedule" ]; then secs=900; fi
-          # +nightly overrides rust-toolchain.toml (stable); the prebuilt
+          # +nightly overrides rust-toolchain.toml; the prebuilt
           # cargo-fuzz would otherwise default to a musl target.
           cargo +nightly fuzz run ${{ matrix.target }} --target x86_64-unknown-linux-gnu \
             -- -max_total_time=$secs -rss_limit_mb=1024

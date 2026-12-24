@@ -5,7 +5,8 @@ Testing is described in detail on its own page: [testing](testing.md).
 
 ## Requirements
 
-- Rust (stable) and, for the web parts and the app, [Bun](https://bun.com) in the version of
+- Rust in the release `rust-toolchain.toml` names (rustup installs it by itself; Renovate raises it)
+  and, for the web parts and the app, [Bun](https://bun.com) in the version of
   `packageManager` in `package.json` (package manager, script runner, Vite, Playwright's runner).
   The dev container brings it.
 - For hardware video: FFmpeg and libva development headers (`vaapi`), the NVIDIA driver at runtime
