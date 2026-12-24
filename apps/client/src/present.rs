@@ -205,11 +205,18 @@ pub(crate) struct WindowShare {
 }
 
 /// A line the client prints for the app (`--app`): the overlay once a
-/// second, and why the session failed as its last line.
+/// second, whether the host is away when that changes, and why the session
+/// failed as its last line.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum AppLine {
-    Failed { failure: crate::Failure },
+    Failed {
+        failure: crate::Failure,
+    },
+    /// The host went away (the client tries to get it back) or is back.
+    Away {
+        away: bool,
+    },
     Stats(AppStats),
 }
 
@@ -241,7 +248,9 @@ pub(crate) fn present_loop(
     input: Option<&InputHandle>,
 ) -> PresentResult {
     // Created on the first frame, from the codec the host announced.
-    let mut decoder: Option<(Codec, Box<dyn Decoder>)> = None;
+    // Made anew for a session that takes up a lost one: its stream starts
+    // from the beginning.
+    let mut decoder: Option<((Codec, u32), Box<dyn Decoder>)> = None;
     let mut decoded = DecodedFrame::default();
     let mut chain = RefChain::default();
     let mut r = PresentResult::default();
@@ -267,7 +276,8 @@ pub(crate) fn present_loop(
                 continue;
             }
         };
-        if decoder.as_ref().is_none_or(|(codec, _)| *codec != rf.codec) {
+        let stream = (rf.codec, rf.header.session_id);
+        if decoder.as_ref().is_none_or(|(s, _)| *s != stream) {
             let made = make_decoder(rf.codec, hw, &*presenter)
                 .inspect_err(|e| {
                     log::error!("no decoder for {}: {e}", overlay::codec_label(rf.codec))
@@ -277,7 +287,7 @@ pub(crate) fn present_loop(
             if let Ok(mut i) = info.lock() {
                 i.decoder = r.decoder;
             }
-            decoder = made.map(|(d, _)| (rf.codec, d));
+            decoder = made.map(|(d, _)| (stream, d));
             chain = RefChain::default();
         }
         chain.set_refresh(rf.refresh);

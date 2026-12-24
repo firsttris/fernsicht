@@ -139,17 +139,33 @@ impl App {
                 (self.title.clone(), buttons.collect(), self.toolbar.hot())
             }),
             latency: self.stats.clone().filter(|_| self.state.latency),
-            notice: self.hint_until.filter(|_| !open).map(|_| {
-                vec![
-                    "Leiste: Strg+Alt+Umschalt+T".to_owned(),
-                    "oder den Zeiger oben in der Mitte kurz ruhen lassen".to_owned(),
-                ]
-            }),
+            notice: self.notice(),
             window: w.inner_size(),
             scale: w.scale_factor() as f32,
         };
         if let Some(panels) = self.shown.update(content) {
             self.hud.show(panels);
         }
+    }
+
+    /// What the window has to say, the more important first.
+    fn notice(&self) -> Option<Vec<String>> {
+        if self.away {
+            return Some(vec![
+                format!(
+                    "Verbindung zu „{}“ unterbrochen – verbinde neu …",
+                    self.title
+                ),
+                "Beenden: Fenster schließen oder die Leiste (Strg+Alt+Umschalt+T)".to_owned(),
+            ]);
+        }
+        self.hint_until
+            .filter(|_| !self.toolbar.is_open())
+            .map(|_| {
+                vec![
+                    "Leiste: Strg+Alt+Umschalt+T".to_owned(),
+                    "oder den Zeiger oben in der Mitte kurz ruhen lassen".to_owned(),
+                ]
+            })
     }
 }

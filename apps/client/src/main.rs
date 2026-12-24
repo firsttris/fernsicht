@@ -314,6 +314,11 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
     fernsicht_core::signal::stop_on_signals(stop.clone())?;
     let (commands_tx, commands) = crossbeam_channel::unbounded();
     if args.app {
+        cfg.hud.on_away(|away| {
+            if let Ok(line) = serde_json::to_string(&AppLine::Away { away }) {
+                println!("{line}");
+            }
+        });
         read_app_commands(stop.clone(), &cfg, commands_tx);
     } else {
         drop(commands_tx);
@@ -361,6 +366,9 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Long enough for a host that restarts or a laptop looking for its Wi-Fi.
+const RECONNECT_FOR: Duration = Duration::from_secs(120);
+
 /// The session `args` ask for with the paired `host`.
 fn session_config(args: &Args, wanted: &str, host: &Peer, identity: Identity) -> ClientConfig {
     // An address given (by the app: where discovery just found the host)
@@ -389,6 +397,7 @@ fn session_config(args: &Args, wanted: &str, host: &Peer, identity: Identity) ->
         } else {
             OverlayOutput::Text
         },
+        reconnect_for: Some(RECONNECT_FOR),
         render_node: args.render_node.clone(),
         decoder: match args.decoder {
             DecoderArg::Auto => DecoderChoice::Auto,

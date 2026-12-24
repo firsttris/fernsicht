@@ -1,7 +1,7 @@
 import { SessionEnded, SessionView } from "@fernsicht/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { AppWindow } from "lucide-react";
+import { AppWindow, Unplug } from "lucide-react";
 import { useEffect } from "react";
 
 import { actions, deviceQuery, errorText, inApp, sessionQuery } from "../lib/api";
@@ -62,12 +62,24 @@ export function SessionPage() {
       onSelectMonitor={(i) => void actions.selectMonitor(i)}
       onDisconnect={() => void actions.disconnect().then(back)}
     >
-      {app ? <NativeWindowNotice name={name} /> : undefined}
+      {app ? <NativeWindowNotice name={name} away={session?.away ?? false} /> : undefined}
     </SessionView>
   );
 }
 
-function NativeWindowNotice({ name }: { name: string }) {
+function NativeWindowNotice({ name, away }: { name: string; away: boolean }) {
+  if (away) {
+    return (
+      <div
+        role="status"
+        className="flex max-w-[520px] flex-col items-center gap-3 p-6 text-center text-muted-foreground"
+      >
+        <Unplug size={40} strokeWidth={1.5} aria-hidden />
+        <span className="text-foreground">Verbindung zu „{name}“ unterbrochen.</span>
+        <span>Die App versucht zwei Minuten lang, sie wiederherzustellen.</span>
+      </div>
+    );
+  }
   return (
     <div className="flex max-w-[520px] flex-col items-center gap-3 p-6 text-center text-muted-foreground">
       <AppWindow size={40} strokeWidth={1.5} aria-hidden />

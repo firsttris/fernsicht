@@ -37,7 +37,13 @@ vi.mock("@tauri-apps/api/core", () => ({
         return d;
       }
       case "connect":
-        backend.session = { active: true, deviceId: "k1", deviceName: "zentrale", stats: null };
+        backend.session = {
+          active: true,
+          away: false,
+          deviceId: "k1",
+          deviceName: "zentrale",
+          stats: null,
+        };
         return backend.session;
       case "forget":
         backend.devices = backend.devices.filter((d) => d.id !== (args as { id: string }).id);
@@ -118,7 +124,7 @@ const host = (over: Partial<HostStatus> = {}): HostStatus => ({
 beforeEach(() => {
   backend.devices = [];
   backend.thisMachine = { name: "bazzite", host: null };
-  backend.session = { active: false };
+  backend.session = { active: false, away: false };
   backend.fail = {};
   backend.calls = [];
 });
@@ -297,6 +303,7 @@ describe("Desktop-App", () => {
   it("shows the overlay and an ended session with its reason", async () => {
     backend.session = {
       active: true,
+      away: false,
       deviceId: "k1",
       deviceName: "zentrale",
       stats: {
@@ -318,8 +325,13 @@ describe("Desktop-App", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ mode: "gaming" }));
     expect(screen.getByRole("button", { name: "Ton einschalten" })).toBeInTheDocument();
     expect(screen.getByText("H.264")).toBeInTheDocument();
+    backend.session = { ...backend.session, away: true };
+    expect(await screen.findByRole("status", {}, { timeout: 3000 })).toHaveTextContent(
+      "Verbindung zu „zentrale“ unterbrochen",
+    );
     backend.session = {
       active: false,
+      away: false,
       deviceId: "k1",
       deviceName: "zentrale",
       error: {

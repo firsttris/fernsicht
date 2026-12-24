@@ -27,6 +27,8 @@ pub struct ClientConfig {
     pub print_overlay: OverlayOutput,
     /// Give up when the host has been silent this long.
     pub host_timeout: Duration,
+    /// How long to try to get a lost session back; `None`: it ends.
+    pub reconnect_for: Option<Duration>,
     /// GPU used for hardware decoding (VAAPI).
     pub render_node: String,
     /// Which hardware decoder to use.
@@ -76,6 +78,7 @@ impl Default for ClientConfig {
             duration: None,
             print_overlay: OverlayOutput::Off,
             host_timeout: Duration::from_secs(5),
+            reconnect_for: None,
             render_node: "/dev/dri/renderD128".into(),
             decoder: DecoderChoice::Auto,
             codec: CodecChoice::Auto,

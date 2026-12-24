@@ -26,6 +26,7 @@ mod input;
 mod monitors;
 mod network;
 mod present;
+mod reconnect;
 mod summary;
 #[cfg(test)]
 mod tests;
@@ -47,7 +48,7 @@ use fernsicht_render::{HeadlessPresenter, Presenter};
 pub use fernsicht_secure::{Identity, Peer, PublicKey, Trusted};
 
 use crate::audio::{AudioPacket, audio_loop};
-use crate::network::{NetOutcome, Pipe, ReceivedFrame, network_loop};
+use crate::network::{NetOutcome, Pipe, ReceivedFrame};
 use crate::present::{Hw, PresentResult, WindowShare, present_loop};
 
 pub use config::{
@@ -141,7 +142,7 @@ pub fn run_with(
         cursor: &cursor.tracker,
         gpu_lost: &gpu_lost,
     };
-    let net = network_loop(&cfg, &socket, &stop, &pipe, &info);
+    let net = reconnect::network_loop(&cfg, socket, &stop, &pipe, &info);
     // Closing the queue ends the present thread once it has drained.
     drop(decode_tx);
     drop(audio_tx);

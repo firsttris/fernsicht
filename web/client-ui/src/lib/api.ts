@@ -98,7 +98,7 @@ export const sessionQuery = (deviceId: string) =>
     queryFn: async (): Promise<Session> =>
       inApp()
         ? invoke<SessionState>("session")
-        : { active: true, deviceId, stats: demoStats(Date.now() / 1000) },
+        : { active: true, away: false, deviceId, stats: demoStats(Date.now() / 1000) },
     refetchInterval: 1000,
   });
 

@@ -26,11 +26,30 @@ pub(crate) struct CursorTracker {
     /// The newest complete image.
     shape: Option<(u32, Arc<CursorImage>)>,
     position: Option<Cursor>,
+    /// Sessions so far, part of the serials given out: another host process
+    /// may give another image the same number.
+    sessions: u32,
     pub(crate) positions: u64,
     pub(crate) shapes: u64,
 }
 
 impl CursorTracker {
+    /// A session starts, perhaps after a lost one.
+    pub(crate) fn start_session(&mut self) {
+        *self = Self {
+            sessions: self.sessions.wrapping_add(1),
+            positions: self.positions,
+            shapes: self.shapes,
+            ..Self::default()
+        };
+    }
+
+    /// The host's image number as presenters see it. Hosts count up from
+    /// 1: they stay far from the next session's.
+    fn unique(&self, serial: u32) -> u32 {
+        serial.wrapping_add(self.sessions << 24)
+    }
+
     pub(crate) fn on_shape(&mut self, s: &CursorShape, data: &[u8]) {
         if self
             .shape
@@ -97,7 +116,7 @@ impl CursorTracker {
         let (serial, image) = self.shape.as_ref()?;
         let hotspot = c.hotspot?;
         (c.visible && *serial == c.shape_serial).then(|| LocalPointer {
-            serial: *serial,
+            serial: self.unique(*serial),
             image: image.clone(),
             hotspot,
             screen: (u32::from(c.screen_width), u32::from(c.screen_height)),
@@ -110,7 +129,7 @@ impl CursorTracker {
         let c = self.position?;
         let (serial, image) = self.shape.as_ref()?;
         c.visible.then(|| CursorOverlay {
-            serial: *serial,
+            serial: self.unique(*serial),
             image: image.clone(),
             x: c.x,
             y: c.y,
@@ -392,5 +411,24 @@ mod tests {
         feed(&mut t, 4, 8, 8, &small, None);
         t.on_position(at(0, 0, 4, true));
         assert_eq!(t.overlay().unwrap().image.pixels, small);
+    }
+
+    #[test]
+    fn a_new_session_starts_without_the_old_pointer() {
+        let mut t = CursorTracker::default();
+        t.start_session();
+        feed(&mut t, 1, 8, 8, &image(8, 8, 0), None);
+        t.on_position(at(1, 1, 1, true));
+        let old = t.overlay().unwrap();
+        t.start_session();
+        assert_eq!(t.overlay(), None);
+        // The restarted host's first image has the old one's number.
+        t.on_position(at(1, 1, 1, true));
+        assert!(t.needs_shape());
+        feed(&mut t, 1, 8, 8, &image(8, 8, 9), None);
+        let new = t.overlay().unwrap();
+        assert_ne!(new.serial, old.serial, "presenters upload it");
+        assert_ne!(new.image, old.image);
+        assert_eq!(t.shapes, 2);
     }
 }

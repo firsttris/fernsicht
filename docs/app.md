@@ -136,6 +136,15 @@ pass them to the host instead (Wayland `keyboard-shortcuts-inhibit`; KDE asks on
 it; on X11 a keyboard grab). In a plain window Alt+Tab stays local, so you can always get out. When
 the desktop refuses, the “Tasten senden” menu still works.
 
+### When the connection breaks
+
+If the host is not heard from for a second and a half (Wi-Fi gone, this computer slept, the host
+restarted), the window keeps the last picture and says so; the app's session page does, too. A short
+gap just ends. After five seconds the client starts over with a new socket and a new handshake, again
+and again for two minutes, and goes on in the same window when the host answers. What was typed
+meanwhile is dropped. A session the host ended (“Trennen” there, another device took over, this
+device was unpaired) is not taken up again.
+
 ### No sleep during a session
 
 While the window is open, this computer's screen stays on, also when you only watch or play with a

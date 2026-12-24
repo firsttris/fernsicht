@@ -2,6 +2,7 @@
 //! thread, which draws it: with the next frame, or at once with the last
 //! picture when no frame comes (a host that is away).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crossbeam_channel::{Receiver, Sender, bounded};
@@ -9,6 +10,7 @@ use fernsicht_render::overlay::Stats;
 use fernsicht_render::{PANELS, Panel};
 
 type OnStats = Box<dyn Fn(Stats) + Send + Sync>;
+type OnAway = Box<dyn Fn(bool) + Send + Sync>;
 
 /// The panels over the picture, by place.
 pub type Panels = [Option<Panel>; PANELS];
@@ -19,6 +21,9 @@ pub struct HudShare {
     /// Filled when a panel changed: one entry is enough.
     changed: (Sender<()>, Receiver<()>),
     on_stats: OnceLock<OnStats>,
+    /// The host is away, and who wants to know.
+    away: AtomicBool,
+    on_away: Mutex<Vec<OnAway>>,
 }
 
 impl Default for HudShare {
@@ -27,6 +32,8 @@ impl Default for HudShare {
             panels: Mutex::default(),
             changed: bounded(1),
             on_stats: OnceLock::new(),
+            away: AtomicBool::new(false),
+            on_away: Mutex::default(),
         }
     }
 }
@@ -54,6 +61,33 @@ impl HudShare {
     pub(crate) fn tell_stats(&self, stats: impl FnOnce() -> Stats) {
         if let Some(f) = self.on_stats.get() {
             f(stats());
+        }
+    }
+
+    /// Tells `f` on the network thread when the host goes away (true: the
+    /// picture stands still, the client tries to get it back) and when it
+    /// is there again.
+    pub fn on_away(&self, f: impl Fn(bool) + Send + Sync + 'static) {
+        self.on_away
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Box::new(f));
+    }
+
+    /// Called with every turn of the network thread: only a change goes
+    /// further than one load.
+    pub(crate) fn set_away(&self, away: bool) {
+        if self.away.load(Ordering::Relaxed) == away {
+            return;
+        }
+        self.away.store(away, Ordering::Relaxed);
+        for f in self
+            .on_away
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+        {
+            f(away);
         }
     }
 

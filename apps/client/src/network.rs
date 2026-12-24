@@ -41,6 +41,10 @@ pub(crate) const OVERLAY_INTERVAL: Duration = Duration::from_secs(1);
 /// Warn when the host acked but no video arrived for this long.
 const NO_VIDEO_WARNING: Duration = Duration::from_secs(2);
 
+/// The host sends something at least twice a second (the answers to our
+/// pings): after this long without, the window says that it is away.
+const QUIET: Duration = Duration::from_millis(1500);
+
 /// How often the goodbye is sent at the end of a session.
 const BYE_REPEATS: usize = 3;
 
@@ -111,7 +115,7 @@ pub(crate) struct Pipe<'a> {
 }
 
 /// The network thread's state between datagrams.
-struct Net {
+pub(crate) struct Net {
     hello: Hello,
     reassembler: Reassembler,
     clock: ClockSync,
@@ -145,15 +149,43 @@ struct Net {
     clipboard: Option<crate::clipboard::SessionClipboard>,
 }
 
-pub(crate) fn network_loop(
+impl Net {
+    pub(crate) fn has_session(&self) -> bool {
+        self.session.is_some()
+    }
+
+    pub(crate) fn outcome(&self) -> NetOutcome {
+        NetOutcome {
+            receiver: self.reassembler.totals(),
+            overflowed: self.overflowed,
+            session: self.session,
+            clock_offset_us: self.clock.offset_at(now_us()),
+            rtt_us: self.clock.rtt_us(),
+        }
+    }
+
+    /// The host is not there at the moment: silent during the session, or
+    /// not back yet (`again`: a lost session is taken up).
+    fn is_away(&self, again: bool) -> bool {
+        match self.session {
+            Some(_) => self.last_packet.elapsed() > QUIET,
+            None => again,
+        }
+    }
+}
+
+/// One session from the hello to its end. `again`: it takes up a lost one.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn session_loop(
     cfg: &ClientConfig,
     socket: &UdpSocket,
     stop: &AtomicBool,
     pipe: &Pipe<'_>,
     info: &Mutex<StreamInfo>,
-) -> anyhow::Result<NetOutcome> {
-    let deadline = cfg.duration.map(|d| Instant::now() + d);
-    let mut net = start(cfg)?;
+    net: &mut Net,
+    deadline: Option<Instant>,
+    again: bool,
+) -> anyhow::Result<()> {
     // A run of datagrams the kernel coalesced (GRO), or one.
     let mut rx = vec![0u8; 65_536];
     let mut opened = [0u8; MAX_DATAGRAM];
@@ -165,7 +197,7 @@ pub(crate) fn network_loop(
             break;
         }
         if pipe.gpu_lost.load(Ordering::Relaxed) {
-            say_goodbye(cfg, socket, &mut net);
+            say_goodbye(cfg, socket, net);
             return Err(Failure::new(
                 FailureCode::GpuLost,
                 "this computer's GPU stopped responding; the session ended \
@@ -173,8 +205,9 @@ pub(crate) fn network_loop(
             )
             .into());
         }
-        check_host(cfg, &mut net)?;
-        send_due(cfg, socket, pipe, info, &mut net);
+        check_host(cfg, net)?;
+        cfg.hud.set_away(net.is_away(again));
+        send_due(cfg, socket, pipe, info, net);
         let Some(got) = receive(socket, &mut rx)? else {
             continue;
         };
@@ -189,23 +222,17 @@ pub(crate) fn network_loop(
             let Ok(outer) = Packet::decode(datagram) else {
                 continue;
             };
-            let Some(packet) = authentic(cfg, &mut net, outer, &mut opened)? else {
+            let Some(packet) = authentic(cfg, net, outer, &mut opened)? else {
                 continue;
             };
-            if !on_packet(cfg, socket, pipe, &mut net, packet, datagram.len(), now)? {
+            if !on_packet(cfg, socket, pipe, net, packet, datagram.len(), now)? {
                 break 'session;
             }
         }
     }
 
-    say_goodbye(cfg, socket, &mut net);
-    Ok(NetOutcome {
-        receiver: net.reassembler.totals(),
-        overflowed: net.overflowed,
-        session: net.session,
-        clock_offset_us: net.clock.offset_at(now_us()),
-        rtt_us: net.clock.rtt_us(),
-    })
+    say_goodbye(cfg, socket, net);
+    Ok(())
 }
 
 /// The offered codecs that come in 10 bit where the screen has it: those
@@ -222,7 +249,7 @@ pub(crate) fn ten_bit_codecs(
 
 /// The hello for `cfg` (the codecs this machine decodes) and, for a secure
 /// session, the handshake that carries it.
-fn start(cfg: &ClientConfig) -> anyhow::Result<Net> {
+pub(crate) fn start(cfg: &ClientConfig) -> anyhow::Result<Net> {
     let hw = Hw::of(cfg);
     let codecs = offered_codecs(cfg.codec, |c| hw.decodes(c));
     log::debug!("offering {codecs:?}");
@@ -498,8 +525,20 @@ fn receive(socket: &UdpSocket, rx: &mut [u8]) -> anyhow::Result<Option<Received>
         {
             Ok(None)
         }
-        // ICMP port unreachable while the host isn't up yet.
-        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => Ok(None),
+        // ICMP: the host isn't up yet, or the way there is gone. It may
+        // come back; `check_host` gives up. Reported once each, so this
+        // does not spin.
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionRefused
+                    | std::io::ErrorKind::HostUnreachable
+                    | std::io::ErrorKind::NetworkUnreachable
+                    | std::io::ErrorKind::NetworkDown
+            ) =>
+        {
+            Ok(None)
+        }
         Err(e) => Err(e).context("recv"),
     }
 }
@@ -585,7 +624,7 @@ fn on_packet(
         Packet::Reject(r) if net.session.is_none() => {
             return Err(Failure::rejected(r).at(&cfg.host).into());
         }
-        Packet::HelloAck(ack) => on_hello_ack(cfg, socket, net, &ack),
+        Packet::HelloAck(ack) => on_hello_ack(cfg, socket, pipe, net, &ack),
         Packet::ClockPong(pong) => {
             net.clock.on_pong(&pong, now);
             // Lost input goes again after a few round trips.
@@ -614,6 +653,7 @@ fn on_packet(
             {
                 // Full only if playback stalls; then dropping is right.
                 let _ = tx.try_send(AudioPacket {
+                    session_id: h.session_id,
                     seq: h.seq,
                     frame,
                     previous,
@@ -693,9 +733,19 @@ fn on_packet(
 
 /// The host's answer: the session starts (or, repeated, its stream size
 /// changed).
-fn on_hello_ack(cfg: &ClientConfig, socket: &UdpSocket, net: &mut Net, ack: &HelloAck) {
+fn on_hello_ack(
+    cfg: &ClientConfig,
+    socket: &UdpSocket,
+    pipe: &Pipe<'_>,
+    net: &mut Net,
+    ack: &HelloAck,
+) {
     if net.session.is_none() {
         net.acked_at = Some(Instant::now());
+        // Another host process may count its pointer images anew.
+        if let Ok(mut t) = pipe.cursor.lock() {
+            t.start_session();
+        }
         // Only a session that may control the host shares the clipboard.
         if cfg.input.is_some() {
             net.clipboard = crate::clipboard::open(&cfg.clipboard);
