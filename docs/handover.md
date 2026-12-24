@@ -37,9 +37,10 @@ Status as of 2026-10-10, commit `ed802fd`, CI and GPU runner green.
   Video HEVC end to end) an Xid 13 made the test process abort (SIGABRT) with
   no message of ours or FFmpeg's, so inside the driver; 60 runs of the same
   test under gdb afterwards brought neither an Xid nor an abort. The Xids come
-  in clusters while the whole GPU job runs. Of the 11 failed GPU runs on `main`
-  looked at between 2026-12-01 and 2026-12-24, 7 were this card (a hang until the
-  10 min limit, `gpu-lost` or SIGABRT, each time in another test), 2 a Mesa bug
+  in clusters while the whole GPU job runs. Of the 12 failed GPU runs on `main`
+  looked at between 2026-12-01 and 2026-12-24, 8 were this card (a hang until the
+  10 min limit, `gpu-lost` or SIGABRT, mostly in another test each time; the
+  SIGABRT came twice, both in the Vulkan Video end-to-end tests, as in October), 2 a Mesa bug
   on the AMD machine (worked around since 2026-12-06) and 1 a timing bound on a
   loaded machine. The runner's container cannot read the kernel log, so CI cannot
   tell an Xid from a bug. Until the driver or card changes, setting the
@@ -319,8 +320,9 @@ collected in [performance.md](performance.md).
    (`apps/host-agent/src/power.rs`, switch in the app under
    “Einstellungen”). Encode at 1440p used to be 10 ms. Now measure on
    the zentrale with the host as a service (root), once with and once
-   without (`--no-gpu-boost` or the switch), and compare the encode time
-   in the overlay. If `high` does not help enough, try
+   without (`--no-gpu-boost` or the switch), and compare the encode time:
+   `scripts/measure-boost.sh zentrale` on the bazzite does it in turns and
+   prints the medians (it says when to flip the switch). If `high` does not help enough, try
    `pp_power_profile_mode` (e.g. the VR profile).
 3. **Check sharpness at native resolution** (the user found the picture
    at 1080p over Wi-Fi not quite sharp). Bitrate and keyframe quality.
