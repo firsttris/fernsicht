@@ -28,6 +28,7 @@ mod present;
 mod summary;
 #[cfg(test)]
 mod tests;
+pub mod window_state;
 
 use std::net::UdpSocket;
 use std::sync::atomic::AtomicBool;

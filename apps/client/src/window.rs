@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
+use fernsicht_client::window_state::{self, Shape, WindowState};
 use fernsicht_client::{
     ClientConfig, InputEvent, InputHandle, PresenterFactory, RunSummary, buttons, run_with,
 };
@@ -12,7 +13,7 @@ use fernsicht_render::Presenter;
 use fernsicht_render::vulkan::Prefer;
 use fernsicht_render::vulkan::window::WindowPresenter;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent,
 };
@@ -32,6 +33,8 @@ enum UserEvent {
 
 /// How the window behaves.
 pub struct Options {
+    /// Where the window's size is kept from one session to the next.
+    pub state_file: std::path::PathBuf,
     /// Mouse, keyboard and gamepads go to the host (not view-only).
     pub send_input: bool,
     /// A click captures the pointer (relative motion for games).
@@ -80,6 +83,8 @@ struct App {
     pointer: Arc<fernsicht_client::PointerShare>,
     /// The pointer image set now: serial, hotspot, scale in ‰.
     shown_pointer: Option<(u32, (u16, u16), u32)>,
+    /// The window's size, for the next session.
+    state: WindowState,
 }
 
 fn mouse_button(b: MouseButton) -> Option<u16> {
@@ -193,6 +198,18 @@ impl App {
         }
     }
 
+    /// Notes the window's new size for the next session.
+    fn resized(&mut self, size: PhysicalSize<u32>) {
+        let Some(w) = &self.window else { return };
+        let size: LogicalSize<f64> = size.to_logical(w.scale_factor());
+        let shape = match (w.fullscreen().is_some(), w.is_maximized()) {
+            (true, _) => Shape::Fullscreen,
+            (false, true) => Shape::Maximized,
+            (false, false) => Shape::Normal,
+        };
+        self.state = window_state::resized(self.state, (size.width, size.height), shape);
+    }
+
     fn toggle_fullscreen(&self) {
         if let Some(w) = &self.window {
             let full = w.fullscreen().is_some();
@@ -264,7 +281,8 @@ impl ApplicationHandler<UserEvent> for App {
         let title = format!("Fernsicht – {}", cfg.host);
         let attrs = Window::default_attributes()
             .with_title(&title)
-            .with_inner_size(LogicalSize::new(1280.0, 720.0));
+            .with_inner_size(LogicalSize::new(self.state.width, self.state.height))
+            .with_maximized(self.state.maximized);
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -335,7 +353,10 @@ impl ApplicationHandler<UserEvent> for App {
                 self.update_shortcuts();
             }
             // Entering or leaving fullscreen shows as a new size.
-            WindowEvent::Resized(_) => self.update_shortcuts(),
+            WindowEvent::Resized(size) => {
+                self.update_shortcuts();
+                self.resized(size);
+            }
             WindowEvent::KeyboardInput { event: key, .. } => {
                 if self.command(event_loop, &key) {
                     return;
@@ -476,6 +497,7 @@ pub fn run(
         }),
         _ => None,
     };
+    let opened = window_state::load(&options.state_file);
     let mut app = App {
         cfg: Some(cfg),
         stop,
@@ -496,8 +518,14 @@ pub fn run(
         monitors,
         pointer,
         shown_pointer: None,
+        state: opened,
     };
     event_loop.run_app(&mut app)?;
+    if app.state != opened
+        && let Err(e) = window_state::save(&options.state_file, &app.state)
+    {
+        log::warn!("remembering the window's size: {e}");
+    }
     app.stop.store(true, Ordering::Relaxed);
     if let Some(e) = app.error {
         return Err(e);

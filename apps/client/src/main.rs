@@ -332,6 +332,7 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
             window::run(
                 cfg,
                 window::Options {
+                    state_file: fernsicht_client::window_state::file(dir),
                     send_input: !args.view_only,
                     gaming: args.gaming,
                     gamepads: !args.view_only && !args.no_gamepad,

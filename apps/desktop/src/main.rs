@@ -143,6 +143,8 @@ fn main() {
     log::info!("client program: {}", backend.client.display());
     let on_exit = Arc::clone(&backend);
     tauri::Builder::default()
+        // The window comes back with the size and place it was closed with.
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(backend)
         .invoke_handler(tauri::generate_handler![
             devices,

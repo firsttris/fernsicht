@@ -72,6 +72,8 @@ combinations for itself:
 | Ctrl+Alt+Shift+← / → | the host's previous / next monitor |
 | Ctrl+Alt+Shift+Q | end the session |
 
+The window opens with the size it had last (also maximized; not fullscreen). So does the app's own.
+
 Watching only (`--view-only`): Esc closes, F11 toggles fullscreen, PageUp/PageDown switch monitors.
 
 The app's session page has the toolbar:
