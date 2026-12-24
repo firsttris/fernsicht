@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use fernsicht_client::discover::{FoundHost, broadcast_targets, discover};
+use fernsicht_client::discover::{FoundHost, broadcast_targets, discover, paired_targets};
 use fernsicht_client::{
     AppLine, AppStats, DEFAULT_PORT, Failure, FailureCode, Identity, Trusted, pair,
 };
@@ -300,12 +300,7 @@ impl Backend {
         let trusted = self.trusted()?;
         let mut targets = broadcast_targets(DEFAULT_PORT);
         targets.extend(self.extra_targets.iter().copied());
-        targets.extend(
-            trusted
-                .peers
-                .iter()
-                .filter_map(|p| p.address.as_deref()?.parse::<SocketAddr>().ok()),
-        );
+        targets.extend(paired_targets(&trusted));
         let mut found = discover(&targets, self.discovery_wait).context("looking for hosts")?;
         self.found
             .lock()

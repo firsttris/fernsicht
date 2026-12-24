@@ -166,7 +166,7 @@ function LocalHostCard({
         </>
       ) : service?.installed ? (
         <span className="text-xs text-muted-foreground">
-          Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host
+          Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host-agent
         </span>
       ) : service?.canInstall ? (
         <span className="text-xs text-muted-foreground">

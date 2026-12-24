@@ -37,7 +37,7 @@ With Fernsicht:
 
 - **The app:** pair once with the host's Tailscale name or address (`zentrale` or `100.x.y.z`).
   Discovery does not pass through Tailscale (no broadcasts), but the app asks paired hosts directly,
-  so it is listed from then on.
+  by address or by name, so it is listed from then on.
 - **The web viewer:** open `http://zentrale:47800` or `http://100.x.y.z:47800`. The host answers the
   browser with the address it reaches it by – its Tailscale address – so WebRTC should connect. Not
   tried live yet.
