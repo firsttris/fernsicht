@@ -120,6 +120,13 @@ pass them to the host instead (Wayland `keyboard-shortcuts-inhibit`; KDE asks on
 it; on X11 a keyboard grab). In a plain window Alt+Tab stays local, so you can always get out. When
 the desktop refuses, the “Tasten senden” menu still works.
 
+### No sleep during a session
+
+While the window is open, this computer's screen stays on, also when you only watch or play with a
+controller (Wayland `idle-inhibit`; on X11 the screen saver is suspended). The host does its part: after 30 seconds
+without keyboard or mouse input it asks its desktop not to go dark or to sleep
+([how the service runs](installation.md)).
+
 ### Clipboard
 
 Text copied on one side can be pasted on the other, both ways, up to 256 KiB. When a session starts,

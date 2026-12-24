@@ -54,6 +54,10 @@ impl InputSink for FollowScreen {
         if let fernsicht_input::InputEvent::MouseAbs { x, y } = *event {
             self.shared.note_pointer(x, y);
         }
+        // The desktop's idle time starts anew with these, not with a gamepad.
+        if is_keyboard_or_mouse(event) {
+            self.shared.note_input();
+        }
         self.uinput.inject(event)
     }
 
@@ -63,6 +67,18 @@ impl InputSink for FollowScreen {
 
     fn on_rumble(&mut self, out: RumbleOut) {
         self.uinput.on_rumble(out);
+    }
+}
+
+fn is_keyboard_or_mouse(event: &fernsicht_input::InputEvent) -> bool {
+    use fernsicht_input::InputEvent::*;
+    match event {
+        MouseAbs { .. } | MouseRel { .. } | Button { .. } | Scroll { .. } | Key { .. } => true,
+        PadButton { .. }
+        | PadAxis { .. }
+        | PadModel { .. }
+        | PadMotion { .. }
+        | PadTouch { .. } => false,
     }
 }
 
