@@ -18,7 +18,7 @@ use fernsicht_core::latency::Stage;
 use fernsicht_core::now_us;
 use fernsicht_net::{FecConfig, FrameMeta, Packetizer};
 use fernsicht_proto::*;
-use fernsicht_render::{CursorOverlay, Presenter};
+use fernsicht_render::{Over, Panel, Presenter};
 
 /// How the fake host behaves.
 #[derive(Clone)]
@@ -578,6 +578,8 @@ struct Seen {
     frames: u64,
     pictures: u64,
     pointers: u64,
+    /// The panels over the last frame.
+    panels: Vec<Option<Panel>>,
     overlays: Vec<String>,
 }
 
@@ -592,12 +594,13 @@ impl Presenter for Recording {
         &mut self,
         _: &DecodedFrame,
         picture: Option<&Picture<'_>>,
-        cursor: Option<&CursorOverlay>,
+        over: Over<'_>,
     ) -> Result<(), String> {
         let mut s = self.0.lock().unwrap();
         s.frames += 1;
         s.pictures += u64::from(picture.is_some());
-        s.pointers += u64::from(cursor.is_some());
+        s.pointers += u64::from(over.pointer.is_some());
+        s.panels = over.panels.to_vec();
         Ok(())
     }
 
@@ -618,7 +621,7 @@ impl Presenter for Failing {
         &mut self,
         _: &DecodedFrame,
         _: Option<&Picture<'_>>,
-        _: Option<&CursorOverlay>,
+        _: Over<'_>,
     ) -> Result<(), String> {
         self.0 += 1;
         if self.gpu_lost() {
@@ -691,6 +694,44 @@ fn presenter_gets_frames_and_the_overlay() {
         "{:?}",
         seen.overlays
     );
+}
+
+#[test]
+fn a_changed_panel_shows_without_a_new_frame() {
+    // A host that answers but sends no picture.
+    let host = FakeHost::start(Script {
+        stream: false,
+        ..Script::default()
+    });
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let cfg = ClientConfig {
+        host: host.addr.clone(),
+        duration: Some(Duration::from_secs(1)),
+        ..ClientConfig::default()
+    };
+    let panel = Panel {
+        serial: 1,
+        image: Arc::new(fernsicht_capture::CursorImage {
+            width: 1,
+            height: 1,
+            pixels: vec![255; 4],
+        }),
+        x: 0,
+        y: 0,
+    };
+    cfg.hud.show([Some(panel.clone()), None, None]);
+    let s2 = seen.clone();
+    let s = run_with(
+        cfg,
+        Arc::new(AtomicBool::new(false)),
+        Box::new(move || Ok(Box::new(Recording(s2)) as Box<dyn Presenter>)),
+    )
+    .unwrap();
+    host.finish();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.frames, 1, "drawn once for the change");
+    assert_eq!(seen.panels, [Some(panel), None, None]);
+    assert_eq!(s.frames_presented, 0, "and not counted as a frame");
 }
 
 #[test]

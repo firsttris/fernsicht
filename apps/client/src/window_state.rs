@@ -1,4 +1,5 @@
-//! The video window's size and whether it was maximized, kept from one
+//! The video window's size, whether it was maximized and whether it shows
+//! the latency panel, kept from one
 //! session to the next (`window.json` beside the paired hosts). Its place
 //! is the window manager's; Wayland tells no window where it is.
 
@@ -13,6 +14,9 @@ pub struct WindowState {
     pub width: f64,
     pub height: f64,
     pub maximized: bool,
+    /// The latency panel shows over the picture.
+    #[serde(default)]
+    pub latency: bool,
 }
 
 impl Default for WindowState {
@@ -21,6 +25,7 @@ impl Default for WindowState {
             width: 1280.0,
             height: 720.0,
             maximized: false,
+            latency: false,
         }
     }
 }
@@ -49,6 +54,7 @@ pub fn resized(state: WindowState, (width, height): (f64, f64), shape: Shape) ->
             width,
             height,
             maximized: false,
+            ..state
         },
         Shape::Maximized => WindowState {
             maximized: true,
@@ -84,6 +90,7 @@ mod tests {
         width: 1600.0,
         height: 900.0,
         maximized: false,
+        latency: false,
     };
 
     #[test]
@@ -115,6 +122,7 @@ mod tests {
         assert_eq!(load(&path), WindowState::default(), "no file yet");
         let state = WindowState {
             maximized: true,
+            latency: true,
             ..NORMAL
         };
         save(&path, &state).unwrap();

@@ -1,11 +1,11 @@
 //! The decode/present thread: decoders, the reference chain and the
 //! presenter.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::{Receiver, Sender, select};
 use fernsicht_codec::synthetic::SyntheticDecoder;
 use fernsicht_codec::{CodecError, DecodedFrame, Decoder};
 use fernsicht_core::colour::Depth;
@@ -14,11 +14,12 @@ use fernsicht_core::now_us;
 use fernsicht_net::keyframe::RefChain;
 use fernsicht_proto::Codec;
 use fernsicht_render::overlay::StreamInfo;
-use fernsicht_render::{Presenter, overlay};
+use fernsicht_render::{Over, Presenter, overlay};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{DecoderChoice, OverlayOutput};
 use crate::cursor::PointerShare;
+use crate::hud::HudShare;
 use crate::input::InputHandle;
 use crate::monitors::{MonitorControl, MonitorList};
 use crate::network::{OVERLAY_INTERVAL, ReceivedFrame};
@@ -178,8 +179,8 @@ fn make_hw_decoder(codec: Codec, hw: &Hw, presenter: &dyn Presenter) -> Result<M
 }
 
 /// What the client tells the app once a second (`--app`, one JSON line on
-/// stdout): the overlay's numbers and the host's monitors once it listed
-/// them.
+/// stdout): the overlay's numbers, the host's monitors once it listed them,
+/// and what the window's own toolbar may have switched.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct AppStats {
@@ -188,6 +189,19 @@ pub struct AppStats {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub monitors: Option<MonitorList>,
+    /// Gaming mode is on.
+    #[serde(default)]
+    pub gaming: bool,
+    #[serde(default)]
+    pub muted: bool,
+}
+
+/// What the present thread shares with the window and the app.
+pub(crate) struct WindowShare {
+    pub(crate) monitors: Arc<MonitorControl>,
+    pub(crate) hud: Arc<HudShare>,
+    pub(crate) gaming: Arc<AtomicBool>,
+    pub(crate) muted: Arc<AtomicBool>,
 }
 
 /// A line the client prints for the app (`--app`): the overlay once a
@@ -223,7 +237,7 @@ pub(crate) fn present_loop(
     mut record: Option<&mut dyn std::io::Write>,
     presenter: &mut dyn Presenter,
     cursor: &PointerShare,
-    monitors: &MonitorControl,
+    window: &WindowShare,
     input: Option<&InputHandle>,
 ) -> PresentResult {
     // Created on the first frame, from the codec the host announced.
@@ -233,7 +247,26 @@ pub(crate) fn present_loop(
     let mut r = PresentResult::default();
     let mut last_overlay = Instant::now();
 
-    while let Ok(rf) = queue.recv() {
+    // The decoder holds a picture to show again.
+    let mut has_picture = false;
+
+    loop {
+        let rf = select! {
+            recv(queue) -> rf => match rf {
+                Ok(rf) => rf,
+                Err(_) => break,
+            },
+            recv(window.hud.changes()) -> _ => {
+                // A frame that waits shows the change itself, and one
+                // follows soon after a picture that did not decode.
+                if queue.is_empty() && (has_picture || r.presented == 0) {
+                    let last = decoder.as_mut().filter(|_| has_picture);
+                    let last = last.map(|(_, d)| d.as_mut() as &mut dyn Decoder);
+                    show(presenter, last, &decoded, cursor, &window.hud);
+                }
+                continue;
+            }
+        };
         if decoder.as_ref().is_none_or(|(codec, _)| *codec != rf.codec) {
             let made = make_decoder(rf.codec, hw, &*presenter)
                 .inspect_err(|e| {
@@ -262,7 +295,9 @@ pub(crate) fn present_loop(
                 log::error!("recording stopped: {e}");
                 record = None;
             }
-            match decoder.decode(&rf.data, &mut decoded) {
+            let result = decoder.decode(&rf.data, &mut decoded);
+            has_picture = result.is_ok();
+            match result {
                 Ok(()) => {
                     let decoded_us = now_us();
                     if let Ok(mut i) = info.lock()
@@ -283,7 +318,13 @@ pub(crate) fn present_loop(
                     // already queued, showing this one would only add latency.
                     if !queue.is_empty() {
                         r.skipped += 1;
-                    } else if show(presenter, decoder.as_mut(), &decoded, cursor) {
+                    } else if show(
+                        presenter,
+                        Some(decoder.as_mut()),
+                        &decoded,
+                        cursor,
+                        &window.hud,
+                    ) {
                         r.presented += 1;
                         r.stats.record(&timings(&rf, decoded_us, now_us()));
                     } else if presenter.gpu_lost() {
@@ -311,7 +352,7 @@ pub(crate) fn present_loop(
         let _ = free_tx.send(rf);
 
         if last_overlay.elapsed() >= OVERLAY_INTERVAL {
-            show_overlay(&r.stats, info, presenter, print_overlay, monitors);
+            show_overlay(&r.stats, info, presenter, print_overlay, window);
             last_overlay = Instant::now();
         }
     }
@@ -319,18 +360,20 @@ pub(crate) fn present_loop(
 }
 
 /// Shows a decoded frame (the decoder's GPU picture where the presenter
-/// takes one) with the pointer; whether that worked.
+/// takes one; none without a decoder) with the pointer and the window's
+/// panels; whether that worked.
 fn show(
     presenter: &mut dyn Presenter,
-    decoder: &mut dyn Decoder,
+    decoder: Option<&mut dyn Decoder>,
     decoded: &DecodedFrame,
     cursor: &PointerShare,
+    hud: &HudShare,
 ) -> bool {
     // The last picture's memory is free for the decoder once the GPU has
     // shown it (long done by now).
     presenter.settle();
-    let picture = match presenter.wants() {
-        Some(kind) => decoder.picture(kind).unwrap_or_else(|e| {
+    let picture = match presenter.wants().zip(decoder) {
+        Some((kind, decoder)) => decoder.picture(kind).unwrap_or_else(|e| {
             log::debug!("picture: {e}");
             None
         }),
@@ -338,8 +381,13 @@ fn show(
     };
     // Not when the window shows the pointer as its own.
     let pointer = cursor.overlay();
+    let panels = hud.panels();
+    let over = Over {
+        pointer: pointer.as_ref(),
+        panels: &panels,
+    };
     presenter
-        .present(decoded, picture.as_ref(), pointer.as_ref())
+        .present(decoded, picture.as_ref(), over)
         .inspect_err(|e| log::warn!("present: {e}"))
         .is_ok()
 }
@@ -365,11 +413,12 @@ fn show_overlay(
     info: &Mutex<StreamInfo>,
     presenter: &mut dyn Presenter,
     print: OverlayOutput,
-    monitors: &MonitorControl,
+    window: &WindowShare,
 ) {
     let info = *info.lock().unwrap();
     let lines = overlay::lines(stats, &info);
     presenter.overlay(&lines);
+    window.hud.tell_stats(|| overlay::stats(stats, &info));
     match print {
         OverlayOutput::Off => {}
         OverlayOutput::Text => {
@@ -381,7 +430,9 @@ fn show_overlay(
         OverlayOutput::Json => {
             let line = AppStats {
                 overlay: overlay::stats(stats, &info),
-                monitors: monitors.list(),
+                monitors: window.monitors.list(),
+                gaming: window.gaming.load(Ordering::Relaxed),
+                muted: window.muted.load(Ordering::Relaxed),
             };
             if let Ok(json) = serde_json::to_string(&line) {
                 println!("{json}");

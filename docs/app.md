@@ -67,23 +67,37 @@ combinations for itself:
 
 | Keys | |
 |---|---|
+| Ctrl+Alt+Shift+T | open the toolbar, or close it |
 | Ctrl+Alt+Shift+F | fullscreen on and off |
 | Ctrl+Alt+Shift+M | capture the pointer, or let it go |
 | Ctrl+Alt+Shift+← / → | the host's previous / next monitor |
 | Ctrl+Alt+Shift+Q | end the session |
 
+The window has a toolbar of its own, drawn over the picture: Gaming, the host's next monitor
+(“Bildschirm 1/2”, with two or more), sound, the latency panel (“Latenz”), fullscreen and “Trennen”
+(disconnect). It opens in two ways:
+
+- **Ctrl+Alt+Shift+T:** the toolbar has the keyboard until it closes: ← / → or Tab choose, Enter
+  presses, Esc closes. A captured pointer is let go. A click beside it closes it, too.
+- **The pointer rests at the middle of the window's upper edge** for a good half second: the toolbar
+  comes for the mouse and goes when the pointer leaves it; the keys keep going to the host. A panel
+  or a tab up there on the host stays usable, and dragging a window to the edge does not open it.
+
+At the start of a session the window says so for a few seconds. The latency panel stays on or off for
+the next session.
+
 The window opens with the size it had last (also maximized; not fullscreen). So does the app's own.
 
-Watching only (`--view-only`): Esc closes, F11 toggles fullscreen, PageUp/PageDown switch monitors.
+Watching only (`--view-only`): the toolbar works the same; Esc closes, F11 toggles fullscreen, PageUp/PageDown switch monitors.
 
-The app's session page has the toolbar:
+The app's session page has a toolbar, too; what is switched in one shows in the other:
 
 - **Desktop / Gaming** switches the mode during the session.
 - “Tasten senden” (send keys) sends Ctrl+Alt+Del, the Super key (KDE: Meta), Super+W, Alt+Tab, Alt+F4 or
   Print to the host.
 - “Bildschirm wählen” (choose screen), with two or more monitors on the host: switch the monitor
   shown. The pointer follows.
-- Sound on and off; “Trennen” (disconnect).
+- Sound on and off; “Trennen”.
 - The clipboard needs no button: it is shared by itself ([below](#clipboard)). Sending files is not
   built yet.
 

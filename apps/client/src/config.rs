@@ -9,6 +9,7 @@ use fernsicht_proto::{Codec, CodecSet};
 use fernsicht_secure::{Identity, PublicKey};
 
 use crate::cursor::PointerShare;
+use crate::hud::HudShare;
 use crate::input::InputHandle;
 use crate::monitors::MonitorControl;
 
@@ -44,6 +45,10 @@ pub struct ClientConfig {
     pub muted: Arc<AtomicBool>,
     /// The host's monitors as it reports them, and switches asked for.
     pub monitors: Arc<MonitorControl>,
+    /// What the window shows over the picture.
+    pub hud: Arc<HudShare>,
+    /// Gaming mode, as the window has it now: the app is told.
+    pub gaming: Arc<AtomicBool>,
     /// The host's pointer, for the window to show as its own.
     pub pointer: Arc<PointerShare>,
     /// Our key and the paired host's: the session is authenticated and
@@ -79,6 +84,8 @@ impl Default for ClientConfig {
             audio: AudioOutput::Off,
             muted: Arc::default(),
             monitors: Arc::default(),
+            hud: Arc::default(),
+            gaming: Arc::default(),
             pointer: Arc::default(),
             security: None,
             record: None,

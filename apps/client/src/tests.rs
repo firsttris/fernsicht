@@ -370,6 +370,8 @@ fn the_app_gets_the_overlay_and_the_monitors_in_one_object() {
             ..Default::default()
         },
         monitors: None,
+        gaming: false,
+        muted: false,
     };
     let v = serde_json::to_value(&line).unwrap();
     assert_eq!(v["codec"], "AV1");
@@ -421,6 +423,8 @@ fn failures_keep_their_code_through_context_and_the_app_line() {
     let stats = serde_json::to_string(&AppStats {
         overlay: Default::default(),
         monitors: None,
+        gaming: false,
+        muted: false,
     })
     .unwrap();
     assert!(matches!(

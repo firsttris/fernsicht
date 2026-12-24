@@ -1483,6 +1483,7 @@ dependencies = [
 name = "fernsicht-render"
 version = "0.1.7"
 dependencies = [
+ "ab_glyph",
  "ash",
  "ash-window",
  "env_logger",

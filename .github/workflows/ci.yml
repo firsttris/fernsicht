@@ -241,7 +241,9 @@ jobs:
           VK_LAYER_VALIDATE_SYNC: "1"
         run: |
           set -o pipefail
-          cargo test -p fernsicht-render --features vulkan -- --nocapture 2>&1 | tee vulkan.log
+          cargo test -p fernsicht-render --features window -- --nocapture 2>&1 | tee vulkan.log
+          # The window's toolbar and panels (no display needed).
+          cargo test -p fernsicht-client --features window --bins
           # Screen input for NVENC: the shader and device setup. llvmpipe
           # here cannot import DMA-BUFs, so the conversion itself runs on
           # the GPU runners (FERNSICHT_REQUIRE_DMABUF there).

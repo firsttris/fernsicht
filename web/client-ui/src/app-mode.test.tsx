@@ -308,10 +308,15 @@ describe("Desktop-App", () => {
         lossBeforeFec: 0,
         lossAfterFec: 0,
         rttUs: null,
+        gaming: true,
+        muted: true,
       },
     };
-    const { router, user } = await renderApp("/session/k1");
+    const { router, user } = await renderApp("/session/k1?mode=desktop");
     expect(await screen.findByRole("region", { name: "Latenz" })).toBeInTheDocument();
+    // Switched in the video window's toolbar.
+    await waitFor(() => expect(router.state.location.search).toEqual({ mode: "gaming" }));
+    expect(screen.getByRole("button", { name: "Ton einschalten" })).toBeInTheDocument();
     expect(screen.getByText("H.264")).toBeInTheDocument();
     backend.session = {
       active: false,

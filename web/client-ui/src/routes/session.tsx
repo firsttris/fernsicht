@@ -2,6 +2,7 @@ import { SessionEnded, SessionView } from "@fernsicht/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { AppWindow } from "lucide-react";
+import { useEffect } from "react";
 
 import { actions, deviceQuery, errorText, inApp, sessionQuery } from "../lib/api";
 
@@ -19,6 +20,14 @@ export function SessionPage() {
   const { data: session } = useQuery(sessionQuery(deviceId));
   const name = session?.deviceName ?? device?.name ?? "…";
   const back = () => void navigate({ to: "/devices" });
+
+  // The video window's own toolbar switches the mode, too: follow it when it
+  // changes there.
+  const gaming = session?.stats?.gaming;
+  useEffect(() => {
+    if (gaming === undefined) return;
+    void navigate({ to: ".", search: { mode: gaming ? "gaming" : "desktop" }, replace: true });
+  }, [gaming, navigate]);
 
   if (app && session && !session.active) {
     return (
@@ -46,6 +55,7 @@ export function SessionPage() {
         void actions.setMode(m === "gaming");
         void navigate({ to: ".", search: { mode: m }, replace: true });
       }}
+      muted={session?.stats?.muted}
       onMuteChange={(muted) => void actions.setMuted(muted)}
       onSendKeys={(codes) => void actions.sendKeys(codes)}
       monitors={session?.stats?.monitors}
@@ -64,8 +74,9 @@ function NativeWindowNotice({ name }: { name: string }) {
       <span className="text-foreground">Das Bild von „{name}“ läuft in einem eigenen Fenster.</span>
       <span>
         Dort gehen Maus und Tastatur an den Host, im Vollbild auch die Super-Taste und Alt+Tab.
-        Strg+Alt+Shift+F schaltet Vollbild um, Strg+Alt+Shift+Q beendet die Sitzung. Strg+Alt+Entf
-        und Co. gibt es oben unter „Tasten senden“.
+        Strg+Alt+Umschalt+T öffnet dort die Leiste mit Ton, Latenz, Vollbild und Trennen, ebenso der
+        Zeiger, wenn er oben in der Mitte kurz ruht. Strg+Alt+Entf und Co. gibt es hier oben unter
+        „Tasten senden“.
       </span>
     </div>
   );

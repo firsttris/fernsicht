@@ -13,8 +13,8 @@ use std::sync::{Arc, OnceLock};
 use fernsicht_capture::CursorImage;
 use fernsicht_codec::Picture;
 use fernsicht_core::colour::{Colour, Depth, Primaries, Transfer};
-use fernsicht_render::CursorOverlay;
 use fernsicht_render::vulkan::{Gpu, Renderer};
+use fernsicht_render::{CursorOverlay, Over, Panel};
 
 /// Colour stripes left to right, as (R, G, B).
 const STRIPES: [(u8, u8, u8); 6] = [
@@ -121,7 +121,7 @@ fn cpu_nv12_becomes_the_right_rgb() {
         colour: Colour::SDR,
     };
     let rgba = r
-        .render_to_rgba(Some(&pic), None, w as u32, h as u32)
+        .render_to_rgba(Some(&pic), Over::default(), w as u32, h as u32)
         .unwrap();
     assert_stripes(&rgba, w, h, 3);
     // Top-left is the first stripe: no flip in either direction.
@@ -191,7 +191,7 @@ fn p010_in_either_matrix_becomes_the_right_rgb() {
             colour,
         };
         let rgba = r
-            .render_to_rgba(Some(&pic), None, w as u32, h as u32)
+            .render_to_rgba(Some(&pic), Over::default(), w as u32, h as u32)
             .unwrap();
         assert_stripes(&rgba, w, h, 2);
     }
@@ -204,7 +204,7 @@ fn p010_in_either_matrix_becomes_the_right_rgb() {
         colour: Colour::SDR,
     };
     let rgba = r
-        .render_to_rgba(Some(&pic), None, w as u32, h as u32)
+        .render_to_rgba(Some(&pic), Over::default(), w as u32, h as u32)
         .unwrap();
     assert_stripes(&rgba, w, h, 3);
 }
@@ -223,7 +223,7 @@ fn hdr10_is_tone_mapped_for_an_sdr_display() {
         colour: Colour::HDR10,
     };
     let rgba = r
-        .render_to_rgba(Some(&pic), None, w as u32, h as u32)
+        .render_to_rgba(Some(&pic), Over::default(), w as u32, h as u32)
         .unwrap();
     for (i, &(sr, sg, sb)) in STRIPES.iter().enumerate() {
         let unit = |v: u8| f32::from(v) / 255.0;
@@ -255,7 +255,7 @@ fn chroma_is_read_sited_left() {
         colour: Colour::SDR,
     };
     let rgba = r
-        .render_to_rgba(Some(&pic), None, w as u32, h as u32)
+        .render_to_rgba(Some(&pic), Over::default(), w as u32, h as u32)
         .unwrap();
     let red = |x: usize| i32::from(pixel(&rgba, w, x, 0).0);
     // Column 2 gets all of it, its neighbours half each.
@@ -275,7 +275,9 @@ fn other_aspect_ratios_get_black_bars() {
         colour: Colour::SDR,
     };
     // 16:9 in a square: picture 400×225 in the middle, bars above and below.
-    let rgba = r.render_to_rgba(Some(&pic), None, 400, 400).unwrap();
+    let rgba = r
+        .render_to_rgba(Some(&pic), Over::default(), 400, 400)
+        .unwrap();
     assert_eq!(pixel(&rgba, 400, 200, 20), (0, 0, 0), "bar on top");
     assert_eq!(pixel(&rgba, 400, 200, 380), (0, 0, 0), "bar at the bottom");
     assert_ne!(
@@ -284,7 +286,9 @@ fn other_aspect_ratios_get_black_bars() {
         "picture in the middle"
     );
     // Scaled down 2×, the stripes still have their colours.
-    let rgba = r.render_to_rgba(Some(&pic), None, 320, 180).unwrap();
+    let rgba = r
+        .render_to_rgba(Some(&pic), Over::default(), 320, 180)
+        .unwrap();
     assert_stripes(&rgba, 320, 180, 3);
 }
 
@@ -300,12 +304,12 @@ fn size_changes_and_no_picture() {
             colour: Colour::SDR,
         };
         let rgba = r
-            .render_to_rgba(Some(&pic), None, w as u32, h as u32)
+            .render_to_rgba(Some(&pic), Over::default(), w as u32, h as u32)
             .unwrap();
         assert_stripes(&rgba, w, h, 3);
     }
     // Synthetic streams have no picture: a black frame.
-    let rgba = r.render_to_rgba(None, None, 64, 64).unwrap();
+    let rgba = r.render_to_rgba(None, Over::default(), 64, 64).unwrap();
     assert!(rgba.chunks(4).all(|p| p == [0, 0, 0, 255]));
 }
 
@@ -318,14 +322,20 @@ fn bad_pictures_are_errors_not_crashes() {
         data: &[0; 10],
         colour: Colour::SDR,
     };
-    assert!(r.render_to_rgba(Some(&short), None, 64, 64).is_err());
+    assert!(
+        r.render_to_rgba(Some(&short), Over::default(), 64, 64)
+            .is_err()
+    );
     let odd = Picture::Nv12 {
         width: 63,
         height: 64,
         data: &[0; 63 * 96],
         colour: Colour::SDR,
     };
-    assert!(r.render_to_rgba(Some(&odd), None, 64, 64).is_err());
+    assert!(
+        r.render_to_rgba(Some(&odd), Over::default(), 64, 64)
+            .is_err()
+    );
     let not_nv12 = fernsicht_capture::DmaBuf {
         width: 64,
         height: 64,
@@ -345,7 +355,7 @@ fn bad_pictures_are_errors_not_crashes() {
                 key: 1,
                 colour: Colour::SDR,
             }),
-            None,
+            Over::default(),
             64,
             64,
         )
@@ -362,7 +372,8 @@ fn bad_pictures_are_errors_not_crashes() {
         data: &data,
         colour: Colour::SDR,
     };
-    r.render_to_rgba(Some(&ok), None, 64, 64).unwrap();
+    r.render_to_rgba(Some(&ok), Over::default(), 64, 64)
+        .unwrap();
 }
 
 /// A square pointer image in one colour (BGRA, premultiplied).
@@ -396,7 +407,7 @@ fn the_pointer_is_drawn_where_the_host_says() {
         screen_height: 720,
     };
     let rgba = r
-        .render_to_rgba(Some(&pic), Some(&pointer), w as u32, h as u32)
+        .render_to_rgba(Some(&pic), Some(&pointer).into(), w as u32, h as u32)
         .unwrap();
     assert_eq!(pixel(&rgba, w, 54, 29), (255, 0, 255), "inside the pointer");
     assert_eq!(pixel(&rgba, w, 52, 31), (255, 0, 255));
@@ -413,7 +424,7 @@ fn the_pointer_is_drawn_where_the_host_says() {
         ..pointer.clone()
     };
     let rgba = r
-        .render_to_rgba(Some(&pic), Some(&moved), w as u32, h as u32)
+        .render_to_rgba(Some(&pic), Some(&moved).into(), w as u32, h as u32)
         .unwrap();
     assert_eq!(pixel(&rgba, w, 304, 204), (255, 0, 255));
     assert_ne!(pixel(&rgba, w, 54, 29), (255, 0, 255), "old place is clear");
@@ -449,11 +460,53 @@ fn pointer_transparency_is_premultiplied_alpha() {
         screen_height: 64,
     };
     let rgba = r
-        .render_to_rgba(Some(&pic), Some(&pointer), w as u32, h as u32)
+        .render_to_rgba(Some(&pic), Some(&pointer).into(), w as u32, h as u32)
         .unwrap();
     let (gray, _, _) = pixel(&rgba, w, 11, 11);
     assert!((125..=131).contains(&gray), "half white over black: {gray}");
     assert_eq!(pixel(&rgba, w, 11, 16), (0, 0, 0), "transparent part");
+}
+
+#[test]
+fn panels_lie_pixel_for_pixel_over_the_window() {
+    let Some(mut r) = renderer() else { return };
+    let panel = |serial, bgra, x, y| {
+        Some(Panel {
+            serial,
+            image: square(8, bgra),
+            x,
+            y,
+        })
+    };
+    // Without a picture (the host is away), the middle place empty.
+    let (red, blue) = ([0, 0, 255, 255], [255, 0, 0, 255]);
+    let panels = [panel(1, red, 3, 5), None, panel(1, blue, 50, 40)];
+    let over = Over {
+        pointer: None,
+        panels: &panels,
+    };
+    let rgba = r.render_to_rgba(None, over, 64, 64).unwrap();
+    for y in 0..64 {
+        for x in 0..64 {
+            let want = match (x, y) {
+                (3..11, 5..13) => (255, 0, 0),
+                (50..58, 40..48) => (0, 0, 255),
+                _ => (0, 0, 0),
+            };
+            assert_eq!(pixel(&rgba, 64, x, y), want, "at ({x},{y})");
+        }
+    }
+    // The same serial keeps the texture, a new one replaces it; what sticks
+    // out of the window is cut off.
+    let panels = [panel(1, blue, 0, 0), None, panel(2, red, -4, 60)];
+    let over = Over {
+        pointer: None,
+        panels: &panels,
+    };
+    let rgba = r.render_to_rgba(None, over, 64, 64).unwrap();
+    assert_eq!(pixel(&rgba, 64, 1, 1), (255, 0, 0), "still the first image");
+    assert_eq!(pixel(&rgba, 64, 0, 63), (255, 0, 0));
+    assert_eq!(pixel(&rgba, 64, 4, 63), (0, 0, 0));
 }
 
 #[test]
@@ -467,7 +520,9 @@ fn no_pointer_without_a_picture() {
         screen_width: 64,
         screen_height: 64,
     };
-    let rgba = r.render_to_rgba(None, Some(&pointer), 64, 64).unwrap();
+    let rgba = r
+        .render_to_rgba(None, Some(&pointer).into(), 64, 64)
+        .unwrap();
     assert!(rgba.chunks(4).all(|p| p == [0, 0, 0, 255]));
 }
 
@@ -536,18 +591,20 @@ mod vaapi {
             let t = Instant::now();
             let pic = dec.picture(PictureKind::Gpu).unwrap().unwrap();
             assert!(matches!(pic, Picture::DmaBuf { .. }));
-            r.render_to_rgba(Some(&pic), None, 16, 16).unwrap();
+            r.render_to_rgba(Some(&pic), Over::default(), 16, 16)
+                .unwrap();
             zero_copy_ms.push(t.elapsed().as_secs_f64() * 1e3);
             if i == 59 {
-                via_dmabuf = r.render_to_rgba(Some(&pic), None, w, h).unwrap();
+                via_dmabuf = r.render_to_rgba(Some(&pic), Over::default(), w, h).unwrap();
             }
 
             let t = Instant::now();
             let pic = dec.picture(PictureKind::Nv12).unwrap().unwrap();
-            r.render_to_rgba(Some(&pic), None, 16, 16).unwrap();
+            r.render_to_rgba(Some(&pic), Over::default(), 16, 16)
+                .unwrap();
             download_ms.push(t.elapsed().as_secs_f64() * 1e3);
             if i == 59 {
-                via_cpu = r.render_to_rgba(Some(&pic), None, w, h).unwrap();
+                via_cpu = r.render_to_rgba(Some(&pic), Over::default(), w, h).unwrap();
             }
         }
         // Both ways show the stripes (encoding costs a little accuracy).
@@ -645,18 +702,20 @@ mod nvidia {
                 matches!(pic, Picture::Exported { .. }),
                 "NVDEC handed out {pic:?}"
             );
-            r.render_to_rgba(Some(&pic), None, 16, 16).unwrap();
+            r.render_to_rgba(Some(&pic), Over::default(), 16, 16)
+                .unwrap();
             gpu_ms.push(t.elapsed().as_secs_f64() * 1e3);
             if i == 59 {
-                via_gpu = r.render_to_rgba(Some(&pic), None, w, h).unwrap();
+                via_gpu = r.render_to_rgba(Some(&pic), Over::default(), w, h).unwrap();
             }
 
             let t = Instant::now();
             let pic = dec.picture(PictureKind::Nv12).unwrap().unwrap();
-            r.render_to_rgba(Some(&pic), None, 16, 16).unwrap();
+            r.render_to_rgba(Some(&pic), Over::default(), 16, 16)
+                .unwrap();
             download_ms.push(t.elapsed().as_secs_f64() * 1e3);
             if i == 59 {
-                via_cpu = r.render_to_rgba(Some(&pic), None, w, h).unwrap();
+                via_cpu = r.render_to_rgba(Some(&pic), Over::default(), w, h).unwrap();
             }
         }
         // Both ways show the stripes, and the same picture.
@@ -756,22 +815,25 @@ mod vulkan_video {
             );
             // Waits for the decoder: both ways below start from a
             // decoded picture.
-            r.render_to_rgba(Some(&pic), None, 16, 16).unwrap();
+            r.render_to_rgba(Some(&pic), Over::default(), 16, 16)
+                .unwrap();
 
             let t = Instant::now();
             let pic = dec.picture(PictureKind::Gpu).unwrap().unwrap();
-            r.render_to_rgba(Some(&pic), None, 16, 16).unwrap();
+            r.render_to_rgba(Some(&pic), Over::default(), 16, 16)
+                .unwrap();
             in_place_ms.push(t.elapsed().as_secs_f64() * 1e3);
             if i == 59 {
-                in_place = r.render_to_rgba(Some(&pic), None, w, h).unwrap();
+                in_place = r.render_to_rgba(Some(&pic), Over::default(), w, h).unwrap();
             }
 
             let t = Instant::now();
             let pic = dec.picture(PictureKind::Nv12).unwrap().unwrap();
-            r.render_to_rgba(Some(&pic), None, 16, 16).unwrap();
+            r.render_to_rgba(Some(&pic), Over::default(), 16, 16)
+                .unwrap();
             download_ms.push(t.elapsed().as_secs_f64() * 1e3);
             if i == 59 {
-                via_cpu = r.render_to_rgba(Some(&pic), None, w, h).unwrap();
+                via_cpu = r.render_to_rgba(Some(&pic), Over::default(), w, h).unwrap();
             }
         }
         assert!(dec.last_frame_is_bt709_limited());
@@ -875,13 +937,13 @@ mod vulkan_video {
         let pic = nvdec.picture(PictureKind::Gpu).unwrap().unwrap();
         assert!(matches!(pic, Picture::Exported { colour: c, .. } if c == colour));
         let rgba = r
-            .render_to_rgba(Some(&pic), None, w as u32, h as u32)
+            .render_to_rgba(Some(&pic), Over::default(), w as u32, h as u32)
             .unwrap();
         assert_stripes(&rgba, w, h, 6);
         let pic = vulkan.picture(PictureKind::Gpu).unwrap().unwrap();
         assert!(matches!(&pic, Picture::Vulkan(p) if p.colour == colour));
         let rgba = r
-            .render_to_rgba(Some(&pic), None, w as u32, h as u32)
+            .render_to_rgba(Some(&pic), Over::default(), w as u32, h as u32)
             .unwrap();
         assert_stripes(&rgba, w, h, 6);
     }

@@ -1,0 +1,155 @@
+//! The window and its toolbar: which events are the toolbar's and what its
+//! buttons do, and the panels over the picture.
+
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+use winit::event::MouseButton;
+use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::KeyCode;
+
+use super::App;
+use crate::panels::Content;
+use crate::toolbar::{self, Action, Toolbar};
+
+impl App {
+    /// Ctrl+Alt+Shift+T: the toolbar takes the keyboard and the pointer,
+    /// or gives them back.
+    pub(super) fn toggle_toolbar(&mut self) {
+        self.toolbar = toolbar::toggled(self.toolbar);
+        if self.toolbar.is_open() {
+            // The chord's keys are down on the host, their releases will
+            // not go there.
+            if let Some(input) = &self.input {
+                input.release_all();
+            }
+            self.held.clear();
+            self.capture(false);
+        }
+    }
+
+    /// What the toolbar shows and its buttons do.
+    pub(super) fn toolbar_buttons(&self) -> Vec<(Action, fernsicht_render::hud::Button)> {
+        let monitors = self.monitors.list();
+        toolbar::buttons(&toolbar::Shown {
+            input: self.input.is_some(),
+            gaming: self.gaming,
+            muted: self.muted.load(Ordering::Relaxed),
+            latency: self.state.latency,
+            fullscreen: self
+                .window
+                .as_ref()
+                .is_some_and(|w| w.fullscreen().is_some()),
+            monitors: monitors.map_or((0, 0), |m| (m.current, m.list.len())),
+        })
+    }
+
+    pub(super) fn toolbar_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode) {
+        let key = match code {
+            KeyCode::ArrowLeft => toolbar::Key::Left,
+            KeyCode::ArrowRight => toolbar::Key::Right,
+            KeyCode::Tab if self.modifiers.shift_key() => toolbar::Key::Left,
+            KeyCode::Tab => toolbar::Key::Right,
+            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => toolbar::Key::Press,
+            KeyCode::Escape => toolbar::Key::Close,
+            _ => return,
+        };
+        let count = self.toolbar_buttons().len();
+        let (next, pressed) = toolbar::key(self.toolbar, key, count);
+        self.toolbar = next;
+        if let Some(i) = pressed {
+            self.press(event_loop, i);
+        }
+    }
+
+    /// The pointer moved; whether that was the toolbar's and not the
+    /// host's.
+    pub(super) fn toolbar_moved(&mut self, at: (f64, f64)) -> bool {
+        self.pointer_at = at;
+        // Something is dragged on the host: up to the edge, too.
+        if !self.held.is_empty() {
+            return false;
+        }
+        let Some(w) = &self.window else { return false };
+        let place = self.shown.toolbar.as_ref();
+        let before = self.toolbar;
+        self.toolbar = toolbar::moved(
+            self.toolbar,
+            at,
+            w.inner_size().width,
+            w.scale_factor(),
+            place,
+            Instant::now(),
+        );
+        self.redraw |= self.toolbar != before;
+        self.toolbar.is_open()
+    }
+
+    /// A mouse button went down; whether that was the toolbar's.
+    pub(super) fn toolbar_pressed(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        button: MouseButton,
+    ) -> bool {
+        if !self.toolbar.is_open() {
+            return false;
+        }
+        let place = self.shown.toolbar.as_ref();
+        let inside = place.is_some_and(|p| p.contains(self.pointer_at));
+        let hit = place.and_then(|p| p.button_at(self.pointer_at));
+        match (hit, button) {
+            (Some(i), MouseButton::Left) => self.press(event_loop, i),
+            // Beside it: closed, and the click ends there.
+            _ if !inside => self.toolbar = Toolbar::Closed,
+            _ => {}
+        }
+        true
+    }
+
+    /// Does what the toolbar's button `i` says.
+    pub(super) fn press(&mut self, event_loop: &ActiveEventLoop, i: usize) {
+        let Some((action, _)) = self.toolbar_buttons().into_iter().nth(i) else {
+            return;
+        };
+        match action {
+            Action::Gaming => self.set_gaming(!self.gaming),
+            Action::NextMonitor => self
+                .monitors
+                .request(fernsicht_client::MonitorRequest::Next),
+            Action::Sound => {
+                self.muted.fetch_xor(true, Ordering::Relaxed);
+            }
+            Action::Latency => self.state.latency = !self.state.latency,
+            Action::Fullscreen => self.toggle_fullscreen(),
+            Action::Disconnect => self.close(event_loop),
+        }
+    }
+
+    /// Draws the panels over the picture anew if what they show changed.
+    pub(super) fn update_panels(&mut self) {
+        // The pointer's moves (a thousand a second) stop here.
+        if !std::mem::take(&mut self.redraw) {
+            return;
+        }
+        let Some(w) = &self.window else { return };
+        let open = self.toolbar.is_open();
+        let content = Content {
+            toolbar: open.then(|| {
+                let buttons = self.toolbar_buttons().into_iter().map(|(_, b)| b);
+                (self.title.clone(), buttons.collect(), self.toolbar.hot())
+            }),
+            latency: self.stats.clone().filter(|_| self.state.latency),
+            notice: self.hint_until.filter(|_| !open).map(|_| {
+                vec![
+                    "Leiste: Strg+Alt+Umschalt+T".to_owned(),
+                    "oder den Zeiger oben in der Mitte kurz ruhen lassen".to_owned(),
+                ]
+            }),
+            window: w.inner_size(),
+            scale: w.scale_factor() as f32,
+        };
+        if let Some(panels) = self.shown.update(content) {
+            self.hud.show(panels);
+        }
+    }
+}

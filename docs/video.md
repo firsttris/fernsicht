@@ -180,7 +180,9 @@ the CUDA device (matched by UUID). `FERNSICHT_VULKAN_DEVICE` (part of a device n
 
 The **renderer** (`render`, Vulkan) draws NV12 or P010 as RGB with a shader (the picture's
 limited range and matrix, BT.709 or BT.2020), letterboxed into the window, and the host's pointer
-over it. 10-bit planes are sampled as 16-bit words, which fits P010 and the Vulkan decoder's
+over it, then the window's panels (toolbar, latency, notices) pixel for pixel. The window draws a panel
+on the CPU only when its content changes; the present thread uploads it once and shows it with the
+next frame, or with the last picture again when no frame comes. 10-bit planes are sampled as 16-bit words, which fits P010 and the Vulkan decoder's
 `10X6` images alike (the 10 bits on top):
 
 - VAAPI surfaces are exported as DMA-BUFs and imported into Vulkan without a copy (0.15 ms to convert

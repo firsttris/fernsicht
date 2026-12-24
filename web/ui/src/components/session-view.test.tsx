@@ -187,6 +187,14 @@ describe("SessionView", () => {
     );
   });
 
+  it("follows the sound switched elsewhere", () => {
+    setup({ muted: true });
+    expect(screen.getByRole("button", { name: "Ton einschalten" })).toBeInTheDocument();
+    cleanup();
+    setup({ muted: false });
+    expect(screen.getByRole("button", { name: "Ton ausschalten" })).toBeInTheDocument();
+  });
+
   it("hides and restores toolbar and overlay with Strg+Alt+F", () => {
     setup();
     expect(screen.getByRole("toolbar")).toBeInTheDocument();

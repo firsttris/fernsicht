@@ -19,6 +19,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p fernsicht-client --all-targets --features window -- -D warnings
 
 step "Rust: tests"
+# The client's window: its toolbar and panels.
+cargo test -p fernsicht-render --lib --features window
+cargo test -p fernsicht-client --bins --features window
 if $quick; then
     cargo test --workspace --exclude fernsicht-e2e
 else

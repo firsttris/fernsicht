@@ -4,10 +4,14 @@
 //!   GPU, from CPU memory or straight from the decoder's DMA-BUF.
 //! - [`vulkan::window`] (feature `window`): the native video window,
 //!   Mailbox/Immediate present.
+//! - [`hud`] (feature `window`): the images of the window's toolbar,
+//!   latency panel and notices, drawn on the CPU when they change.
 //! - [`HeadlessPresenter`]: discards frames, so the pipeline and the
 //!   latency overlay run anywhere (CI, `--headless`).
 
 pub mod colour;
+#[cfg(feature = "window")]
+pub mod hud;
 pub mod overlay;
 #[cfg(feature = "vulkan")]
 pub mod vulkan;
@@ -32,6 +36,41 @@ pub struct CursorOverlay {
     pub screen_height: u32,
 }
 
+/// Panels over the picture at most (the window's toolbar, the latency
+/// overlay, a notice).
+pub const PANELS: usize = 3;
+
+/// An image over the picture at a fixed place in the window, pixel for
+/// pixel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Panel {
+    /// Changes with the image (presenters cache the uploaded texture).
+    pub serial: u32,
+    /// BGRA, premultiplied alpha.
+    pub image: Arc<CursorImage>,
+    /// Top-left in the window, in its pixels.
+    pub x: i32,
+    pub y: i32,
+}
+
+/// What is drawn over a picture.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Over<'a> {
+    pub pointer: Option<&'a CursorOverlay>,
+    /// At most [`PANELS`]; each keeps its place in the list, so that its
+    /// texture is found again.
+    pub panels: &'a [Option<Panel>],
+}
+
+impl<'a> From<Option<&'a CursorOverlay>> for Over<'a> {
+    fn from(pointer: Option<&'a CursorOverlay>) -> Self {
+        Self {
+            pointer,
+            panels: &[],
+        }
+    }
+}
+
 pub trait Presenter {
     /// The picture form wanted from the decoder; `None` needs no picture.
     fn wants(&self) -> Option<PictureKind> {
@@ -45,7 +84,7 @@ pub trait Presenter {
         &mut self,
         frame: &DecodedFrame,
         picture: Option<&Picture<'_>>,
-        cursor: Option<&CursorOverlay>,
+        over: Over<'_>,
     ) -> Result<(), String>;
 
     /// Waits until the GPU is done with the last picture shown: the
@@ -90,7 +129,7 @@ impl Presenter for HeadlessPresenter {
         &mut self,
         _frame: &DecodedFrame,
         _picture: Option<&Picture<'_>>,
-        _cursor: Option<&CursorOverlay>,
+        _over: Over<'_>,
     ) -> Result<(), String> {
         self.presented += 1;
         Ok(())

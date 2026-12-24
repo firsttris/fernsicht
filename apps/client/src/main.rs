@@ -332,6 +332,7 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
             window::run(
                 cfg,
                 window::Options {
+                    title: host.name.clone(),
                     state_file: fernsicht_client::window_state::file(dir),
                     send_input: !args.view_only,
                     gaming: args.gaming,
@@ -521,7 +522,13 @@ enum AppCommand {
 mod awake;
 
 #[cfg(feature = "window")]
+mod panels;
+
+#[cfg(feature = "window")]
 mod shortcuts;
+
+#[cfg(feature = "window")]
+mod toolbar;
 
 #[cfg(feature = "window")]
 mod wayland;

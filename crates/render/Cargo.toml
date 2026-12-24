@@ -13,7 +13,7 @@ publish.workspace = true
 # Vulkan driver at runtime.
 vulkan = ["dep:ash", "dep:log", "dep:fernsicht-gpu", "dep:fernsicht-shader"]
 # Native window (winit) presenting through the Vulkan renderer.
-window = ["vulkan", "dep:ash-window", "dep:raw-window-handle", "dep:winit"]
+window = ["vulkan", "dep:ab_glyph", "dep:ash-window", "dep:raw-window-handle", "dep:winit"]
 # GPU tests that feed the renderer from the VAAPI decoder.
 vaapi = ["fernsicht-codec/vaapi"]
 # GPU tests that feed the renderer from NVDEC (memory exported by CUDA).
@@ -24,6 +24,7 @@ vulkan-video = ["fernsicht-codec/vulkan"]
 ts = ["dep:ts-rs"]
 
 [dependencies]
+ab_glyph = { workspace = true, optional = true }
 ash = { workspace = true, optional = true }
 ash-window = { workspace = true, optional = true }
 fernsicht-capture.workspace = true

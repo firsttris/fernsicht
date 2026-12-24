@@ -20,7 +20,7 @@ use winit::window::Window;
 
 use super::renderer::Target;
 use super::{Gpu, Prefer, RenderError, Renderer};
-use crate::{CursorOverlay, Presenter};
+use crate::{Over, Presenter};
 
 /// The present mode for the lowest latency: without tearing (Mailbox)
 /// first, or where `tearing` is allowed (gaming) without waiting for the
@@ -323,11 +323,7 @@ impl WindowPresenter {
         Ok(true)
     }
 
-    fn draw(
-        &mut self,
-        picture: Option<&Picture<'_>>,
-        cursor: Option<&CursorOverlay>,
-    ) -> Result<(), RenderError> {
+    fn draw(&mut self, picture: Option<&Picture<'_>>, over: Over<'_>) -> Result<(), RenderError> {
         let ensure = self.ensure_swapchain().map_err(RenderError::Other)?;
         if !ensure {
             return Ok(());
@@ -338,7 +334,7 @@ impl WindowPresenter {
         // Everything that can fail before an image is taken: an image
         // acquired and then not presented is lost to the swapchain, and its
         // semaphore stays signalled (VUID-vkAcquireNextImageKHR-semaphore-01286).
-        let frame = self.renderer.prepare(picture, cursor, sc.format)?;
+        let frame = self.renderer.prepare(picture, over, sc.format)?;
         // SAFETY: valid swapchain; the semaphore is unsignalled because the
         // previous frame was waited for.
         let acquired = unsafe {
@@ -411,9 +407,9 @@ impl Presenter for WindowPresenter {
         &mut self,
         _frame: &DecodedFrame,
         picture: Option<&Picture<'_>>,
-        cursor: Option<&CursorOverlay>,
+        over: Over<'_>,
     ) -> Result<(), String> {
-        match self.draw(picture, cursor) {
+        match self.draw(picture, over) {
             Ok(()) => {
                 self.presented += 1;
                 Ok(())

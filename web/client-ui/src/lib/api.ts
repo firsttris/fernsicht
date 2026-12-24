@@ -88,7 +88,8 @@ export const thisMachineQuery = queryOptions({
 /** The session as the UI shows it: the app's `SessionState`, or the demo's
  * (whose overlay has no glass-to-glass of its own). */
 export type Session = Omit<SessionState, "stats"> & {
-  stats?: (SessionStats & { monitors?: HostMonitors }) | null;
+  /** Mode and sound as the video window has them: its toolbar switches them, too. */
+  stats?: (SessionStats & { monitors?: HostMonitors; gaming?: boolean; muted?: boolean }) | null;
 };
 
 export const sessionQuery = (deviceId: string) =>
