@@ -136,6 +136,12 @@ pass them to the host instead (Wayland `keyboard-shortcuts-inhibit`; KDE asks on
 it; on X11 a keyboard grab). In a plain window Alt+Tab stays local, so you can always get out. When
 the desktop refuses, the “Tasten senden” menu still works.
 
+### A host in use
+
+One device uses a host at a time. If another one is connected, the app says that the host is in use
+(“ist in Benutzung”) and only “Übernehmen” (take over) ends that session; on the command line that is
+`--take-over`. A device's own earlier session is replaced without asking.
+
 ### When the connection breaks
 
 If the host is not heard from for a second and a half (Wi-Fi gone, this computer slept, the host

@@ -92,7 +92,9 @@ pub(crate) fn network_loop(
     // Set once a session was lost.
     let mut give_up: Option<Instant> = None;
     loop {
-        let mut net = start(cfg)?;
+        // The user agreed to end the session that ran then, not one another
+        // device began while this one was away.
+        let mut net = start(cfg, cfg.take_over && give_up.is_none())?;
         let result = session_loop(
             cfg,
             &socket,
@@ -152,7 +154,13 @@ mod tests {
         use FailureCode as F;
         assert_eq!(wait_before_retry(F::HostSilent), Some(Duration::ZERO));
         assert!(wait_before_retry(F::Unavailable) >= Some(Duration::from_secs(1)));
-        for code in [F::NotPaired, F::GpuLost, F::Other, F::PairingClosed] {
+        for code in [
+            F::Busy,
+            F::NotPaired,
+            F::GpuLost,
+            F::Other,
+            F::PairingClosed,
+        ] {
             assert_eq!(wait_before_retry(code), None, "{code:?}");
         }
     }

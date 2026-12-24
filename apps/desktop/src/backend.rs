@@ -61,6 +61,8 @@ pub struct StreamSettings {
     /// After a loss, keep the picture going (intra refresh, NVIDIA hosts)
     /// instead of waiting for a keyframe.
     pub smooth: bool,
+    /// End another device's session with the host.
+    pub take_over: bool,
 }
 
 /// The settings page's video codec choice.
@@ -107,6 +109,9 @@ impl StreamSettings {
         }
         if self.smooth {
             a.push("--smooth".into());
+        }
+        if self.take_over {
+            a.push("--take-over".into());
         }
         a
     }
@@ -655,6 +660,7 @@ mod tests {
             gaming: true,
             codec: CodecSetting::Hevc,
             smooth: true,
+            take_over: true,
         };
         assert_eq!(
             s.args(),
@@ -670,7 +676,8 @@ mod tests {
                 "--codec",
                 "hevc",
                 "--gaming",
-                "--smooth"
+                "--smooth",
+                "--take-over"
             ]
         );
         // Half a size is no size.

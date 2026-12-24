@@ -79,7 +79,7 @@ fn a_browser_gets_picture_sound_and_pointer_and_types() {
     assert_eq!(status, 200);
     assert_eq!(
         json_of(&body),
-        json!({"name": "zentrale", "pairing": false})
+        json!({"name": "zentrale", "pairing": false, "busy": false})
     );
 
     // The browser's offer: picture and sound to receive, one data channel.
@@ -138,12 +138,26 @@ fn a_browser_gets_picture_sound_and_pointer_and_types() {
         (400, json!({"error": "bad-request"}))
     );
 
+    assert_eq!(
+        json_of(&http(web, "GET", "/api/info", None).1)["busy"],
+        false
+    );
+
     // The right PIN: an answer, and the PIN is used up.
     let (status, body) = http(web, "POST", "/api/connect", Some(&request("482913")));
     assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
     let reply = json_of(&body);
     assert!(reply["width"].as_u64().unwrap() > 0);
     assert!(sec.pairing_remaining().is_none());
+
+    // In use now: another browser's right PIN alone does not end it.
+    assert_eq!(
+        json_of(&http(web, "GET", "/api/info", None).1)["busy"],
+        true
+    );
+    sec.open_pairing("111222");
+    let (status, body) = http(web, "POST", "/api/connect", Some(&request("111222")));
+    assert_eq!((status, json_of(&body)), (403, json!({"error": "busy"})));
     let answer: SdpAnswer = serde_json::from_value(reply["answer"].clone()).unwrap();
     rtc.sdp_api().accept_answer(pending, answer).unwrap();
 
@@ -284,6 +298,15 @@ fn a_browser_that_never_connects_does_not_keep_the_host_busy() {
         "POST",
         "/api/connect",
         Some(&json!({"pin": "482913", "offer": offer})),
+    );
+    assert_eq!(status, 200);
+    // Another one takes it over.
+    sec.open_pairing("111222");
+    let (status, _) = http(
+        web,
+        "POST",
+        "/api/connect",
+        Some(&json!({"pin": "111222", "offer": offer, "takeOver": true})),
     );
     assert_eq!(status, 200);
 

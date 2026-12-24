@@ -249,7 +249,9 @@ pub(crate) fn ten_bit_codecs(
 
 /// The hello for `cfg` (the codecs this machine decodes) and, for a secure
 /// session, the handshake that carries it.
-pub(crate) fn start(cfg: &ClientConfig) -> anyhow::Result<Net> {
+///
+/// `take_over`: end another device's session for this one.
+pub(crate) fn start(cfg: &ClientConfig, take_over: bool) -> anyhow::Result<Net> {
     let hw = Hw::of(cfg);
     let codecs = offered_codecs(cfg.codec, |c| hw.decodes(c));
     log::debug!("offering {codecs:?}");
@@ -272,6 +274,7 @@ pub(crate) fn start(cfg: &ClientConfig) -> anyhow::Result<Net> {
         codecs,
         refresh: cfg.refresh,
         ten_bit: ten_bit_codecs(codecs, |c| hw.decodes_ten_bit(c)),
+        take_over,
     };
     let handshake = match &cfg.security {
         Some(sec) => {

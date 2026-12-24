@@ -82,6 +82,7 @@ impl Peer {
                 codecs: CodecSet::H264,
                 refresh: false,
                 ten_bit: CodecSet::EMPTY,
+                take_over: false,
             }
             .encode(b)
         });
@@ -1093,6 +1094,7 @@ mod secure {
             codecs: CodecSet::H264,
             refresh: false,
             ten_bit: CodecSet::EMPTY,
+            take_over: false,
         };
         let (init, m1) = Initiator::start(client, host, &hello.encode_with_time(ms)).unwrap();
         peer.send(|b| {
@@ -1253,6 +1255,7 @@ mod secure {
             codecs: CodecSet::H264,
             refresh: false,
             ten_bit: CodecSet::EMPTY,
+            take_over: false,
         };
         let (_, m1) =
             Initiator::start(&stranger, &sec.public_key(), &hello.encode_with_time(1)).unwrap();
@@ -1511,6 +1514,64 @@ mod secure {
         // A newer one replaces the session.
         let (_, ack2, _) = connect(&mut other, &client, &key, 2000).unwrap();
         assert_ne!(ack.session_id, ack2.session_id);
+        host.shutdown();
+    }
+
+    #[test]
+    fn another_devices_session_ends_only_when_the_user_says_so() {
+        let sec = security();
+        let host = Host::start(HostConfig {
+            security: Some(sec.clone()),
+            ..HostConfig::default()
+        });
+        let (first, second) = (Identity::generate(), Identity::generate());
+        for id in [&first, &second] {
+            sec.open_pairing("424242");
+            pair(&mut Peer::new(host.addr), id, "424242").unwrap();
+        }
+        let key = sec.public_key();
+        let mut a = Peer::new(host.addr);
+        let (_, ack, _) = connect(&mut a, &first, &key, 1).unwrap();
+
+        let ask = |peer: &mut Peer, take_over: bool, ms: u64| {
+            let hello = Hello {
+                width: 320,
+                height: 240,
+                fps: 30,
+                take_over,
+                ..Hello::default()
+            };
+            let (_, m1) = Initiator::start(&second, &key, &hello.encode_with_time(ms)).unwrap();
+            peer.send(|b| {
+                Handshake {
+                    reply: false,
+                    message: &m1,
+                }
+                .encode(b)
+            });
+            peer.wait_for(Duration::from_secs(2), |p| match p {
+                Packet::Handshake(h) if h.reply => Some(None),
+                Packet::Reject(r) => Some(Some(r)),
+                _ => None,
+            })
+            .expect("an answer")
+        };
+        let sealed = |peer: &mut Peer| {
+            peer.wait_for(Duration::from_secs(2), |p| match p {
+                Packet::Sealed(h, _) => Some(h.session_id),
+                _ => None,
+            })
+        };
+        let mut b = Peer::new(host.addr);
+        assert_eq!(ask(&mut b, false, 1), Some(RejectReason::Busy));
+        // The first goes on.
+        assert_eq!(sealed(&mut a), Some(ack.session_id));
+        // A device's own session, from another port, is not in its way.
+        let mut again = Peer::new(host.addr);
+        let (_, ack2, _) = connect(&mut again, &first, &key, 2).unwrap();
+        assert_ne!(ack2.session_id, ack.session_id);
+        // Said so: the second device gets the host.
+        assert_eq!(ask(&mut b, true, 2), None);
         host.shutdown();
     }
 }

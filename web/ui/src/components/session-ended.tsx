@@ -1,16 +1,23 @@
 import { Button } from "./button";
 
-/** The screen after a session: what ended, why if it failed, what next. */
+/** The screen after a session: what ended, why if it failed, what next
+ * (and, where that is a decision, the way back). */
 export function SessionEnded({
   title,
   reason,
   action,
   onAction,
+  pending = false,
+  back,
+  onBack,
 }: {
   title: string;
   reason?: string;
   action: string;
   onAction: () => void;
+  pending?: boolean;
+  back?: string;
+  onBack?: () => void;
 }) {
   return (
     <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-background p-6 text-center">
@@ -20,7 +27,16 @@ export function SessionEnded({
           {reason}
         </p>
       )}
-      <Button onClick={onAction}>{action}</Button>
+      <div className="flex flex-wrap justify-center gap-2">
+        {back && (
+          <Button variant="outline" onClick={onBack}>
+            {back}
+          </Button>
+        )}
+        <Button onClick={onAction} disabled={pending}>
+          {action}
+        </Button>
+      </div>
     </div>
   );
 }

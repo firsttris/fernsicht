@@ -223,6 +223,7 @@ describe("Desktop-App", () => {
             codec: "auto",
             smooth: false,
             gaming: true,
+            takeOver: false,
           },
         },
       ],
@@ -239,6 +240,28 @@ describe("Desktop-App", () => {
     await user.click(screen.getByRole("button", { name: "Trennen" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/devices"));
     expect(called("disconnect")).toHaveLength(1);
+  });
+
+  it("asks before it ends another device's session", async () => {
+    backend.session = {
+      active: false,
+      away: false,
+      deviceId: "k1",
+      deviceName: "zentrale",
+      error: { code: "busy", message: "another device is using the host" },
+    };
+    const { router, user } = await renderApp("/session/k1?mode=gaming");
+    expect(
+      await screen.findByRole("heading", { name: "zentrale ist in Benutzung" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("endet dessen Sitzung");
+    expect(called("connect")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Übernehmen" }));
+    expect(await screen.findByText(/läuft in einem eigenen Fenster/)).toBeInTheDocument();
+    expect(called("connect")).toMatchObject([
+      ["connect", { id: "k1", settings: { gaming: true, takeOver: true } }],
+    ]);
+    expect(router.state.location.pathname).toBe("/session/k1");
   });
 
   it("forgets a paired device after asking", async () => {
@@ -280,6 +303,7 @@ describe("Desktop-App", () => {
               codec: "hevc",
               smooth: true,
               gaming: false,
+              takeOver: false,
             },
           },
         ],

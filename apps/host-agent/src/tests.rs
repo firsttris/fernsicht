@@ -839,6 +839,7 @@ fn intra_refresh_is_agreed_only_with_nvenc() {
         codecs: CodecSet::H264,
         refresh: true,
         ten_bit: CodecSet::EMPTY,
+        take_over: false,
     };
     let agent = |encoder| {
         HostAgent::bind(HostConfig {

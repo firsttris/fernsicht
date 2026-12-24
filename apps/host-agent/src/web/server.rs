@@ -15,6 +15,7 @@ use str0m::change::{SdpAnswer, SdpOffer};
 use super::offer::local_ip_towards;
 use super::{WebError, WebRequest};
 use crate::HostSecurity;
+use crate::control::StatusCell;
 use crate::http::{self, Body, Head, Method, Response};
 
 /// Serves the viewer page from `root` and the API until `stop`.
@@ -23,30 +24,39 @@ pub(crate) fn serve(
     root: Option<PathBuf>,
     sec: Arc<HostSecurity>,
     requests: Sender<WebRequest>,
+    session: StatusCell,
     stop: Arc<AtomicBool>,
 ) -> anyhow::Result<(JoinHandle<()>, SocketAddr)> {
     let listener = std::net::TcpListener::bind(addr)
         .map_err(|e| anyhow::anyhow!("web server on {addr}: {e}"))?;
     let local = listener.local_addr()?;
     let t = http::serve(listener, stop, move |head, body, from| {
-        handle(head, body, from, root.as_deref(), &sec, &requests)
+        let busy = || session.lock().is_ok_and(|s| s.is_some());
+        handle(head, body, from, root.as_deref(), &sec, &busy, &requests)
     })?;
     Ok((t, local))
 }
 
-/// `GET /api/info`: who the host is and whether it shows a PIN.
+/// `GET /api/info`: who the host is, whether it shows a PIN and whether
+/// someone uses it.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub(crate) struct Info<'a> {
     pub name: &'a str,
     pub pairing: bool,
+    /// A session runs: a new one would end it.
+    pub busy: bool,
 }
 
 /// `POST /api/connect`: the PIN the host shows and the browser's offer.
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ConnectRequest {
     pub pin: String,
     pub offer: SdpOffer,
+    /// End the session that runs.
+    #[serde(default)]
+    pub take_over: bool,
 }
 
 /// The answer to a connect: our SDP and the stream's size and rate.
@@ -147,9 +157,10 @@ fn handle(
     from: SocketAddr,
     root: Option<&Path>,
     sec: &HostSecurity,
+    busy: &dyn Fn() -> bool,
     requests: &Sender<WebRequest>,
 ) -> Response {
-    secured(route(head, body, from, root, sec, requests))
+    secured(route(head, body, from, root, sec, busy, requests))
 }
 
 fn route(
@@ -158,6 +169,7 @@ fn route(
     from: SocketAddr,
     root: Option<&Path>,
     sec: &HostSecurity,
+    busy: &dyn Fn() -> bool,
     requests: &Sender<WebRequest>,
 ) -> Response {
     if head.path.starts_with("/api/") && !host_allowed(head.header("host"), sec.name()) {
@@ -169,6 +181,7 @@ fn route(
             &Info {
                 name: sec.name(),
                 pairing: sec.pairing_remaining().is_some(),
+                busy: busy(),
             },
         ),
         (Method::Post, "/api/connect") if !same_origin_post(head) => refused(WebError::Forbidden),
@@ -182,7 +195,12 @@ fn route(
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn connect(body: &[u8], browser: SocketAddr, requests: &Sender<WebRequest>) -> Response {
-    let Ok(ConnectRequest { pin, offer }) = serde_json::from_slice(body) else {
+    let Ok(ConnectRequest {
+        pin,
+        offer,
+        take_over,
+    }) = serde_json::from_slice(body)
+    else {
         return refused(WebError::BadRequest);
     };
     let Ok(local_ip) = local_ip_towards(browser.ip()) else {
@@ -194,6 +212,7 @@ fn connect(body: &[u8], browser: SocketAddr, requests: &Sender<WebRequest>) -> R
         offer,
         browser,
         local_ip,
+        take_over,
         reply,
     };
     if requests.send(req).is_err() {

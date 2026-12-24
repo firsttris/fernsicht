@@ -12,7 +12,8 @@ network. The host serves the page itself.
    (the install script prints it at the end).
 2. On the host, choose “Gerät koppeln” (pair device), either in the app or
    with `fernsicht-host-agent pair`.
-3. Enter the PIN in the browser and click **“Verbinden”** (connect).
+3. Enter the PIN in the browser and click **“Verbinden”** (connect). If another device uses
+   the host, the page says so and the button reads “Übernehmen” (take over): that ends its session.
 
 ## How it works
 

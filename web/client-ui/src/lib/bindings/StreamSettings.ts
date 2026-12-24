@@ -29,4 +29,8 @@ codec: CodecSetting,
  * After a loss, keep the picture going (intra refresh, NVIDIA hosts)
  * instead of waiting for a keyframe.
  */
-smooth: boolean, };
+smooth: boolean, 
+/**
+ * End another device's session with the host.
+ */
+takeOver: boolean, };

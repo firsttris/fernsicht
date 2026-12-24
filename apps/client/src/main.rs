@@ -102,6 +102,9 @@ struct Args {
     /// smooth instead of sharp, and no bitrate bursts. Good on Wi-Fi.
     #[arg(long)]
     smooth: bool,
+    /// If another device uses the host, end its session.
+    #[arg(long)]
+    take_over: bool,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -397,6 +400,7 @@ fn session_config(args: &Args, wanted: &str, host: &Peer, identity: Identity) ->
         } else {
             OverlayOutput::Text
         },
+        take_over: args.take_over,
         reconnect_for: Some(RECONNECT_FOR),
         render_node: args.render_node.clone(),
         decoder: match args.decoder {

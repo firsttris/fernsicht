@@ -1,5 +1,5 @@
 import { SessionEnded, SessionView } from "@fernsicht/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { AppWindow, Unplug } from "lucide-react";
 import { useEffect } from "react";
@@ -15,6 +15,7 @@ export function SessionPage() {
   const { deviceId } = useParams({ from: "/session/$deviceId" });
   const { mode } = useSearch({ from: "/session/$deviceId" });
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const app = inApp();
   const { data: device } = useQuery({ ...deviceQuery(deviceId), enabled: !app });
   const { data: session } = useQuery(sessionQuery(deviceId));
@@ -29,6 +30,24 @@ export function SessionPage() {
     void navigate({ to: ".", search: { mode: gaming ? "gaming" : "desktop" }, replace: true });
   }, [gaming, navigate]);
 
+  const takeOver = useMutation({
+    mutationFn: () => actions.connect(deviceId, mode === "gaming", true),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["session", deviceId] }),
+  });
+
+  if (app && session?.error?.code === "busy" && !session.active) {
+    return (
+      <SessionEnded
+        title={`${name} ist in Benutzung`}
+        reason={errorText(takeOver.error ?? session.error)}
+        action="Übernehmen"
+        onAction={() => takeOver.mutate()}
+        pending={takeOver.isPending}
+        back="Zurück zu den Geräten"
+        onBack={back}
+      />
+    );
+  }
   if (app && session && !session.active) {
     return (
       <SessionEnded

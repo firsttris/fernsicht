@@ -167,5 +167,6 @@ pub fn reject_text(r: RejectReason) -> &'static str {
         RejectReason::Unavailable => {
             "the host could not start a session (no picture or no video encoder; the host agent's log says why)"
         }
+        RejectReason::Busy => "another device is using the host (--take-over ends its session)",
     }
 }

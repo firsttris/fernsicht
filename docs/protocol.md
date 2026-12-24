@@ -179,7 +179,9 @@ the others.
    (a clock ping, right away) proves it holds the keys; the stream then starts with a keyframe.
    Without security (tests, `--state-dir` with no keys) Hello and HelloAck are sent plain.
 
-A new client replaces a running session; a session ends with Bye or after 5 s of silence.
+A paired device's new handshake replaces its own running session. If another device's session runs,
+the host answers Reject (busy) unless the Hello says to take over (bit 3 of its options, set only once
+the user agreed, so that hosts that don't know the bit still take a usual Hello). A session ends with Bye or after 5 s of silence.
 Errors that only cost packets (the network gone for a moment, a full buffer, a monitor in standby)
 don't end a session: the host keeps trying and FEC or a keyframe repairs the picture. If one of the
 host's pipeline threads stops anyway, the host ends the session and sends Bye, so the client never
