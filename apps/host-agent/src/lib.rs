@@ -12,6 +12,7 @@
 //! circulate through small free lists, so steady state does not allocate.
 
 mod audio;
+mod awake;
 mod backends;
 mod capture;
 mod clipboard;

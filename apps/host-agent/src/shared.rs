@@ -76,6 +76,9 @@ pub(crate) struct Shared {
     /// Where input last put the pointer, 0..65535 on the monitor shown, and
     /// when (packed, see [`Shared::note_pointer`]); `NO_POINTER` before.
     pub(crate) pointer: AtomicU64,
+    /// When keyboard or mouse input last came (ms of [`fernsicht_core::now_us`]);
+    /// the session's start before any.
+    pub(crate) input_ms: AtomicU64,
     /// When the encode thread's current encoder call began (µs, 0: none
     /// running): the control loop ends a session whose encoder hangs.
     pub(crate) encoding_since: AtomicU64,
@@ -85,6 +88,18 @@ pub(crate) struct Shared {
 pub(crate) const NO_POINTER: u64 = u64::MAX;
 
 impl Shared {
+    /// Keyboard or mouse input came.
+    pub(crate) fn note_input(&self) {
+        let now = fernsicht_core::now_us() / 1000;
+        self.input_ms.store(now, Ordering::Relaxed);
+    }
+
+    /// How long no keyboard or mouse input came.
+    pub(crate) fn since_input(&self) -> Duration {
+        let now = fernsicht_core::now_us() / 1000;
+        Duration::from_millis(now.saturating_sub(self.input_ms.load(Ordering::Relaxed)))
+    }
+
     /// Input put the pointer at `(x, y)` (0..65535 on the monitor shown).
     pub(crate) fn note_pointer(&self, x: u16, y: u16) {
         let ms = (fernsicht_core::now_us() / 1000) as u32;

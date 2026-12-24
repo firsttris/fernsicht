@@ -518,7 +518,13 @@ enum AppCommand {
 }
 
 #[cfg(feature = "window")]
+mod awake;
+
+#[cfg(feature = "window")]
 mod shortcuts;
+
+#[cfg(feature = "window")]
+mod wayland;
 
 #[cfg(feature = "window")]
 mod window;

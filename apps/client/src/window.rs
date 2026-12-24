@@ -54,6 +54,9 @@ struct App {
     /// talks to winit's display connection, which goes with the window
     /// once the event loop is gone.
     shortcuts: Option<crate::shortcuts::ShortcutLock>,
+    /// Keeps this screen on during the session. Before `window` for the
+    /// same reason.
+    awake: Option<crate::awake::KeepAwake>,
     cfg: Option<ClientConfig>,
     stop: Arc<AtomicBool>,
     proxy: EventLoopProxy<UserEvent>,
@@ -303,6 +306,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.input.is_some() {
             self.shortcuts = crate::shortcuts::ShortcutLock::new(&window);
         }
+        self.awake = crate::awake::KeepAwake::new(&window);
         let for_presenter = window.clone();
         // Vulkan on the VAAPI decoder's GPU: its pictures import
         // without a copy; the Vulkan decoder runs on the window's GPU
@@ -515,6 +519,7 @@ pub fn run(
         focused: false,
         pads_focused,
         shortcuts: None,
+        awake: None,
         monitors,
         pointer,
         shown_pointer: None,

@@ -13,7 +13,7 @@
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 use wayland_client::protocol::{wl_registry, wl_seat::WlSeat, wl_surface::WlSurface};
-use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
 use wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::{
     zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1 as Manager,
     zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1 as Inhibitor},
@@ -136,12 +136,10 @@ struct WaylandLock {
 
 impl WaylandLock {
     fn new(display: *mut std::ffi::c_void, surface: *mut std::ffi::c_void) -> Result<Self, String> {
-        // SAFETY: winit's display lives as long as the window this lock
-        // belongs to, and the lock is dropped before the window (the field
-        // order of the client's `App`); a foreign backend does not close it.
-        let backend =
-            unsafe { wayland_backend::client::Backend::from_foreign_display(display.cast()) };
-        let conn = Connection::from_backend(backend);
+        // SAFETY: winit's display and this window's surface, both alive
+        // until the window goes; the lock is dropped before it (the field
+        // order of the client's `App`).
+        let (conn, surface) = unsafe { crate::wayland::on_winits(display, surface) }?;
         let (globals, queue) = wayland_client::globals::registry_queue_init::<State>(&conn)
             .map_err(|e| format!("Wayland registry: {e}"))?;
         let qh = queue.handle();
@@ -151,12 +149,6 @@ impl WaylandLock {
         let seat: WlSeat = globals
             .bind(&qh, 1..=1, ())
             .map_err(|e| format!("no seat: {e}"))?;
-        // SAFETY: the pointer is winit's live wl_surface of this window.
-        let id = unsafe {
-            wayland_backend::client::ObjectId::from_ptr(WlSurface::interface(), surface.cast())
-        }
-        .map_err(|e| format!("window surface: {e:?}"))?;
-        let surface = WlSurface::from_id(&conn, id).map_err(|e| format!("window surface: {e}"))?;
         Ok(Self {
             conn,
             queue,

@@ -167,6 +167,14 @@ This is how the service runs:
   “Einstellungen › Dieser Rechner als Host” (settings › this computer as
   host), or with `--no-gpu-boost`.
 
+- **Sleep:** During a session without keyboard or mouse input for 30 seconds
+  (watching, or playing with a controller) the service holds systemd's lock
+  against idling and sleep (`systemd-inhibit --list` shows it). KDE then keeps
+  the screen on and does not suspend; GNOME does not suspend, but still turns
+  the screen off after its own time (“Settings › Power › Automatic Screen
+  Blank”). With the next input the lock goes, so you can still send the host
+  to sleep from its menu, also through the stream.
+
 ## 4. Pair and connect (in the app)
 
 1. **On the host:** open Fernsicht and, in the bottom left under “Dieser

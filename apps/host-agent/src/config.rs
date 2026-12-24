@@ -59,6 +59,10 @@ pub struct HostConfig {
     /// crashed host can put them back (`gpu-power.json` in the state directory).
     /// `None`: not noted.
     pub power_record: Option<PathBuf>,
+    /// Keeps the computer from sleeping and its screen on while a session
+    /// without keyboard or mouse input runs. Off by default here (tests);
+    /// the program turns it on where it shows the real screen.
+    pub keep_awake: bool,
 }
 
 /// Host settings the desktop's user may change while the host runs (over
@@ -269,6 +273,7 @@ impl Default for HostConfig {
             web_root: None,
             settings: Arc::default(),
             power_record: None,
+            keep_awake: false,
         }
     }
 }

@@ -1334,6 +1334,7 @@ dependencies = [
  "fernsicht-render",
  "fernsicht-secure",
  "libc",
+ "libloading 0.9.1",
  "log",
  "raw-window-handle",
  "serde",
