@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use clap::Parser;
-use fernsicht_client::discover::{broadcast_targets, discover};
+use fernsicht_client::discover::{broadcast_targets, discover, paired_targets};
 use fernsicht_client::{
     AppLine, AudioOutput, ClientConfig, ClientSecurity, CodecChoice, DEFAULT_PORT, DecoderChoice,
     Failure, FailureCode, Identity, OverlayOutput, Peer, RunSummary, Trusted, default_state_dir,
@@ -200,14 +200,7 @@ fn manage(command: Command, dir: &std::path::Path) -> anyhow::Result<()> {
                         .map_err(|_| anyhow::anyhow!("not an address: {t}"))?,
                 );
             }
-            // Paired hosts directly, too: that also works where broadcasts
-            // do not get through.
-            targets.extend(
-                hosts
-                    .peers
-                    .iter()
-                    .filter_map(|p| p.address.as_deref()?.parse::<SocketAddr>().ok()),
-            );
+            targets.extend(paired_targets(&hosts));
             let found = discover(&targets, Duration::from_secs_f64(wait.clamp(0.1, 30.0)))?;
             if found.is_empty() {
                 println!("No hosts found.");

@@ -414,7 +414,7 @@ describe("Desktop-App", () => {
       service: service({ installed: true, version: "0.2.0" }),
     };
     await renderApp("/devices");
-    expect(await screen.findByText(/der Host läuft aber nicht/)).toBeInTheDocument();
+    expect(await screen.findByText(/journalctl -u fernsicht-host-agent/)).toBeInTheDocument();
   });
 
   it("says the password prompt was cancelled", async () => {

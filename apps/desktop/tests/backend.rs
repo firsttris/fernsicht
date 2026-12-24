@@ -134,6 +134,20 @@ fn find_pair_connect_and_forget() {
     // Paired or not, this computer still does not list itself.
     assert!(!app.devices().unwrap().iter().any(|d| d.id == id));
 
+    // Paired by its name, like a host behind a VPN: no broadcast finds it,
+    // the paired address alone does.
+    let hosts = dir.join("remote/hosts.json");
+    let mut trusted = Trusted::load(&hosts).unwrap();
+    trusted.peers[0].address = Some(format!("localhost:{}", addr.port()));
+    trusted.save(&hosts).unwrap();
+    remote.extra_targets.clear();
+    let list = remote.devices().unwrap();
+    assert!(
+        list.iter().any(|d| d.id == id && d.paired && d.online),
+        "{list:?}"
+    );
+    remote.extra_targets = vec![addr];
+
     // A session from the other computer: the overlay comes in, the host
     // shows it, then it ends.
     assert!(remote.command("mute").is_err(), "no session yet");
