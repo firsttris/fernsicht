@@ -10,8 +10,8 @@ devices look like one network; built-in NAT traversal is on the [roadmap](next-s
   server yet that would set up a connection through both routers (hole punching), as Parsec or
   Moonlight with Sunshine do.
 - **Web viewer:** the host only tells the browser its LAN address, so WebRTC only connects in the
-  same network. Its page and the PIN travel over plain `http://`; fine in the LAN, not over the
-  internet.
+  same network. Over plain `http://` its page and the PIN travel in clear; `https://` works on the same
+  port ([HTTPS](web-viewer.md#https)).
 
 What already holds up: the app's connection is end-to-end encrypted (Noise) and only lets paired
 devices in, and FEC, bitrate adaptation and HEVC/AV1 help on mobile and foreign Wi-Fi.
@@ -40,7 +40,8 @@ With Fernsicht:
   by address or by name, so it is listed from then on.
 - **The web viewer:** open `http://zentrale:47800` or `http://100.x.y.z:47800`. The host answers the
   browser with the address it reaches it by – its Tailscale address – so WebRTC should connect. Not
-  tried live yet.
+  tried live yet. With a certificate from `tailscale cert` the page comes over HTTPS without a warning
+  ([HTTPS](web-viewer.md#https)).
 
 !!! note "Packet size"
     Tailscale carries 1,280 bytes per packet. The host asks the route's MTU towards the client and

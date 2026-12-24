@@ -122,7 +122,7 @@ impl Identity {
 /// through a symlink someone put there) with mode 0600 from the start,
 /// then renamed over the old one. A missing directory is created for the
 /// owner only.
-fn write_private(path: &Path, contents: &str) -> Result<(), String> {
+pub fn write_private(path: &Path, contents: &str) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let dir = path.parent().unwrap_or(Path::new("."));

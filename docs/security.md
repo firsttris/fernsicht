@@ -103,7 +103,7 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
   `browsers.json` in its state directory (mode 0600), lists the browsers with the paired devices, and
   forgetting one ends its session and its access.
 - What remembering costs: the secret lies in that browser's storage, so whoever can use the browser can
-  use the host. And since the page itself comes over plain HTTP, someone who can *change* traffic in your
+  use the host. And if the page itself comes over plain HTTP, someone who can *change* traffic in your
   LAN (not just listen) could serve a page that takes the secret, which then works until you remove the
   browser. Don't remember browsers in networks you don't trust.
 - The API answers only requests addressed to this machine (its IP address or its name; a page
@@ -113,5 +113,8 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
 - The host's small web server takes one request per connection with everything bounded: a request
   head of at most 8 KiB and 32 headers, a body of at most 64 KiB, 10 s to send it, 32 connections
   at once. A slow or oversized request cannot tie up the root service.
-- **The page and the PIN travel over plain HTTP.** That is acceptable in your own LAN, not over the
-  internet. Use a VPN for remote access ([remote access](remote-access.md)).
+- **Over `http://` the page and the PIN travel in clear.** That is acceptable in your own LAN, not over the
+  internet. Over [`https://`](web-viewer.md#https) (the same port) they are encrypted, but with the certificate
+  the host signs itself nobody vouches for it: someone in your network could answer with one of their own the
+  first time. Compare the fingerprint once, or give the host a certificate the browser trusts. The host's own key lies
+  in its state directory (`web-cert.pem`, mode 0600). Use a VPN for remote access ([remote access](remote-access.md)).

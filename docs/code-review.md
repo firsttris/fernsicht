@@ -995,6 +995,13 @@ real HTTPS, which needs a certificate the browser trusts for a LAN address, so a
 (or the user's own CA); with it the PIN no longer crosses the LAN in clear either (B1's active
 attacker).
 
+D7, second step (2026-12-24): HTTPS on the web viewer's port. A connection whose first byte is a TLS
+handshake record speaks TLS (`apps/host-agent/src/tls.rs`, rustls), with the host's own kept certificate
+or the user's (`--web-cert`, `--web-key`, read again when renewed). Seen in headless Chromium
+clicking through the warning: a secure context, `keyboard.lock()` granted, `pointerrawupdate` there, the
+WebRTC session connects. The page links there instead of naming the flag. Open: a certificate
+browsers trust without the user's doing.
+
 D4, first step (2026-10-12): 10 bit. A colour type (`fernsicht_core::colour`: depth, primaries,
 transfer) goes from the capture (the framebuffer's fourcc) through the encoders into the stream's
 VUI and back out of every decoded frame to the renderer. A 10-bit desktop comes in 10 bit where the

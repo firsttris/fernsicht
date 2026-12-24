@@ -89,6 +89,13 @@ struct Args {
     /// ../share/fernsicht/viewer next to this program, if it exists.
     #[arg(long)]
     web_root: Option<std::path::PathBuf>,
+    /// The web viewer's certificate for HTTPS (PEM, with its chain), e.g.
+    /// from `tailscale cert`. Default: one the host signs itself.
+    #[arg(long, requires = "web_key")]
+    web_cert: Option<std::path::PathBuf>,
+    /// The key of `--web-cert` (PEM).
+    #[arg(long, requires = "web_cert")]
+    web_key: Option<std::path::PathBuf>,
     /// NVENC: CUDA device index of the NVIDIA GPU.
     #[arg(long, default_value_t = 0)]
     cuda_device: u32,
@@ -337,6 +344,13 @@ fn main() -> anyhow::Result<()> {
     let cfg = HostConfig {
         security: Some(std::sync::Arc::new(security)),
         settings: Arc::new(settings),
+        web_certificate: match (&args.web_cert, &args.web_key) {
+            (Some(cert), Some(key)) => fernsicht_host_agent::Certificate::Files {
+                cert: cert.clone(),
+                key: key.clone(),
+            },
+            _ => fernsicht_host_agent::Certificate::Kept(dir.clone()),
+        },
         // In the state directory: systemd empties /run/fernsicht on stop.
         power_record: root.then(|| dir.join("gpu-power.json")),
         ..cfg
@@ -348,7 +362,7 @@ fn main() -> anyhow::Result<()> {
     let agent = HostAgent::bind(cfg)?;
     log::info!("listening on {}", agent.local_addr()?);
     if let Some(web) = agent.web_addr() {
-        log::info!("web viewer on http://{web}");
+        log::info!("web viewer on http://{web} and https://{web}");
     }
     let ended = agent.run(stop);
     if let Err(e) = &ended

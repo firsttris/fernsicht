@@ -34,7 +34,7 @@ AMD, Intel and NVIDIA, Wayland and X11, AV1, HEVC and H.264 in hardware, end-to-
 > [!WARNING]
 > **Young and made for the LAN.** The core works and is tested on real hardware every night, but some parts have
 > not been used by many people yet, see the [status](https://firsttris.github.io/fernsicht/status.html). Don't open
-> port 47800 to the internet: the web viewer's page and PIN travel over plain HTTP. Over the internet use a VPN,
+> port 47800 to the internet: over `http://` the web viewer's page and PIN travel in clear. Over the internet use a VPN,
 > see [Remote access](https://firsttris.github.io/fernsicht/remote-access.html).
 
 ## Why Fernsicht?
@@ -70,7 +70,7 @@ Briefly per area; the details are on the linked page of the [documentation](http
 | 🎞️ [AV1, HEVC, H.264](https://firsttris.github.io/fernsicht/video.html#codecs) | Each session takes the best codec both sides do in hardware, switchable in the settings; 10-bit desktops stream in 10 bit (HEVC Main 10, AV1) without banding; HDR desktops are recognised and tone-mapped for the client's display |
 | 🔊 [Sound](https://firsttris.github.io/fernsicht/protocol.html) | What the host plays, Opus with 5 ms frames, a 15 ms jitter buffer that hides loss |
 | 🔐 [Pairing and encryption](https://firsttris.github.io/fernsicht/security.html) | Pair once with a PIN (SPAKE2, no offline guessing), Noise IK per session, ChaCha20-Poly1305 for every packet, only paired devices get in; each can be limited to watching |
-| 🌐 [Web viewer](https://firsttris.github.io/fernsicht/web-viewer.html) | The host serves it itself: any browser in the LAN, PIN once (it can be remembered), WebRTC with AV1 or H.264; on phones with gestures, touchpad mode, pinch zoom and the on-screen keyboard |
+| 🌐 [Web viewer](https://firsttris.github.io/fernsicht/web-viewer.html) | The host serves it itself: any browser in the LAN, PIN once (it can be remembered), over HTTP or HTTPS, WebRTC with AV1 or H.264; on phones with gestures, touchpad mode, pinch zoom and the on-screen keyboard |
 | 📶 [Bad networks](https://firsttris.github.io/fernsicht/protocol.html) | Forward error correction sized from the measured loss, bitrate adaptation before packets are lost (queue delay, ECN marks); 1 % loss costs no frame |
 | 🧰 [Host as a service](https://firsttris.github.io/fernsicht/installation.html) | systemd unit, encoder picked for the GPU, GPU clocks raised during sessions, pairing and status from the app or the command line |
 
@@ -217,7 +217,7 @@ speak the Moonlight protocol, so Moonlight clients cannot connect.
 
 Only paired devices can connect. Pairing uses a 6-digit PIN with SPAKE2 (a recorded pairing cannot be used to guess
 the PIN), each session starts with a Noise IK handshake, and every packet is encrypted and authenticated. The web
-viewer is meant for the LAN: its page and PIN travel over plain HTTP. See
+viewer is meant for the LAN: over `http://` its page and PIN travel in clear (`https://` works on the same port). See
 [security](https://firsttris.github.io/fernsicht/security.html).
 </details>
 

@@ -175,18 +175,14 @@ describe("Web-Viewer am Host", () => {
     expect(await screen.findByText(/keine Kopplung offen/)).toBeVisible();
   });
 
-  it("tells Chrome how to treat the host's HTTP page as secure", async () => {
-    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("X11 Chrome/141.0.0.0");
+  it("leads to the same page over HTTPS", async () => {
     Object.defineProperty(window, "isSecureContext", { configurable: true, value: false });
     try {
       const { user } = await renderViewer("/");
       await user.click(await screen.findByText("Systemtasten und Spielmaus freischalten"));
-      expect(
-        screen.getByText("chrome://flags/#unsafely-treat-insecure-origin-as-secure"),
-      ).toBeVisible();
-      expect(screen.getByText(window.location.origin)).toBeVisible();
+      const link = screen.getByRole("link", { name: "Diese Seite über HTTPS öffnen" });
+      expect(link).toHaveAttribute("href", window.location.href.replace("http:", "https:"));
     } finally {
-      ua.mockRestore();
       Reflect.deleteProperty(window, "isSecureContext");
     }
   });
