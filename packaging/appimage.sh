@@ -55,6 +55,13 @@ done
 # first (crates/input/src/sdl.rs).
 cp -L ../../target/sdl3/lib/libSDL3.so.0 "$appdir/usr/lib/"
 
+# The AppImage catalog's metadata, named after the desktop entry as the
+# catalog wants it. Only now, not through Tauri's bundler: its appimagetool
+# runs appstreamcli, where there is one, and stops at the warning that the
+# name is not the component's id (or that a link did not answer).
+install -Dm644 ../../packaging/appimage/Fernsicht.appdata.xml \
+    "$appdir/usr/share/metainfo/Fernsicht.appdata.xml"
+
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 out=target/release/bundle/appimage/Fernsicht-$version-x86_64.AppImage
 # appimagetool, a fixed release, checked against the digest GitHub publishes
