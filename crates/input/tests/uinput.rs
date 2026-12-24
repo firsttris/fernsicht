@@ -300,6 +300,67 @@ fn open_node(name: &str) -> Option<std::fs::File> {
     }
 }
 
+/// The kernel says it was built without rumble for PlayStation pads: a game
+/// then gets `ENOSYS` (`input_ff_upload`), and only hidraw rumbles them
+/// (the SDL test). Ubuntu's `-aws` kernels are, under some of GitHub's
+/// runners; its `-azure` ones have it.
+fn kernel_without_playstation_rumble() -> bool {
+    std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .and_then(|r| std::fs::read_to_string(format!("/boot/config-{}", r.trim())))
+        .is_ok_and(|config| {
+            config
+                .lines()
+                .any(|l| l == "# CONFIG_PLAYSTATION_FF is not set")
+        })
+}
+
+/// A game's rumble on the DualSense, as in the Xbox pad's test: it comes
+/// back as the client's pad 2.
+fn rumble_on_the_dualsense(
+    pad: &std::fs::File,
+    rx: &std::sync::mpsc::Receiver<fernsicht_input::Rumble>,
+) {
+    use fernsicht_input::Rumble;
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    let mut effect = [0u8; 48];
+    effect[0..2].copy_from_slice(&0x50u16.to_ne_bytes());
+    effect[2..4].copy_from_slice(&(-1i16).to_ne_bytes());
+    effect[16..18].copy_from_slice(&0x8000u16.to_ne_bytes());
+    effect[18..20].copy_from_slice(&0x2000u16.to_ne_bytes());
+    // SAFETY: EVIOCSFF with a 48-byte struct ff_effect.
+    let r = unsafe { libc::ioctl(pad.as_raw_fd(), 0x4030_4580, effect.as_mut_ptr()) };
+    assert_eq!(r, 0, "upload: {}", std::io::Error::last_os_error());
+    let id = u16::from_ne_bytes([effect[2], effect[3]]);
+    let mut play = [0u8; 24];
+    play[16..18].copy_from_slice(&0x15u16.to_ne_bytes());
+    play[18..20].copy_from_slice(&id.to_ne_bytes());
+    play[20..24].copy_from_slice(&1i32.to_ne_bytes());
+    (&*pad).write_all(&play).unwrap();
+    // hid-playstation sends the motors' bytes (magnitude / 256).
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let mut got = None;
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(r) if r.low != 0 || r.high != 0 => {
+                got = Some(r);
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    assert_eq!(
+        got,
+        Some(Rumble {
+            pad: 1,
+            low: 0x80 * 257,
+            high: 0x20 * 257,
+            ms: 65_535
+        })
+    );
+}
+
 /// A client's PlayStation pad becomes a DualSense: the kernel's
 /// hid-playstation driver binds to it (it asks for the calibration,
 /// pairing and firmware reports), its gamepad, motion sensor and touchpad
@@ -307,10 +368,7 @@ fn open_node(name: &str) -> Option<std::fs::File> {
 /// /dev/uhid and the driver (CI loads it; `FERNSICHT_REQUIRE_DUALSENSE`).
 #[test]
 fn a_dualsense_shows_buttons_motion_touch_and_rumbles() {
-    use fernsicht_input::Rumble;
     use fernsicht_proto::{PadModel, PadSensor};
-    use std::io::Write;
-    use std::os::fd::AsRawFd;
     use std::sync::{Arc, Mutex, mpsc};
     if !enabled() {
         return;
@@ -391,43 +449,11 @@ fn a_dualsense_shows_buttons_motion_touch_and_rumbles() {
         "touch"
     );
 
-    // A game's rumble, as in the Xbox pad's test.
-    let mut effect = [0u8; 48];
-    effect[0..2].copy_from_slice(&0x50u16.to_ne_bytes());
-    effect[2..4].copy_from_slice(&(-1i16).to_ne_bytes());
-    effect[16..18].copy_from_slice(&0x8000u16.to_ne_bytes());
-    effect[18..20].copy_from_slice(&0x2000u16.to_ne_bytes());
-    // SAFETY: EVIOCSFF with a 48-byte struct ff_effect.
-    let r = unsafe { libc::ioctl(pad.as_raw_fd(), 0x4030_4580, effect.as_mut_ptr()) };
-    assert_eq!(r, 0, "upload: {}", std::io::Error::last_os_error());
-    let id = u16::from_ne_bytes([effect[2], effect[3]]);
-    let mut play = [0u8; 24];
-    play[16..18].copy_from_slice(&0x15u16.to_ne_bytes());
-    play[18..20].copy_from_slice(&id.to_ne_bytes());
-    play[20..24].copy_from_slice(&1i32.to_ne_bytes());
-    (&pad).write_all(&play).unwrap();
-    // hid-playstation sends the motors' bytes (magnitude / 256).
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    let mut got = None;
-    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
-        match rx.recv_timeout(left) {
-            Ok(r) if r.low != 0 || r.high != 0 => {
-                got = Some(r);
-                break;
-            }
-            Ok(_) => {}
-            Err(_) => break,
-        }
+    if kernel_without_playstation_rumble() {
+        eprintln!("rumble skipped: this kernel has no CONFIG_PLAYSTATION_FF");
+    } else {
+        rumble_on_the_dualsense(&pad, &rx);
     }
-    assert_eq!(
-        got,
-        Some(Rumble {
-            pad: 1,
-            low: 0x80 * 257,
-            high: 0x20 * 257,
-            ms: 65_535
-        })
-    );
     // Released with the session: the cross goes up.
     u.release_all();
     assert!(
