@@ -62,12 +62,12 @@ pub struct Status {
     pub gpu_boost: bool,
 }
 
-/// A device paired with the host.
+/// A device paired with the host, or a browser it remembers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct PairedDevice {
     pub name: String,
-    /// Its key's fingerprint.
+    /// Its key's fingerprint; `web-…` for a browser.
     pub key: String,
     /// Unix time it paired.
     pub paired_at: u64,
@@ -155,6 +155,11 @@ pub fn handle(
                     key: p.key.fingerprint(),
                     paired_at: p.paired_at,
                 })
+                .chain(sec.browsers().into_iter().map(|b| PairedDevice {
+                    name: b.name,
+                    key: b.id,
+                    paired_at: b.paired_at,
+                }))
                 .collect(),
             session: session.lock().ok().and_then(|s| s.clone()),
             pairing: sec.pairing_remaining().map(|d| d.as_secs()),

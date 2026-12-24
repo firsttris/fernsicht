@@ -17,8 +17,14 @@ network. The host serves the page itself.
 
 ## How it works
 
-- **Access:** The PIN is valid for one session. The browser is not
-  paired and needs a new PIN next time.
+- **Access:** The PIN is valid for one session. With **“Diesen Browser
+  merken”** (remember this browser) ticked next to it, the host remembers the
+  browser, and from then on it connects without a PIN. Tick it only on your
+  own devices. The host's app lists remembered browsers under “Gekoppelte
+  Geräte” (“Firefox · Linux”) and removes them there, as does
+  `fernsicht-host-agent unpair`; “Browser vergessen” on the page forgets
+  the host in this browser only. How that is safe over plain HTTP:
+  [security](security.md#the-web-viewer).
 - **Transport:** Video (AV1 if the browser and the host's graphics card
   support it, otherwise H.264), audio and input are sent encrypted over
   WebRTC. Input takes two data channels: pointer moves an unordered one
@@ -101,7 +107,8 @@ network. The host serves the page itself.
 
 !!! warning "Unencrypted on the LAN"
     The page and the PIN travel unencrypted through the LAN (`http://`).
-    The PIN is valid only once and only for 5 minutes.
+    The PIN is valid only once and only for 5 minutes; the secret of a
+    remembered browser never crosses the network readable.
 
 - **Firewall:** The host needs TCP 47800 for the page and a free UDP port
   above 1024 for WebRTC. Fedora and Bazzite allow both;

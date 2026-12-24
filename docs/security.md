@@ -82,13 +82,24 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
 
 ## The web viewer
 
-- A browser is not paired: the PIN opens one session, once, within 5 minutes, with the same attempt
+- A browser is not paired like a device: the PIN opens one session, once, within 5 minutes, with the same attempt
   limit as pairing. Using it in a browser closes pairing for devices, and a device pairing that
   began with that PIN is refused (it must finish in the pairing window it began in). Someone who
   reads the PIN off the network therefore cannot pair a device with it; only an attacker who can
   intercept and hold back the browser's request could use it first, which HTTPS for the viewer
   would close ([next steps](next-steps.md)).
 - Picture, sound and input then travel over WebRTC, which encrypts with DTLS-SRTP.
+- **Remembering a browser** is the user's choice on the PIN page, off by default. The host makes a random
+  256-bit secret and sends it inside that WebRTC session, so listening on the network does not reveal
+  it. From then on the browser proves it has the secret: an HMAC-SHA256 over a challenge of the host (good
+  for one minute and one use), the request and its WebRTC offer, which names the certificate the
+  session is encrypted for. A recorded request is worth nothing. The host keeps the secrets in
+  `browsers.json` in its state directory (mode 0600), lists the browsers with the paired devices, and
+  forgetting one ends its session and its access.
+- What remembering costs: the secret lies in that browser's storage, so whoever can use the browser can
+  use the host. And since the page itself comes over plain HTTP, someone who can *change* traffic in your
+  LAN (not just listen) could serve a page that takes the secret, which then works until you remove the
+  browser. Don't remember browsers in networks you don't trust.
 - The API answers only requests addressed to this machine (its IP address or its name; a page
   elsewhere whose name was pointed at the host, DNS rebinding, is refused), and `/api/connect` only
   JSON from the page's own origin (another website cannot spend the PIN attempts). Every answer

@@ -6,6 +6,8 @@
 //! grows (and marks congestion, ECN). [`Scenario`] runs a real host agent and
 //! a real client (in-process, same code as the binaries) through it.
 
+pub mod http;
+
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::net::{SocketAddr, UdpSocket};

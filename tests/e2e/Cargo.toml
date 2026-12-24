@@ -23,6 +23,7 @@ fernsicht-host-agent.workspace = true
 fernsicht-input.workspace = true
 fernsicht-net.workspace = true
 fernsicht-proto.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 escargot.workspace = true
@@ -32,7 +33,8 @@ fernsicht-clipboard.workspace = true
 fernsicht-codec.workspace = true
 # tests/gpu.rs asks the GPU what it does with Vulkan Video.
 fernsicht-gpu.workspace = true
-serde_json.workspace = true
+# tests/remembered_browser.rs proves itself as the viewer does.
+fernsicht-secure.workspace = true
 str0m.workspace = true
 
 [lints]

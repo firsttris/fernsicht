@@ -12,7 +12,8 @@
  * {"t":"pb","n":0,"c":304,"p":true}     gamepad n's button (BTN_SOUTH..)
  * {"t":"pa","n":0,"a":0,"v":-32768}     gamepad n's axis (ABS_* code)
  * {"t":"monitor","i":1}                 show monitor i
+ * {"t":"remember","name":"Firefox · Linux"}  no PIN next time
  * {"t":"release"}  {"t":"keyframe"}  {"t":"bye"}
  * ```
  */
-export type FromBrowser = { "t": "m", x: number, y: number, s?: number, } | { "t": "r", dx: number, dy: number, } | { "t": "b", c: number, p: boolean, } | { "t": "w", dx: number, dy: number, } | { "t": "k", c: number, p: boolean, } | { "t": "pb", n: number, c: number, p: boolean, } | { "t": "pa", n: number, a: number, v: number, } | { "t": "monitor", i: number, } | { "t": "release" } | { "t": "keyframe" } | { "t": "bye" };
+export type FromBrowser = { "t": "m", x: number, y: number, s?: number, } | { "t": "r", dx: number, dy: number, } | { "t": "b", c: number, p: boolean, } | { "t": "w", dx: number, dy: number, } | { "t": "k", c: number, p: boolean, } | { "t": "pb", n: number, c: number, p: boolean, } | { "t": "pa", n: number, a: number, v: number, } | { "t": "monitor", i: number, } | { "t": "remember", name: string, } | { "t": "release" } | { "t": "keyframe" } | { "t": "bye" };

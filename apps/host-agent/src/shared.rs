@@ -82,6 +82,9 @@ pub(crate) struct Shared {
     /// When the encode thread's current encoder call began (µs, 0: none
     /// running): the control loop ends a session whose encoder hangs.
     pub(crate) encoding_since: AtomicU64,
+    /// The remembered browser on the other side, once there is one:
+    /// forgetting it ends the session.
+    pub(crate) browser: std::sync::OnceLock<String>,
 }
 
 /// [`Shared::pointer`] before any absolute pointer input.

@@ -91,6 +91,7 @@ pub(crate) fn shared() -> Shared {
         pointer: AtomicU64::new(crate::shared::NO_POINTER),
         input_ms: AtomicU64::new(fernsicht_core::now_us() / 1000),
         encoding_since: AtomicU64::new(0),
+        browser: std::sync::OnceLock::new(),
     }
 }
 

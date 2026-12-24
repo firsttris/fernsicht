@@ -6,14 +6,15 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Sender, bounded};
+use fernsicht_secure::browser::Browser;
 use serde::{Deserialize, Serialize};
 use str0m::change::{SdpAnswer, SdpOffer};
 
 use super::offer::local_ip_towards;
-use super::{WebError, WebRequest};
+use super::{Login, WebError, WebRequest};
 use crate::HostSecurity;
 use crate::control::StatusCell;
 use crate::http::{self, Body, Head, Method, Response};
@@ -48,15 +49,38 @@ pub(crate) struct Info<'a> {
     pub busy: bool,
 }
 
-/// `POST /api/connect`: the PIN the host shows and the browser's offer.
+/// `GET /api/challenge`: what a remembered browser's proof must answer.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub(crate) struct Challenge {
+    pub challenge: String,
+}
+
+/// `POST /api/connect`: the PIN the host shows, or a remembered browser's
+/// proof, and the browser's offer.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ConnectRequest {
-    pub pin: String,
-    pub offer: SdpOffer,
+    pub pin: Option<String>,
+    pub browser: Option<BrowserProof>,
+    pub offer: Offer,
     /// End the session that runs.
     #[serde(default)]
     pub take_over: bool,
+}
+
+/// The offer as the browser wrote it: a proof covers these very bytes.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Offer {
+    pub sdp: String,
+}
+
+/// A remembered browser's proof (`fernsicht_secure::browser`).
+#[derive(Debug, Deserialize)]
+pub(crate) struct BrowserProof {
+    pub id: String,
+    pub challenge: String,
+    pub proof: String,
 }
 
 /// The answer to a connect: our SDP and the stream's size and rate.
@@ -184,8 +208,14 @@ fn route(
                 busy: busy(),
             },
         ),
+        (Method::Get, "/api/challenge") => json_response(
+            200,
+            &Challenge {
+                challenge: sec.challenges.issue(Instant::now()),
+            },
+        ),
         (Method::Post, "/api/connect") if !same_origin_post(head) => refused(WebError::Forbidden),
-        (Method::Post, "/api/connect") => connect(body, from, requests),
+        (Method::Post, "/api/connect") => connect(body, from, sec, requests),
         (Method::Get | Method::Head, path) => serve_file(root, path),
         _ => refused(WebError::NotFound),
     }
@@ -194,21 +224,36 @@ fn route(
 /// How long a browser waits for the session to start.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
-fn connect(body: &[u8], browser: SocketAddr, requests: &Sender<WebRequest>) -> Response {
-    let Ok(ConnectRequest {
-        pin,
-        offer,
-        take_over,
-    }) = serde_json::from_slice(body)
-    else {
+fn connect(
+    body: &[u8],
+    browser: SocketAddr,
+    sec: &HostSecurity,
+    requests: &Sender<WebRequest>,
+) -> Response {
+    let Ok(req) = serde_json::from_slice::<ConnectRequest>(body) else {
         return refused(WebError::BadRequest);
+    };
+    let take_over = req.take_over;
+    let Ok(offer) = SdpOffer::from_sdp_string(&req.offer.sdp) else {
+        return refused(WebError::BadRequest);
+    };
+    let login = match (req.pin, &req.browser) {
+        (Some(pin), None) => Login::Pin(pin),
+        (None, Some(proof)) => match known_browser(sec, proof, take_over, &req.offer.sdp) {
+            Ok(b) => Login::Known(b),
+            Err(e) => {
+                log::info!("web: {} turned away ({e:?})", browser.ip());
+                return refused(e);
+            }
+        },
+        _ => return refused(WebError::BadRequest),
     };
     let Ok(local_ip) = local_ip_towards(browser.ip()) else {
         return refused(WebError::Failed);
     };
     let (reply, answer) = bounded(1);
     let req = WebRequest {
-        pin,
+        login,
         offer,
         browser,
         local_ip,
@@ -231,6 +276,28 @@ fn connect(body: &[u8], browser: SocketAddr, requests: &Sender<WebRequest>) -> R
         Ok(Err(e)) => refused(e),
         Err(_) => refused_with(504, WebError::Failed),
     }
+}
+
+/// The remembered browser that made `p` for this request. An answered
+/// challenge is used up; one that is not ours any more (it expired, the
+/// host restarted) says nothing about the browser.
+fn known_browser(
+    sec: &HostSecurity,
+    p: &BrowserProof,
+    take_over: bool,
+    offer: &str,
+) -> Result<Browser, WebError> {
+    let now = Instant::now();
+    if !sec.challenges.is_open(&p.challenge, now) {
+        return Err(WebError::BadRequest);
+    }
+    sec.browser(&p.id)
+        .filter(|b| b.proves(&p.proof, &p.challenge, take_over, offer))
+        .ok_or(WebError::UnknownBrowser)
+        .and_then(|b| {
+            let first = sec.challenges.use_up(&p.challenge, now);
+            first.then_some(b).ok_or(WebError::BadRequest)
+        })
 }
 
 fn content_type(path: &Path) -> &'static str {

@@ -10,6 +10,7 @@
 //!   Then every packet is sealed with ChaCha20-Poly1305 under an explicit
 //!   counter; replays are dropped.
 
+pub mod browser;
 pub mod pairing;
 pub mod replay;
 pub mod session;

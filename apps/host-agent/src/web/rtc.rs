@@ -21,6 +21,7 @@ use super::commands::{Command, newer, parse_input};
 use super::offer::WebSetup;
 use super::rate::WebRate;
 use super::{CONNECT_WITHIN, WebOut};
+use crate::HostSecurity;
 use crate::shared::Shared;
 
 /// Starts the WebRTC thread of a session. It ends when the browser goes
@@ -32,10 +33,12 @@ pub(crate) fn spawn(
     shared: Arc<Shared>,
     out: Receiver<WebOut>,
     input: Option<Box<dyn InputSink>>,
+    security: Option<Arc<HostSecurity>>,
 ) -> std::io::Result<JoinHandle<()>> {
     // The browser's picture leaves and its input arrives on this thread.
     fernsicht_core::thread::spawn_hot("webrtc", move || {
         let mut s = RtcSession::new(setup, codec, shared.clone(), input);
+        s.security = security;
         if let Err(e) = s.run(&out) {
             log::warn!("web session: {e:#}");
         }
@@ -63,6 +66,8 @@ struct RtcSession {
     rtt: Duration,
     /// The bitrate the path's estimate allows.
     rate: WebRate,
+    /// Where browsers are remembered.
+    security: Option<Arc<HostSecurity>>,
 }
 
 impl RtcSession {
@@ -95,6 +100,7 @@ impl RtcSession {
             last_position: None,
             audio_time: 0,
             rtt: Duration::ZERO,
+            security: None,
         }
     }
 
@@ -239,6 +245,7 @@ impl RtcSession {
                 }
                 Some(Command::Keyframe) => self.shared.want_keyframe(None, self.rtt),
                 Some(Command::Monitor(i)) => self.shared.select_monitor(i),
+                Some(Command::Remember(name)) => self.remember(&name),
                 Some(Command::Bye) => {
                     log::info!("web session: browser said goodbye");
                     return false;
@@ -281,6 +288,19 @@ impl RtcSession {
             WebOut::Packet(p) => self.write_channel(true, &p),
             WebOut::Text(t) => self.write_channel(false, t.as_bytes()),
         }
+    }
+
+    /// The browser's user wants no PIN next time. Once per session, and
+    /// not for a browser that came without one.
+    fn remember(&mut self, name: &str) {
+        let Some(sec) = &self.security else { return };
+        if self.shared.browser.get().is_some() {
+            return;
+        }
+        let b = sec.remember_browser(name);
+        log::info!("web session: remembering {b:?}");
+        let _ = self.shared.browser.set(b.id.clone());
+        self.write_channel(false, super::remembered_message(&b).as_bytes());
     }
 
     fn inject(&mut self, event: &InputEvent) {

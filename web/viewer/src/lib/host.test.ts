@@ -42,7 +42,7 @@ describe("host API", () => {
       status: 200,
       body: { answer, width: 2560, height: 1440, fps: 60 },
     }));
-    const r = await connect("482913", "zentrale");
+    const r = await connect({ pin: "482913", remember: false }, "zentrale");
     if (!("session" in r)) throw new Error(r.error);
     const s = r.session;
     const pc = FakePeerConnection.last!;
@@ -113,7 +113,7 @@ describe("host API", () => {
 
   it("closes a session no page holds any more", async () => {
     installFakes(() => ({ status: 200, body: { answer, width: 1920, height: 1080, fps: 60 } }));
-    const r = await connect("482913", "zentrale");
+    const r = await connect({ pin: "482913", remember: false }, "zentrale");
     if (!("session" in r)) throw new Error(r.error);
     const s = r.session;
     const pc = FakePeerConnection.last!;
@@ -146,7 +146,7 @@ describe("host API", () => {
     ["offline" as const, "unreachable"],
   ])("turns %j into %s", async (reply, code) => {
     installFakes(() => reply);
-    expect(await connect("000000", "zentrale")).toEqual({ error: code });
+    expect(await connect({ pin: "000000", remember: false }, "zentrale")).toEqual({ error: code });
     expect(FakePeerConnection.last!.closed).toBe(true);
     expect(currentSession()).toBeNull();
   });

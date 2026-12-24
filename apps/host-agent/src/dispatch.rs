@@ -80,8 +80,12 @@ impl HostAgent {
             if ended_here {
                 return Some(End::EndedHere);
             }
-            if let (Some(sec), Some(key)) = (revoked, s.client)
-                && sec.is_paired(&key).is_none()
+            if let Some(sec) = revoked
+                && (s.client.is_some_and(|key| sec.is_paired(&key).is_none())
+                    || s.shared
+                        .browser
+                        .get()
+                        .is_some_and(|id| sec.browser(id).is_none()))
             {
                 return Some(End::Unpaired);
             }

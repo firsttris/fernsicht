@@ -11,6 +11,12 @@ const ENGLISH = {
     "Pairing is not open on the host right now: choose “Pair device” there first.",
   "{name} ist gerade in Benutzung. Übernimmst du, endet die laufende Sitzung.":
     "{name} is in use right now. If you take over, the running session ends.",
+  "Diesen Browser merken": "Remember this browser",
+  "Dann geht es nächstes Mal ohne PIN. Nur auf eigenen Geräten: Wer diesen Browser benutzt, kann den Host steuern. Am Host lässt er sich unter „Gekoppelte Geräte“ wieder entfernen.":
+    "Next time it works without a PIN. Only on your own devices: whoever uses this browser can control the host. It can be removed again on the host under “Paired devices”.",
+  "Der Host kennt diesen Browser, eine PIN ist nicht nötig.":
+    "The host knows this browser, no PIN is needed.",
+  "Browser vergessen": "Forget this browser",
   "Verbinde …": "Connecting …",
   Verbinden: "Connect",
   Übernehmen: "Take over",
@@ -40,6 +46,8 @@ const ENGLISH = {
     "Too many wrong PINs. Open pairing on the host again.",
   "Am Host ist gerade keine Kopplung offen. Dort in der Fernsicht-App „Gerät koppeln“ wählen und die neue PIN eingeben.":
     "Pairing is not open on the host right now. Choose “Pair device” in the Fernsicht app there and enter the new PIN.",
+  "Der Host kennt diesen Browser nicht mehr. Bitte wieder mit einer PIN verbinden.":
+    "The host does not know this browser any more. Please connect with a PIN again.",
   "Der Host antwortet nicht.": "The host does not answer.",
   "Gerade hat sich ein anderes Gerät mit diesem Host verbunden. Zum Übernehmen am Host „Gerät koppeln“ wählen und die neue PIN eingeben.":
     "Another device has just connected to this host. To take over, choose “Pair device” on the host and enter the new PIN.",

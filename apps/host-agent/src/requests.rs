@@ -36,8 +36,8 @@ impl HostAgent {
         self.set_status(None, "");
     }
 
-    /// A browser asks for a session with a PIN: on a right PIN it replaces
-    /// the running session, if its user agreed to that.
+    /// A browser asks for a session, with a PIN or as one the host
+    /// remembers: it replaces the running session, if its user agreed to that.
     pub(crate) fn on_web_request(
         &self,
         req: crate::web::WebRequest,
@@ -47,11 +47,19 @@ impl HostAgent {
             let _ = req.reply.send(Err(crate::web::WebError::Failed));
             return;
         };
-        if let Err(e) = crate::web::check_pin(sec, &req.pin, req.browser.ip()) {
+        // A remembered browser proved itself to the web server already.
+        let known = match &req.login {
+            crate::web::Login::Pin(pin) => {
+                crate::web::check_pin(sec, pin, req.browser.ip()).map(|()| None)
+            }
+            crate::web::Login::Known(b) => Ok(Some(b.clone())),
+        };
+        if let Err(e) = known {
             log::info!("web: {} turned away ({e:?})", req.browser.ip());
             let _ = req.reply.send(Err(e));
             return;
         }
+        let known = known.ok().flatten();
         // The page asks its user first; this one began meanwhile.
         if session.is_some() && !req.take_over {
             log::info!("web: {} turned away: a session runs", req.browser.ip());
@@ -85,7 +93,10 @@ impl HostAgent {
             ten_bit: fernsicht_proto::CodecSet::EMPTY,
             screen: fernsicht_core::colour::Colour::SDR,
         };
-        let who = format!("Browser {}", req.browser.ip());
+        let who = known.as_ref().map_or_else(
+            || format!("Browser {}", req.browser.ip()),
+            |b| b.name.clone(),
+        );
         match self.start_session(params, req.browser, None, Some(setup)) {
             Ok((s, _)) => {
                 let accepted = crate::web::WebAccepted {
@@ -101,6 +112,9 @@ impl HostAgent {
                     );
                     s.stop();
                     return;
+                }
+                if let Some(b) = known {
+                    let _ = s.shared.browser.set(b.id);
                 }
                 log_session(&s, &who);
                 self.set_status(Some(&s), &who);

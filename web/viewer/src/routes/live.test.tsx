@@ -5,6 +5,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { loadRemembered, prove, saveRemembered } from "../lib/browser";
 import { currentSession } from "../lib/host";
 import { FakePeerConnection, installFakes } from "../test-rtc";
 import { renderViewer } from "../test-utils";
@@ -12,14 +13,18 @@ import { renderViewer } from "../test-utils";
 let pinOk = true;
 let pairing = true;
 let busy = false;
+let refusal: string | null = null;
 let api: ReturnType<typeof installFakes>;
 
 beforeEach(() => {
   pinOk = true;
   pairing = true;
   busy = false;
+  refusal = null;
   api = installFakes((path) => {
     if (path === "/api/info") return { status: 200, body: { name: "zentrale", pairing, busy } };
+    if (path === "/api/challenge") return { status: 200, body: { challenge: "c1" } };
+    if (refusal) return { status: 403, body: { error: refusal } };
     return pinOk
       ? {
           status: 200,
@@ -31,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   currentSession()?.close();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -82,6 +88,49 @@ describe("Web-Viewer am Host", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/session/host"));
     const post = api.mock.calls.find(([path]) => path === "/api/connect")!;
     expect(JSON.parse(post[1]!.body as string)).toMatchObject({ pin: "482913", takeOver: true });
+  });
+
+  it("is remembered if the user wants, and needs no PIN then", async () => {
+    const { user } = await renderViewer("/");
+    await user.click(await screen.findByRole("checkbox", { name: "Diesen Browser merken" }));
+    await user.type(screen.getByLabelText("PIN"), "482913");
+    await user.click(screen.getByRole("button", { name: "Verbinden" }));
+    await screen.findByTestId("remote-screen");
+    const { channel } = FakePeerConnection.last!;
+    expect(channel.sent).toContainEqual({ t: "remember", name: expect.any(String) });
+    const secret = "07".repeat(32);
+    act(() => channel.receive(JSON.stringify({ type: "remembered", id: "web-1", secret })));
+    await user.click(screen.getByRole("button", { name: "Trennen" }));
+
+    // Back on the page: no PIN asked, a proof sent.
+    expect(await screen.findByText(/kennt diesen Browser/)).toBeVisible();
+    expect(screen.queryByLabelText("PIN")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Verbinden" }));
+    await screen.findByTestId("remote-screen");
+    const post = api.mock.calls.filter(([path]) => path === "/api/connect")[1]!;
+    const body = JSON.parse(post[1]!.body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      browser: prove({ id: "web-1", secret }, "c1", false, "v=0 offer"),
+    });
+    expect(JSON.stringify(body)).not.toContain(secret);
+  });
+
+  it("asks for a PIN again once the host forgot the browser", async () => {
+    saveRemembered({ id: "web-1", secret: "07".repeat(32) });
+    refusal = "unknown-browser";
+    const { user } = await renderViewer("/");
+    await user.click(await screen.findByRole("button", { name: "Verbinden" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("kennt diesen Browser nicht mehr");
+    expect(screen.getByLabelText("PIN")).toBeVisible();
+    expect(loadRemembered()).toBeNull();
+  });
+
+  it("forgets the host's secret when asked to", async () => {
+    saveRemembered({ id: "web-1", secret: "07".repeat(32) });
+    const { user } = await renderViewer("/");
+    await user.click(await screen.findByRole("button", { name: "Browser vergessen" }));
+    expect(screen.getByLabelText("PIN")).toBeVisible();
+    expect(loadRemembered()).toBeNull();
   });
 
   it("asks for the host's PIN", async () => {

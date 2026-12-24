@@ -47,7 +47,6 @@ From the [performance](performance.md) page, in its recommended order:
 - **PipeWire portal capture** as a second capture backend: no root needed, works where KMS cannot
   (e.g. some multi-GPU setups), at the cost of a portal dialog and a little latency.
 - **A privileged helper for capture only**, so the host service no longer needs to run fully as root.
-- **Remember a browser** instead of asking for a PIN every time.
 
 ## 5. Beyond the LAN
 
