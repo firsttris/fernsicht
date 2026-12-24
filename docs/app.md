@@ -67,21 +67,37 @@ combinations for itself:
 
 | Keys | |
 |---|---|
+| Ctrl+Alt+Shift+T | open the toolbar, or close it |
 | Ctrl+Alt+Shift+F | fullscreen on and off |
 | Ctrl+Alt+Shift+M | capture the pointer, or let it go |
 | Ctrl+Alt+Shift+← / → | the host's previous / next monitor |
 | Ctrl+Alt+Shift+Q | end the session |
 
-Watching only (`--view-only`): Esc closes, F11 toggles fullscreen, PageUp/PageDown switch monitors.
+The window has a toolbar of its own, drawn over the picture: Gaming, the host's next monitor
+(“Bildschirm 1/2”, with two or more), sound, the latency panel (“Latenz”), fullscreen and “Trennen”
+(disconnect). It opens in two ways:
 
-The app's session page has the toolbar:
+- **Ctrl+Alt+Shift+T:** the toolbar has the keyboard until it closes: ← / → or Tab choose, Enter
+  presses, Esc closes. A captured pointer is let go. A click beside it closes it, too.
+- **The pointer rests at the middle of the window's upper edge** for a good half second: the toolbar
+  comes for the mouse and goes when the pointer leaves it; the keys keep going to the host. A panel
+  or a tab up there on the host stays usable, and dragging a window to the edge does not open it.
+
+At the start of a session the window says so for a few seconds. The latency panel stays on or off for
+the next session.
+
+The window opens with the size it had last (also maximized; not fullscreen). So does the app's own.
+
+Watching only (`--view-only`): the toolbar works the same; Esc closes, F11 toggles fullscreen, PageUp/PageDown switch monitors.
+
+The app's session page has a toolbar, too; what is switched in one shows in the other:
 
 - **Desktop / Gaming** switches the mode during the session.
 - “Tasten senden” (send keys) sends Ctrl+Alt+Del, the Super key (KDE: Meta), Super+W, Alt+Tab, Alt+F4 or
   Print to the host.
 - “Bildschirm wählen” (choose screen), with two or more monitors on the host: switch the monitor
   shown. The pointer follows.
-- Sound on and off; “Trennen” (disconnect).
+- Sound on and off; “Trennen”.
 - The clipboard needs no button: it is shared by itself ([below](#clipboard)). Sending files is not
   built yet.
 
@@ -119,6 +135,28 @@ While the window has the focus **and** is fullscreen or holds the pointer, it as
 pass them to the host instead (Wayland `keyboard-shortcuts-inhibit`; KDE asks once whether to allow
 it; on X11 a keyboard grab). In a plain window Alt+Tab stays local, so you can always get out. When
 the desktop refuses, the “Tasten senden” menu still works.
+
+### A host in use
+
+One device uses a host at a time. If another one is connected, the app says that the host is in use
+(“ist in Benutzung”) and only “Übernehmen” (take over) ends that session; on the command line that is
+`--take-over`. A device's own earlier session is replaced without asking.
+
+### When the connection breaks
+
+If the host is not heard from for a second and a half (Wi-Fi gone, this computer slept, the host
+restarted), the window keeps the last picture and says so; the app's session page does, too. A short
+gap just ends. After five seconds the client starts over with a new socket and a new handshake, again
+and again for two minutes, and goes on in the same window when the host answers. What was typed
+meanwhile is dropped. A session the host ended (“Trennen” there, another device took over, this
+device was unpaired) is not taken up again.
+
+### No sleep during a session
+
+While the window is open, this computer's screen stays on, also when you only watch or play with a
+controller (Wayland `idle-inhibit`; on X11 the screen saver is suspended). The host does its part: after 30 seconds
+without keyboard or mouse input it asks its desktop not to go dark or to sleep
+([how the service runs](installation.md)).
 
 ### Clipboard
 

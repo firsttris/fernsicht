@@ -58,6 +58,8 @@ pub(crate) struct Session {
     pub(crate) clipboard: Option<crate::clipboard::SessionClipboard>,
     /// GPU clocked up while the session runs; dropped with it.
     pub(crate) _gpu: Option<crate::power::GpuBoost>,
+    /// Keeps this computer awake while nobody types; dropped with it.
+    pub(crate) _awake: Option<crate::awake::KeepAwake>,
 }
 
 impl Session {

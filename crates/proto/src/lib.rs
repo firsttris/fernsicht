@@ -431,6 +431,10 @@ pub struct Hello {
     /// Main 10, AV1 Main at 10 bit; H.264 never): a 10-bit or HDR desktop
     /// comes in 10 bit then (D4).
     pub ten_bit: CodecSet,
+    /// End another device's session for this one. Without it the host
+    /// answers [`RejectReason::Busy`]; it is set only when the user said so,
+    /// so hosts that do not know the bit yet still take a usual Hello.
+    pub take_over: bool,
 }
 
 /// A set of real video codecs, e.g. what a client can decode.
@@ -521,6 +525,7 @@ impl Default for Hello {
             codecs: CodecSet::default(),
             refresh: false,
             ten_bit: CodecSet::EMPTY,
+            take_over: false,
         }
     }
 }
@@ -528,6 +533,8 @@ impl Default for Hello {
 /// The bits of Hello's options byte that carry [`Hello::ten_bit`]: HEVC's
 /// and AV1's of a [`CodecSet`].
 const HELLO_TEN_BIT: u8 = 0b110;
+/// The bit of Hello's options byte for [`Hello::take_over`].
+const HELLO_TAKE_OVER: u8 = 0b1000;
 
 impl Hello {
     pub const LEN: usize = PREFIX_LEN + 11;
@@ -539,7 +546,8 @@ impl Hello {
         w.u16(self.height);
         w.u16(self.fps);
         w.u32(self.bitrate_kbps);
-        w.u8(u8::from(self.refresh) | (self.ten_bit.0 & HELLO_TEN_BIT));
+        let take_over = if self.take_over { HELLO_TAKE_OVER } else { 0 };
+        w.u8(u8::from(self.refresh) | (self.ten_bit.0 & HELLO_TEN_BIT) | take_over);
         Self::LEN
     }
 
@@ -552,16 +560,18 @@ impl Hello {
             codecs: CodecSet::from_flags(flags)?,
             refresh: false,
             ten_bit: CodecSet::EMPTY,
+            take_over: false,
         };
         // Bit 0: refresh; the HEVC and AV1 bits of a codec set: those
-        // decoded in 10 bit.
+        // decoded in 10 bit; bit 3: take over.
         let options = r.u8()?;
-        if options & !(1 | HELLO_TEN_BIT) != 0 {
+        if options & !(1 | HELLO_TEN_BIT | HELLO_TAKE_OVER) != 0 {
             return Err(DecodeError::Invalid("hello options"));
         }
         let h = Hello {
             refresh: options & 1 != 0,
             ten_bit: CodecSet(options & HELLO_TEN_BIT).and(h.codecs),
+            take_over: options & HELLO_TAKE_OVER != 0,
             ..h
         };
         if h.fps == 0 {
@@ -1356,6 +1366,8 @@ pub enum RejectReason {
     /// The host could not start a session (no picture, no encoder); its
     /// log says why. Older clients ignore the unknown reason.
     Unavailable = 4,
+    /// Another device has a session; a Hello with `take_over` ends it.
+    Busy = 5,
 }
 
 impl RejectReason {
@@ -1365,6 +1377,7 @@ impl RejectReason {
             2 => RejectReason::PairingClosed,
             3 => RejectReason::TooManyAttempts,
             4 => RejectReason::Unavailable,
+            5 => RejectReason::Busy,
             _ => return None,
         })
     }
@@ -2313,6 +2326,7 @@ mod tests {
             codecs: CodecSet::of(&[Codec::H264, Codec::Hevc]),
             refresh: true,
             ten_bit: CodecSet::EMPTY,
+            take_over: false,
         };
         let n = hello.encode(&mut buf);
         assert_eq!(Packet::decode(&buf[..n]).unwrap(), Packet::Hello(hello));
@@ -2687,7 +2701,11 @@ mod tests {
             ..Hello::default()
         };
         let n = hello.encode(&mut buf);
-        assert_eq!(buf[n - 1], 0b011, "refresh and HEVC");
+        assert_eq!(
+            buf[n - 1],
+            0b011,
+            "refresh and HEVC; no bit older hosts refuse"
+        );
         assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::Hello(hello)));
         // H.264 never, and only what is decoded at all.
         buf[n - 1] = 0b111;
@@ -2695,7 +2713,7 @@ mod tests {
             panic!("refused")
         };
         assert_eq!(h.ten_bit, CodecSet::of(&[Codec::Hevc, Codec::Av1]));
-        buf[n - 1] = 0b1000;
+        buf[n - 1] = 0b1_0000;
         assert!(Packet::decode(&buf[..n]).is_err(), "unknown option");
     }
 
@@ -2710,6 +2728,7 @@ mod tests {
             codecs: CodecSet::of(&[Codec::Hevc]),
             refresh: false,
             ten_bit: CodecSet::EMPTY,
+            take_over: false,
         }
         .encode(&mut buf);
         buf[3] = 0; // what older clients put in the flags byte
@@ -2729,6 +2748,7 @@ mod tests {
             codecs: CodecSet::H264,
             refresh: false,
             ten_bit: CodecSet::EMPTY,
+            take_over: true,
         };
         let b = h.encode_with_time(1_760_000_000_123);
         assert_eq!(Hello::decode_with_time(&b), Some((h, 1_760_000_000_123)));
@@ -2775,6 +2795,8 @@ mod tests {
             RejectReason::NotPaired,
             RejectReason::PairingClosed,
             RejectReason::TooManyAttempts,
+            RejectReason::Unavailable,
+            RejectReason::Busy,
         ] {
             let n = r.encode(&mut buf);
             assert_eq!(Packet::decode(&buf[..n]).unwrap(), Packet::Reject(r));

@@ -105,6 +105,15 @@ impl InputHandle {
         }
     }
 
+    /// The session was lost: nothing goes out until the next one, and
+    /// nothing from before it goes there. The host let go of everything.
+    pub(crate) fn lost(&self) {
+        self.connect(None);
+        if let Ok(mut q) = self.queue.lock() {
+            *q = InputQueue::default();
+        }
+    }
+
     /// Lets go of every key and button held (window lost focus or closes).
     pub fn release_all(&self) {
         if let Ok(mut q) = self.queue.lock() {

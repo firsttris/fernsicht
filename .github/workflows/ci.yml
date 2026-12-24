@@ -241,7 +241,9 @@ jobs:
           VK_LAYER_VALIDATE_SYNC: "1"
         run: |
           set -o pipefail
-          cargo test -p fernsicht-render --features vulkan -- --nocapture 2>&1 | tee vulkan.log
+          cargo test -p fernsicht-render --features window -- --nocapture 2>&1 | tee vulkan.log
+          # The window's toolbar and panels (no display needed).
+          cargo test -p fernsicht-client --features window --bins
           # Screen input for NVENC: the shader and device setup. llvmpipe
           # here cannot import DMA-BUFs, so the conversion itself runs on
           # the GPU runners (FERNSICHT_REQUIRE_DMABUF there).
@@ -276,7 +278,7 @@ jobs:
         run: |
           secs=60
           if [ "${{ github.event_name }}" = "schedule" ]; then secs=900; fi
-          # +nightly overrides rust-toolchain.toml (stable); the prebuilt
+          # +nightly overrides rust-toolchain.toml; the prebuilt
           # cargo-fuzz would otherwise default to a musl target.
           cargo +nightly fuzz run ${{ matrix.target }} --target x86_64-unknown-linux-gnu \
             -- -max_total_time=$secs -rss_limit_mb=1024

@@ -12,6 +12,8 @@ use crate::summary::AudioSummary;
 
 /// One audio packet for the playback thread.
 pub(crate) struct AudioPacket {
+    /// Another session's packets are counted anew.
+    pub(crate) session_id: u32,
     pub(crate) seq: u32,
     pub(crate) frame: Encoded,
     /// Empty for the first packet.
@@ -100,6 +102,7 @@ pub(crate) fn audio_loop(
     let mut captured: Option<(u32, i64)> = None;
     let mut started = false;
     let mut delays = (0u64, 0u64);
+    let mut session_id = first.session_id;
     take(first, &mut jitter, &mut captured);
     fn take(p: AudioPacket, jitter: &mut Jitter, captured: &mut Option<(u32, i64)>) {
         jitter.push(p.seq, p.frame.as_slice());
@@ -119,7 +122,15 @@ pub(crate) fn audio_loop(
         }
         loop {
             match rx.try_recv() {
-                Ok(p) => take(p, &mut jitter, &mut captured),
+                Ok(p) => {
+                    if p.session_id != session_id {
+                        // The connection was lost and is back.
+                        session_id = p.session_id;
+                        jitter.restart();
+                        captured = None;
+                    }
+                    take(p, &mut jitter, &mut captured);
+                }
                 Err(crossbeam_channel::TryRecvError::Empty) => break,
                 Err(crossbeam_channel::TryRecvError::Disconnected) => {
                     return summary_of(&jitter, delays);

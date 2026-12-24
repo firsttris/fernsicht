@@ -7,6 +7,7 @@ use fernsicht_proto::{
     Announce, Discover, Handshake, Hello, MAX_ANNOUNCE_INFO, MAX_ANNOUNCE_NAME, MAX_DATAGRAM, Pair,
     RejectReason, clip,
 };
+use fernsicht_secure::PublicKey;
 use fernsicht_secure::pairing::HostPairing;
 use fernsicht_secure::session::Responder;
 
@@ -15,6 +16,13 @@ use crate::config::SessionParams;
 use crate::health::End;
 use crate::security::PairingExchange;
 use crate::session::{Session, log_session, new_session_id, say_bye};
+
+/// Whether `running` belongs to another device than `client`'s: a browser,
+/// or another paired one. A device's own session (from before its
+/// connection broke, or another window) is not in its way.
+fn in_the_way(running: &Session, client: &PublicKey) -> bool {
+    running.client.as_ref() != Some(client)
+}
 
 impl HostAgent {
     /// Ends a session the control loop found over (`why`); a client whose
@@ -29,7 +37,7 @@ impl HostAgent {
     }
 
     /// A browser asks for a session with a PIN: on a right PIN it replaces
-    /// the running session.
+    /// the running session, if its user agreed to that.
     pub(crate) fn on_web_request(
         &self,
         req: crate::web::WebRequest,
@@ -42,6 +50,12 @@ impl HostAgent {
         if let Err(e) = crate::web::check_pin(sec, &req.pin, req.browser.ip()) {
             log::info!("web: {} turned away ({e:?})", req.browser.ip());
             let _ = req.reply.send(Err(e));
+            return;
+        }
+        // The page asks its user first; this one began meanwhile.
+        if session.is_some() && !req.take_over {
+            log::info!("web: {} turned away: a session runs", req.browser.ip());
+            let _ = req.reply.send(Err(crate::web::WebError::Busy));
             return;
         }
         let (setup, answer) = match crate::web::accept(req.offer, req.local_ip) {
@@ -168,6 +182,15 @@ impl HostAgent {
         };
         if !sec.handshake_is_new(&client.key, sent_ms) {
             log::warn!("{from}: replayed handshake of {} dropped", client.name);
+            return;
+        }
+        // Another device's session ends only when this one's user said so.
+        // Like a failed start this is not noted: the client may ask again
+        // with the same handshake when our answer got lost.
+        if session.as_ref().is_some_and(|s| in_the_way(s, &client.key)) && !hello.take_over {
+            log::info!("{from}: {} asked for a session, but one runs", client.name);
+            let n = RejectReason::Busy.encode(out);
+            let _ = self.socket.send_to(&out[..n], from);
             return;
         }
         // The old session goes first: screen and encoder may not be had

@@ -11,12 +11,15 @@ import { renderViewer } from "../test-utils";
 
 let pinOk = true;
 let pairing = true;
+let busy = false;
+let api: ReturnType<typeof installFakes>;
 
 beforeEach(() => {
   pinOk = true;
   pairing = true;
-  installFakes((path) => {
-    if (path === "/api/info") return { status: 200, body: { name: "zentrale", pairing } };
+  busy = false;
+  api = installFakes((path) => {
+    if (path === "/api/info") return { status: 200, body: { name: "zentrale", pairing, busy } };
     return pinOk
       ? {
           status: 200,
@@ -70,6 +73,17 @@ function cursorShape(): ArrayBuffer {
 }
 
 describe("Web-Viewer am Host", () => {
+  it("says that the host is in use, and takes over only then", async () => {
+    busy = true;
+    const { user, router } = await renderViewer("/");
+    expect(await screen.findByRole("status")).toHaveTextContent("endet die laufende Sitzung");
+    await user.type(screen.getByLabelText("PIN"), "482913");
+    await user.click(screen.getByRole("button", { name: "Übernehmen" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/session/host"));
+    const post = api.mock.calls.find(([path]) => path === "/api/connect")!;
+    expect(JSON.parse(post[1]!.body as string)).toMatchObject({ pin: "482913", takeOver: true });
+  });
+
   it("asks for the host's PIN", async () => {
     const { user } = await renderViewer("/");
     expect(await screen.findByRole("heading", { name: "Mit zentrale verbinden" })).toBeVisible();

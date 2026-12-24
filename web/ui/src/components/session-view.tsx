@@ -23,6 +23,8 @@ export interface SessionViewProps {
   stats: SessionStats | undefined;
   mode: SessionMode;
   onModeChange: (mode: SessionMode) => void;
+  /** The sound as it is, where something else switches it, too. */
+  muted?: boolean;
   /** The sound button was pressed (muted = true). */
   onMuteChange?: (muted: boolean) => void;
   /** A key combination from the "send keys" menu (Linux key codes). */
@@ -55,6 +57,7 @@ export function SessionView({
   stats,
   mode,
   onModeChange,
+  muted: mutedElsewhere,
   onMuteChange,
   onSendKeys,
   monitors,
@@ -71,6 +74,9 @@ export function SessionView({
 }: SessionViewProps) {
   const [chromeVisible, setChromeVisible] = useState(true);
   const [muted, setMuted] = useState(false);
+  useEffect(() => {
+    if (mutedElsewhere !== undefined) setMuted(mutedElsewhere);
+  }, [mutedElsewhere]);
   const toolbar = useRef<HTMLDivElement>(null);
   const [focusToolbar, setFocusToolbar] = useState(false);
 

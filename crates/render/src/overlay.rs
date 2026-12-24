@@ -177,6 +177,33 @@ pub fn stats(stats: &LatencyStats, info: &StreamInfo) -> Stats {
     }
 }
 
+/// The latency panel in the window: what is measured and its value, as in
+/// the app's overlay.
+pub fn rows(s: &Stats) -> Vec<(&'static str, String)> {
+    let us = |v: u32| ms(v);
+    let rtt = s
+        .rtt_us
+        .map(|v| ("Round-Trip", ms(u32::try_from(v).unwrap_or(u32::MAX))));
+    [
+        ("Glass-to-Glass", us(s.glass_to_glass_us.avg)),
+        ("p95", us(s.glass_to_glass_us.p95)),
+        ("max", us(s.glass_to_glass_us.max)),
+        ("Capture", us(s.stages_us.capture)),
+        ("Encode", us(s.stages_us.encode)),
+        ("Netz", us(s.stages_us.network)),
+        ("Decode", us(s.stages_us.decode)),
+        ("Anzeige", us(s.stages_us.present)),
+        ("Codec", s.codec.clone()),
+        ("Bildrate", format!("{:.0} fps", s.fps)),
+        ("Bitrate", mbit(s.bitrate_bps)),
+        ("Verlust", percent(s.loss_before_fec)),
+        ("nach FEC", percent(s.loss_after_fec)),
+    ]
+    .into_iter()
+    .chain(rtt)
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,6 +269,11 @@ mod tests {
         let j = serde_json::to_value(super::stats(&stats, &with_rtt)).unwrap();
         assert_eq!(j["rttUs"], 1_250);
         assert_eq!(j["fps"], 0.0, "never NaN, which JSON cannot carry");
+        let r = rows(&super::stats(&stats, &with_rtt));
+        assert_eq!(r[0], ("Glass-to-Glass", "14,0 ms".into()));
+        assert!(r.contains(&("Netz", "3,0 ms".into())));
+        assert!(r.contains(&("Verlust", "0,4 %".into())) && r.contains(&("nach FEC", "0".into())));
+        assert_eq!(r.last().unwrap(), &("Round-Trip", "1,3 ms".into()));
         // Once a decoder runs, it is named with the codec.
         let decoding = StreamInfo {
             decoder: Some("Vulkan Video"),

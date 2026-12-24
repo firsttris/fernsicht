@@ -5,7 +5,8 @@ Testing is described in detail on its own page: [testing](testing.md).
 
 ## Requirements
 
-- Rust (stable) and, for the web parts and the app, [Bun](https://bun.com) in the version of
+- Rust in the release `rust-toolchain.toml` names (rustup installs it by itself; Renovate raises it)
+  and, for the web parts and the app, [Bun](https://bun.com) in the version of
   `packageManager` in `package.json` (package manager, script runner, Vite, Playwright's runner).
   The dev container brings it.
 - For hardware video: FFmpeg and libva development headers (`vaapi`), the NVIDIA driver at runtime
@@ -150,8 +151,10 @@ what to check); `renovate-pins.yml` sets the tarballs' sha256 and starts **Relea
 to build FFmpeg.
 
 The AppImage carries `packaging/appimage/Fernsicht.appdata.xml` as
-`usr/share/metainfo/Fernsicht.appdata.xml` (`bundle.linux.appimage.files`; `appimage.sh` packs the
-AppDir again with `--no-appstream`, which only skips appimagetool's check). The AppImage catalog
+`usr/share/metainfo/Fernsicht.appdata.xml`. `appimage.sh` puts it into the AppDir after Tauri's
+bundler and packs it with `--no-appstream`: the bundler's appimagetool would check it with
+`appstreamcli` and fail the build on a warning (the file is named after the desktop entry, as the
+catalog wants, not after the component's id). The AppImage catalog
 ([appimage.github.io](https://appimage.github.io/)) takes its description, screenshots and links from
 there, so update it along with the README's intro.
 

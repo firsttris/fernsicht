@@ -21,13 +21,16 @@ mod cursor;
 pub mod discover;
 mod failure;
 mod hosts;
+mod hud;
 mod input;
 mod monitors;
 mod network;
 mod present;
+mod reconnect;
 mod summary;
 #[cfg(test)]
 mod tests;
+pub mod window_state;
 
 use std::net::UdpSocket;
 use std::sync::atomic::AtomicBool;
@@ -45,8 +48,8 @@ use fernsicht_render::{HeadlessPresenter, Presenter};
 pub use fernsicht_secure::{Identity, Peer, PublicKey, Trusted};
 
 use crate::audio::{AudioPacket, audio_loop};
-use crate::network::{NetOutcome, Pipe, ReceivedFrame, network_loop};
-use crate::present::{Hw, PresentResult, present_loop};
+use crate::network::{NetOutcome, Pipe, ReceivedFrame};
+use crate::present::{Hw, PresentResult, WindowShare, present_loop};
 
 pub use config::{
     AudioOutput, ClientConfig, ClientSecurity, CodecChoice, DecoderChoice, OverlayOutput,
@@ -58,6 +61,7 @@ pub use hosts::{
     DEFAULT_PORT, PAIR_TIMEOUT, default_state_dir, find_host, is_address, pair, printable,
     reject_text, remember_address, with_default_port,
 };
+pub use hud::{HudShare, Panels};
 pub use input::{
     InputHandle, MAX_CHORD, chord_events, pad_events_while_focused, parse_keys_command,
     picture_scale, window_to_stream,
@@ -138,7 +142,7 @@ pub fn run_with(
         cursor: &cursor.tracker,
         gpu_lost: &gpu_lost,
     };
-    let net = network_loop(&cfg, &socket, &stop, &pipe, &info);
+    let net = reconnect::network_loop(&cfg, socket, &stop, &pipe, &info);
     // Closing the queue ends the present thread once it has drained.
     drop(decode_tx);
     drop(audio_tx);
@@ -201,7 +205,12 @@ fn spawn_present(
         )),
         None => None,
     };
-    let monitors = cfg.monitors.clone();
+    let window = WindowShare {
+        monitors: cfg.monitors.clone(),
+        hud: cfg.hud.clone(),
+        gaming: cfg.gaming.clone(),
+        muted: cfg.muted.clone(),
+    };
     let input = cfg.input.clone();
     let print = cfg.print_overlay;
     let hw = Hw::of(cfg);
@@ -221,7 +230,7 @@ fn spawn_present(
             record.as_mut().map(|w| w as &mut dyn std::io::Write),
             presenter.as_mut(),
             &cursor,
-            &monitors,
+            &window,
             input.as_deref(),
         );
         if let Some(Err(e)) = record.as_mut().map(std::io::Write::flush) {

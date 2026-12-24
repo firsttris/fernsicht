@@ -5,10 +5,14 @@ import type { Stages } from "./Stages";
 
 /**
  * What the client tells the app once a second (`--app`, one JSON line on
- * stdout): the overlay's numbers and the host's monitors once it listed
- * them.
+ * stdout): the overlay's numbers, the host's monitors once it listed them,
+ * and what the window's own toolbar may have switched.
  */
-export type AppStats = { monitors?: MonitorList, glassToGlassUs: Spread, 
+export type AppStats = { monitors?: MonitorList, 
+/**
+ * Gaming mode is on.
+ */
+gaming: boolean, muted: boolean, glassToGlassUs: Spread, 
 /**
  * Average per stage.
  */

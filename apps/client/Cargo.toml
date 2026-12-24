@@ -31,6 +31,7 @@ window = [
     "dep:wayland-client",
     "dep:wayland-protocols",
     "dep:x11-dl",
+    "dep:libloading",
 ]
 # TypeScript types of what goes to the app and the web viewer (ts-rs).
 ts = ["dep:ts-rs", "fernsicht-render/ts"]
@@ -52,6 +53,7 @@ fernsicht-input = { workspace = true, features = ["gamepad"] }
 fernsicht-clipboard.workspace = true
 fernsicht-net.workspace = true
 libc.workspace = true
+libloading = { workspace = true, optional = true }
 fernsicht-proto.workspace = true
 fernsicht-secure.workspace = true
 fernsicht-render.workspace = true

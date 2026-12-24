@@ -1,7 +1,8 @@
 import { SessionEnded, SessionView } from "@fernsicht/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { AppWindow } from "lucide-react";
+import { AppWindow, Unplug } from "lucide-react";
+import { useEffect } from "react";
 
 import { actions, deviceQuery, errorText, inApp, sessionQuery } from "../lib/api";
 
@@ -14,12 +15,39 @@ export function SessionPage() {
   const { deviceId } = useParams({ from: "/session/$deviceId" });
   const { mode } = useSearch({ from: "/session/$deviceId" });
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const app = inApp();
   const { data: device } = useQuery({ ...deviceQuery(deviceId), enabled: !app });
   const { data: session } = useQuery(sessionQuery(deviceId));
   const name = session?.deviceName ?? device?.name ?? "…";
   const back = () => void navigate({ to: "/devices" });
 
+  // The video window's own toolbar switches the mode, too: follow it when it
+  // changes there.
+  const gaming = session?.stats?.gaming;
+  useEffect(() => {
+    if (gaming === undefined) return;
+    void navigate({ to: ".", search: { mode: gaming ? "gaming" : "desktop" }, replace: true });
+  }, [gaming, navigate]);
+
+  const takeOver = useMutation({
+    mutationFn: () => actions.connect(deviceId, mode === "gaming", true),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["session", deviceId] }),
+  });
+
+  if (app && session?.error?.code === "busy" && !session.active) {
+    return (
+      <SessionEnded
+        title={`${name} ist in Benutzung`}
+        reason={errorText(takeOver.error ?? session.error)}
+        action="Übernehmen"
+        onAction={() => takeOver.mutate()}
+        pending={takeOver.isPending}
+        back="Zurück zu den Geräten"
+        onBack={back}
+      />
+    );
+  }
   if (app && session && !session.active) {
     return (
       <SessionEnded
@@ -46,26 +74,40 @@ export function SessionPage() {
         void actions.setMode(m === "gaming");
         void navigate({ to: ".", search: { mode: m }, replace: true });
       }}
+      muted={session?.stats?.muted}
       onMuteChange={(muted) => void actions.setMuted(muted)}
       onSendKeys={(codes) => void actions.sendKeys(codes)}
       monitors={session?.stats?.monitors}
       onSelectMonitor={(i) => void actions.selectMonitor(i)}
       onDisconnect={() => void actions.disconnect().then(back)}
     >
-      {app ? <NativeWindowNotice name={name} /> : undefined}
+      {app ? <NativeWindowNotice name={name} away={session?.away ?? false} /> : undefined}
     </SessionView>
   );
 }
 
-function NativeWindowNotice({ name }: { name: string }) {
+function NativeWindowNotice({ name, away }: { name: string; away: boolean }) {
+  if (away) {
+    return (
+      <div
+        role="status"
+        className="flex max-w-[520px] flex-col items-center gap-3 p-6 text-center text-muted-foreground"
+      >
+        <Unplug size={40} strokeWidth={1.5} aria-hidden />
+        <span className="text-foreground">Verbindung zu „{name}“ unterbrochen.</span>
+        <span>Die App versucht zwei Minuten lang, sie wiederherzustellen.</span>
+      </div>
+    );
+  }
   return (
     <div className="flex max-w-[520px] flex-col items-center gap-3 p-6 text-center text-muted-foreground">
       <AppWindow size={40} strokeWidth={1.5} aria-hidden />
       <span className="text-foreground">Das Bild von „{name}“ läuft in einem eigenen Fenster.</span>
       <span>
         Dort gehen Maus und Tastatur an den Host, im Vollbild auch die Super-Taste und Alt+Tab.
-        Strg+Alt+Shift+F schaltet Vollbild um, Strg+Alt+Shift+Q beendet die Sitzung. Strg+Alt+Entf
-        und Co. gibt es oben unter „Tasten senden“.
+        Strg+Alt+Umschalt+T öffnet dort die Leiste mit Ton, Latenz, Vollbild und Trennen, ebenso der
+        Zeiger, wenn er oben in der Mitte kurz ruht. Strg+Alt+Entf und Co. gibt es hier oben unter
+        „Tasten senden“.
       </span>
     </div>
   );

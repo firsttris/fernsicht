@@ -4,22 +4,29 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
+use fernsicht_client::window_state::{self, Shape, WindowState};
 use fernsicht_client::{
     ClientConfig, InputEvent, InputHandle, PresenterFactory, RunSummary, buttons, run_with,
 };
-use fernsicht_render::Presenter;
 use fernsicht_render::vulkan::Prefer;
 use fernsicht_render::vulkan::window::WindowPresenter;
+use fernsicht_render::{Presenter, overlay};
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent,
 };
-use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::platform::scancode::PhysicalKeyExtScancode;
-use winit::window::{CursorGrabMode, CustomCursor, Fullscreen, Window, WindowId};
+use winit::window::{CursorGrabMode, CursorIcon, CustomCursor, Fullscreen, Window, WindowId};
+
+use crate::panels::Shown;
+use crate::toolbar::{self, Toolbar};
+
+mod bar;
 
 enum UserEvent {
     /// The client thread has ended (duration over, host gone, error).
@@ -28,10 +35,18 @@ enum UserEvent {
     Gaming(bool),
     /// The app's "send keys" menu: a combination for the host.
     Keys(Vec<u16>),
+    /// The overlay's numbers, once a second.
+    Stats(overlay::Stats),
+    /// The host went away, or is back.
+    Away(bool),
 }
 
 /// How the window behaves.
 pub struct Options {
+    /// The host's name.
+    pub title: String,
+    /// Where the window's size is kept from one session to the next.
+    pub state_file: std::path::PathBuf,
     /// Mouse, keyboard and gamepads go to the host (not view-only).
     pub send_input: bool,
     /// A click captures the pointer (relative motion for games).
@@ -45,12 +60,21 @@ pub struct Options {
 /// Wheel units (120 per notch) per pixel of touchpad scrolling.
 const WHEEL_PER_PIXEL: f64 = 8.0;
 
+/// How long the window says at the start where its toolbar is.
+const HINT: Duration = Duration::from_secs(7);
+
+/// [`App::shown_pointer`] while this computer's own arrow shows.
+const ARROW: (u32, (u16, u16), u32) = (0, (0, 0), 0);
+
 struct App {
     /// Passes the desktop's shortcuts (Meta, Alt+Tab) to the host.
     /// Declared before `window`, so it is dropped first: on Wayland it
     /// talks to winit's display connection, which goes with the window
     /// once the event loop is gone.
     shortcuts: Option<crate::shortcuts::ShortcutLock>,
+    /// Keeps this screen on during the session. Before `window` for the
+    /// same reason.
+    awake: Option<crate::awake::KeepAwake>,
     cfg: Option<ClientConfig>,
     stop: Arc<AtomicBool>,
     proxy: EventLoopProxy<UserEvent>,
@@ -63,8 +87,8 @@ struct App {
     /// Fractions of wheel units from touchpads, carried over.
     scroll_rest: (f64, f64),
     gaming: bool,
-    /// The same for the presenter: in gaming mode frames show without
-    /// waiting for the refresh (they may tear).
+    /// The same for the presenter (in gaming mode frames show without
+    /// waiting for the refresh, they may tear) and the app.
     tearing: Arc<AtomicBool>,
     /// The pointer is captured: motion goes to the host relatively.
     captured: bool,
@@ -80,6 +104,26 @@ struct App {
     pointer: Arc<fernsicht_client::PointerShare>,
     /// The pointer image set now: serial, hotspot, scale in ‰.
     shown_pointer: Option<(u32, (u16, u16), u32)>,
+    /// The window's size, for the next session.
+    state: WindowState,
+    /// The host's name.
+    title: String,
+    toolbar: Toolbar,
+    /// Where the pointer was last, in the window.
+    pointer_at: (f64, f64),
+    /// The panels over the picture, and whether they may have changed.
+    shown: Shown,
+    redraw: bool,
+    hud: Arc<fernsicht_client::HudShare>,
+    muted: Arc<AtomicBool>,
+    stats: Option<overlay::Stats>,
+    /// The host is not there; the client tries to get it back.
+    away: bool,
+    /// The hint about the toolbar shows until then.
+    hint_until: Option<Instant>,
+    /// Buttons held whose press went to the host: their release does too,
+    /// wherever the pointer is then.
+    held: Vec<u16>,
 }
 
 fn mouse_button(b: MouseButton) -> Option<u16> {
@@ -123,6 +167,16 @@ impl App {
         let (Some(w), Some(input)) = (&self.window, &self.input) else {
             return;
         };
+        if self.toolbar.is_open() {
+            // An arrow for the toolbar, whatever the host's pointer is.
+            if self.shown_pointer != Some(ARROW) {
+                w.set_cursor(CursorIcon::Default);
+                w.set_cursor_visible(true);
+                self.pointer.set_shown_locally(true);
+                self.shown_pointer = Some(ARROW);
+            }
+            return;
+        }
         let Some(p) = (!self.captured).then(|| self.pointer.local()).flatten() else {
             if self.shown_pointer.take().is_some() {
                 w.set_cursor_visible(false);
@@ -193,6 +247,18 @@ impl App {
         }
     }
 
+    /// Notes the window's new size for the next session.
+    fn resized(&mut self, size: PhysicalSize<u32>) {
+        let Some(w) = &self.window else { return };
+        let size: LogicalSize<f64> = size.to_logical(w.scale_factor());
+        let shape = match (w.fullscreen().is_some(), w.is_maximized()) {
+            (true, _) => Shape::Fullscreen,
+            (false, true) => Shape::Maximized,
+            (false, false) => Shape::Normal,
+        };
+        self.state = window_state::resized(self.state, (size.width, size.height), shape);
+    }
+
     fn toggle_fullscreen(&self) {
         if let Some(w) = &self.window {
             let full = w.fullscreen().is_some();
@@ -203,17 +269,23 @@ impl App {
     /// Client commands. With input going to the host, Esc and F11
     /// belong to the host, so the client's own keys are
     /// Ctrl+Alt+Shift+Q (quit), Ctrl+Alt+Shift+F (fullscreen) and
-    /// Ctrl+Alt+Shift+←/→ (the host's other monitors).
+    /// Ctrl+Alt+Shift+←/→ (the host's other monitors) and
+    /// Ctrl+Alt+Shift+T (the toolbar).
     /// Returns whether the key was used here.
     fn command(&mut self, event_loop: &ActiveEventLoop, key: &KeyEvent) -> bool {
         if key.state != ElementState::Pressed || key.repeat {
-            return false;
+            // The toolbar has the keyboard until it closes.
+            return matches!(self.toolbar, Toolbar::Keys(_));
         }
         let PhysicalKey::Code(code) = key.physical_key else {
             return false;
         };
         let chord =
             self.modifiers.control_key() && self.modifiers.alt_key() && self.modifiers.shift_key();
+        if !chord && matches!(self.toolbar, Toolbar::Keys(_)) {
+            self.toolbar_key(event_loop, code);
+            return true;
+        }
         match (self.input.is_some(), chord, code) {
             (true, true, KeyCode::KeyQ) | (false, _, KeyCode::Escape) => {
                 self.close(event_loop);
@@ -227,6 +299,10 @@ impl App {
                 self.capture(!self.captured);
                 true
             }
+            (_, true, KeyCode::KeyT) => {
+                self.toggle_toolbar();
+                true
+            }
             (_, true, KeyCode::ArrowRight) | (false, _, KeyCode::PageDown) => {
                 self.monitors
                     .request(fernsicht_client::MonitorRequest::Next);
@@ -238,6 +314,14 @@ impl App {
                 true
             }
             _ => false,
+        }
+    }
+
+    fn set_gaming(&mut self, on: bool) {
+        self.gaming = on;
+        self.tearing.store(on, Ordering::Relaxed);
+        if !on {
+            self.capture(false);
         }
     }
 
@@ -264,7 +348,8 @@ impl ApplicationHandler<UserEvent> for App {
         let title = format!("Fernsicht – {}", cfg.host);
         let attrs = Window::default_attributes()
             .with_title(&title)
-            .with_inner_size(LogicalSize::new(1280.0, 720.0));
+            .with_inner_size(LogicalSize::new(self.state.width, self.state.height))
+            .with_maximized(self.state.maximized);
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {
@@ -285,6 +370,8 @@ impl ApplicationHandler<UserEvent> for App {
         if self.input.is_some() {
             self.shortcuts = crate::shortcuts::ShortcutLock::new(&window);
         }
+        self.awake = crate::awake::KeepAwake::new(&window);
+        self.hint_until = Some(Instant::now() + HINT);
         let for_presenter = window.clone();
         // Vulkan on the VAAPI decoder's GPU: its pictures import
         // without a copy; the Vulkan decoder runs on the window's GPU
@@ -311,10 +398,23 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let now = Instant::now();
+        let before = (self.toolbar, self.hint_until);
+        self.toolbar = toolbar::rested(self.toolbar, now);
+        self.hint_until = self.hint_until.filter(|t| *t > now);
+        self.redraw |= before != (self.toolbar, self.hint_until);
+        self.update_panels();
         self.update_pointer(event_loop);
+        // The next time something changes without an event.
+        let next = self.toolbar.opens_at().into_iter().chain(self.hint_until);
+        event_loop.set_control_flow(match next.min() {
+            Some(when) => ControlFlow::WaitUntil(when),
+            None => ControlFlow::Wait,
+        });
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        self.redraw |= !matches!(event, WindowEvent::CursorMoved { .. });
         match event {
             WindowEvent::CloseRequested => self.close(event_loop),
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
@@ -325,6 +425,8 @@ impl ApplicationHandler<UserEvent> for App {
                     input.release_all();
                 }
                 self.focused = false;
+                self.held.clear();
+                self.toolbar = Toolbar::Closed;
                 self.pads_focused.store(false, Ordering::Release);
                 self.capture(false);
                 self.update_shortcuts();
@@ -335,7 +437,10 @@ impl ApplicationHandler<UserEvent> for App {
                 self.update_shortcuts();
             }
             // Entering or leaving fullscreen shows as a new size.
-            WindowEvent::Resized(_) => self.update_shortcuts(),
+            WindowEvent::Resized(size) => {
+                self.update_shortcuts();
+                self.resized(size);
+            }
             WindowEvent::KeyboardInput { event: key, .. } => {
                 if self.command(event_loop, &key) {
                     return;
@@ -352,6 +457,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::CursorMoved { position, .. } if !self.captured => {
+                if self.toolbar_moved((position.x, position.y)) {
+                    return;
+                }
                 if let (Some(input), Some(w)) = (&self.input, &self.window) {
                     let size = w.inner_size();
                     if let Some(e) =
@@ -362,6 +470,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if state == ElementState::Pressed && self.toolbar_pressed(event_loop, button) {
+                    return;
+                }
                 // In gaming mode the first click captures the pointer
                 // and stays here. A release still goes on: the button
                 // may have been pressed before the pointer was let go
@@ -376,13 +487,19 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
                 if let (Some(input), Some(code)) = (&self.input, mouse_button(button)) {
+                    self.held.retain(|&b| b != code);
+                    if state == ElementState::Pressed {
+                        self.held.push(code);
+                    }
                     input.push(InputEvent::Button {
                         code,
                         pressed: state == ElementState::Pressed,
                     });
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } if self.input.is_some() => {
+            WindowEvent::MouseWheel { delta, .. }
+                if self.input.is_some() && !self.toolbar.is_open() =>
+            {
                 let e = self.scroll(delta);
                 if let (Some(input), InputEvent::Scroll { dx, dy }) = (&self.input, e)
                     && (dx != 0 || dy != 0)
@@ -411,6 +528,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, e: UserEvent) {
+        self.redraw = true;
         match e {
             UserEvent::Done => event_loop.exit(),
             UserEvent::Keys(codes) => {
@@ -420,13 +538,9 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
             }
-            UserEvent::Gaming(on) => {
-                self.gaming = on;
-                self.tearing.store(on, Ordering::Relaxed);
-                if !on {
-                    self.capture(false);
-                }
-            }
+            UserEvent::Gaming(on) => self.set_gaming(on),
+            UserEvent::Stats(s) => self.stats = Some(s),
+            UserEvent::Away(away) => self.away = away,
         }
     }
 }
@@ -442,6 +556,9 @@ pub fn run(
     cfg.input = input.clone();
     let monitors = cfg.monitors.clone();
     let pointer = cfg.pointer.clone();
+    let (hud, muted) = (cfg.hud.clone(), cfg.muted.clone());
+    let tearing = cfg.gaming.clone();
+    tearing.store(options.gaming, Ordering::Relaxed);
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
     // Mode switches from the app arrive on another thread.
     let proxy = event_loop.create_proxy();
@@ -456,6 +573,14 @@ pub fn run(
                 return;
             }
         }
+    });
+    let proxy = event_loop.create_proxy();
+    hud.on_away(move |away| {
+        let _ = proxy.send_event(UserEvent::Away(away));
+    });
+    let proxy = event_loop.create_proxy();
+    hud.on_stats(move |s| {
+        let _ = proxy.send_event(UserEvent::Stats(s));
     });
     let pads_focused = Arc::new(AtomicBool::new(false));
     let _gamepads = match (&input, options.gamepads) {
@@ -476,6 +601,7 @@ pub fn run(
         }),
         _ => None,
     };
+    let opened = window_state::load(&options.state_file);
     let mut app = App {
         cfg: Some(cfg),
         stop,
@@ -487,17 +613,35 @@ pub fn run(
         modifiers: ModifiersState::empty(),
         scroll_rest: (0.0, 0.0),
         gaming: options.gaming,
-        tearing: Arc::new(AtomicBool::new(options.gaming)),
+        tearing,
         captured: false,
         motion_rest: (0.0, 0.0),
         focused: false,
         pads_focused,
         shortcuts: None,
+        awake: None,
         monitors,
         pointer,
         shown_pointer: None,
+        state: opened,
+        title: options.title,
+        toolbar: Toolbar::Closed,
+        pointer_at: (0.0, 0.0),
+        shown: Shown::default(),
+        redraw: true,
+        hud,
+        muted,
+        stats: None,
+        away: false,
+        hint_until: None,
+        held: Vec::new(),
     };
     event_loop.run_app(&mut app)?;
+    if app.state != opened
+        && let Err(e) = window_state::save(&options.state_file, &app.state)
+    {
+        log::warn!("remembering the window's size: {e}");
+    }
     app.stop.store(true, Ordering::Relaxed);
     if let Some(e) = app.error {
         return Err(e);

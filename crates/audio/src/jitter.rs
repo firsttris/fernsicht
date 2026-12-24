@@ -98,6 +98,17 @@ impl Jitter {
         }
     }
 
+    /// Another stream follows, its frames counted anew: what is held goes,
+    /// the counts stay.
+    pub fn restart(&mut self) {
+        self.dropped += self.held as u64;
+        self.held = 0;
+        self.next = None;
+        for slot in self.slots.iter_mut() {
+            slot.full = false;
+        }
+    }
+
     pub fn push(&mut self, seq: u32, data: &[u8]) {
         if data.is_empty() {
             return;
@@ -284,5 +295,22 @@ mod tests {
         assert_eq!(j.depth(), 4);
         assert_eq!(j.pop(), Next::Frame(&f(u32::MAX)));
         assert_eq!(j.pop(), Next::Frame(&f(0)));
+    }
+
+    #[test]
+    fn a_restarted_stream_plays_from_its_own_first_frame() {
+        let mut j = Jitter::new(1);
+        for seq in 1_000..1_003 {
+            j.push(seq, &[1, 2, 3]);
+        }
+        assert!(matches!(j.pop(), Next::Frame(_)));
+        // Without a restart, frame 5 counts as long played.
+        j.restart();
+        assert_eq!(j.depth(), 0);
+        for seq in 5..8 {
+            j.push(seq, &[9]);
+        }
+        assert!(matches!(j.pop(), Next::Frame(&[9])));
+        assert_eq!((j.played, j.dropped), (2, 2));
     }
 }

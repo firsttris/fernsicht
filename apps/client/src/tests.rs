@@ -370,6 +370,8 @@ fn the_app_gets_the_overlay_and_the_monitors_in_one_object() {
             ..Default::default()
         },
         monitors: None,
+        gaming: false,
+        muted: false,
     };
     let v = serde_json::to_value(&line).unwrap();
     assert_eq!(v["codec"], "AV1");
@@ -421,6 +423,8 @@ fn failures_keep_their_code_through_context_and_the_app_line() {
     let stats = serde_json::to_string(&AppStats {
         overlay: Default::default(),
         monitors: None,
+        gaming: false,
+        muted: false,
     })
     .unwrap();
     assert!(matches!(
@@ -499,4 +503,34 @@ fn ten_bit_is_offered_for_what_the_chosen_decoder_takes() {
         CodecSet::of(&[Codec::Hevc, Codec::Av1])
     );
     assert_eq!(ten_bit_codecs(CodecSet::H264, |_| true), CodecSet::EMPTY);
+}
+
+#[test]
+fn input_from_before_a_lost_session_stays_there() {
+    use crate::{InputEvent, InputHandle};
+    let input = InputHandle::default();
+    input.push(InputEvent::Key {
+        code: 17,
+        pressed: true,
+    });
+    input.lost();
+    let now = std::time::Instant::now();
+    let mut queue = input.queue.lock().unwrap();
+    assert_eq!(queue.due(now), None);
+    // Its release, after the host let go of it: nothing to say either.
+    queue.push(InputEvent::Key {
+        code: 17,
+        pressed: false,
+    });
+    assert_eq!(queue.due(now), None);
+}
+
+#[test]
+fn the_app_is_told_when_the_host_is_away() {
+    let line = serde_json::to_string(&AppLine::Away { away: true }).unwrap();
+    assert_eq!(line, r#"{"away":true}"#);
+    assert_eq!(
+        serde_json::from_str::<AppLine>(&line).unwrap(),
+        AppLine::Away { away: true }
+    );
 }

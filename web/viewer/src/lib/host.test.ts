@@ -25,7 +25,7 @@ const answer = { type: "answer", sdp: "v=0 answer" };
 describe("host API", () => {
   it("finds the host serving the page, or none", async () => {
     installFakes(() => ({ status: 200, body: { name: "zentrale", pairing: true } }));
-    expect(await fetchHostInfo()).toEqual({ name: "zentrale", pairing: true });
+    expect(await fetchHostInfo()).toEqual({ name: "zentrale", pairing: true, busy: false });
     // A plain web server answers every path with the page.
     installFakes(() => ({ status: 200, body: "<!doctype html>", json: false }));
     expect(await fetchHostInfo()).toBeNull();
@@ -57,6 +57,7 @@ describe("host API", () => {
     expect(JSON.parse(api.mock.calls[0]![1]!.body as string)).toEqual({
       pin: "482913",
       offer: { type: "offer", sdp: "v=0 offer" },
+      takeOver: false,
     });
     expect(pc.remote).toEqual(answer);
     expect(s).toMatchObject({ hostName: "zentrale", width: 2560, height: 1440 });

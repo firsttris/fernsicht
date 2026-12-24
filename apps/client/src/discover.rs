@@ -5,11 +5,11 @@
 //! handshake when connecting, and pairing proves it with the PIN. A lying
 //! answer can at worst add a wrong entry to the list.
 
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
 use fernsicht_proto::{Discover, MAX_DATAGRAM, Packet};
-use fernsicht_secure::PublicKey;
+use fernsicht_secure::{PublicKey, Trusted};
 
 /// A host that answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +65,53 @@ pub fn broadcast_targets(port: u16) -> Vec<SocketAddr> {
         targets.push(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, port)));
     }
     targets
+}
+
+/// How long the names of paired hosts may take to resolve; a name server
+/// that does not answer must not hold up the list.
+const RESOLVE_WAIT: Duration = Duration::from_secs(1);
+
+/// Where the paired hosts were last, to ask them directly: that also works
+/// where broadcasts do not get through (a VPN). A host paired by its name
+/// (`zentrale:47800`) counts with every address the name has now.
+pub fn paired_targets(trusted: &Trusted) -> Vec<SocketAddr> {
+    let (known, names): (Vec<_>, Vec<_>) = trusted
+        .peers
+        .iter()
+        .filter_map(|p| p.address.clone())
+        .map(|a| a.parse::<SocketAddr>().map_err(|_| a))
+        .partition(Result::is_ok);
+    let mut targets: Vec<SocketAddr> = known.into_iter().filter_map(Result::ok).collect();
+    targets.extend(resolve(
+        names.into_iter().filter_map(Result::err),
+        RESOLVE_WAIT,
+    ));
+    targets
+}
+
+/// The addresses of `names` (`host:port`) that resolve within `wait`, all
+/// asked at once.
+fn resolve(names: impl Iterator<Item = String>, wait: Duration) -> Vec<SocketAddr> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    for name in names {
+        let tx = tx.clone();
+        // Left behind if its name server never answers: getaddrinfo cannot
+        // be cancelled, and gives up by itself.
+        std::thread::spawn(move || {
+            if let Ok(addrs) = name.to_socket_addrs() {
+                let _ = tx.send(addrs.collect::<Vec<_>>());
+            }
+        });
+    }
+    // The channel closes with the last name, usually long before `wait`.
+    drop(tx);
+    let until = Instant::now() + wait;
+    std::iter::from_fn(|| {
+        rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+            .ok()
+    })
+    .flatten()
+    .collect()
 }
 
 /// Asks `targets` which hosts are there and collects the answers for
@@ -200,6 +247,35 @@ mod tests {
         assert_eq!(
             (found[1].os.as_str(), found[1].gpu.as_str()),
             ("Bazzite", "Radeon · H.264")
+        );
+    }
+
+    #[test]
+    fn paired_hosts_are_asked_by_address_and_by_name() {
+        let peer = |key: u8, address: Option<&str>| fernsicht_secure::Peer {
+            name: "zentrale".into(),
+            key: PublicKey([key; 32]),
+            address: address.map(Into::into),
+            paired_at: 0,
+        };
+        let trusted = Trusted {
+            peers: vec![
+                peer(1, Some("192.0.2.1:47800")),
+                // As typed when pairing, e.g. a Tailscale name.
+                peer(2, Some("localhost:47801")),
+                // No such host (RFC 6761), and one never seen.
+                peer(3, Some("nobody.invalid:47800")),
+                peer(4, None),
+            ],
+        };
+        let targets = paired_targets(&trusted);
+        assert_eq!(targets[0], "192.0.2.1:47800".parse().unwrap());
+        assert!(targets.len() > 1, "{targets:?}");
+        assert!(
+            targets[1..]
+                .iter()
+                .all(|t| t.ip().is_loopback() && t.port() == 47801),
+            "{targets:?}"
         );
     }
 

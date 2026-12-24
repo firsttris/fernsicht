@@ -88,7 +88,8 @@ export const thisMachineQuery = queryOptions({
 /** The session as the UI shows it: the app's `SessionState`, or the demo's
  * (whose overlay has no glass-to-glass of its own). */
 export type Session = Omit<SessionState, "stats"> & {
-  stats?: (SessionStats & { monitors?: HostMonitors }) | null;
+  /** Mode and sound as the video window has them: its toolbar switches them, too. */
+  stats?: (SessionStats & { monitors?: HostMonitors; gaming?: boolean; muted?: boolean }) | null;
 };
 
 export const sessionQuery = (deviceId: string) =>
@@ -97,13 +98,14 @@ export const sessionQuery = (deviceId: string) =>
     queryFn: async (): Promise<Session> =>
       inApp()
         ? invoke<SessionState>("session")
-        : { active: true, deviceId, stats: demoStats(Date.now() / 1000) },
+        : { active: true, away: false, deviceId, stats: demoStats(Date.now() / 1000) },
     refetchInterval: 1000,
   });
 
 /** How sessions look (settings page); kept in this browser profile. The
- * mode (gaming or desktop) is chosen when connecting. */
-export type StreamSettings = Omit<AppStreamSettings, "gaming">;
+ * mode (gaming or desktop) is chosen when connecting, as is ending another
+ * device's session. */
+export type StreamSettings = Omit<AppStreamSettings, "gaming" | "takeOver">;
 
 export const DEFAULT_SETTINGS: StreamSettings = {
   width: 0,
@@ -137,8 +139,8 @@ export function saveSettings(s: StreamSettings) {
 /** What the app can do (desktop app only). */
 export const actions = {
   pair: (address: string, pin: string) => invoke<AppDevice>("pair", { address, pin }),
-  connect: (id: string, gaming = false) => {
-    const settings: AppStreamSettings = { ...loadSettings(), gaming };
+  connect: (id: string, gaming = false, takeOver = false) => {
+    const settings: AppStreamSettings = { ...loadSettings(), gaming, takeOver };
     return invoke<SessionState>("connect", { id, settings });
   },
   forget: (id: string) => invoke<void>("forget", { id }),
@@ -174,6 +176,7 @@ const FAILURE_TEXT: Record<FailureCode, string | null> = {
   "not-paired": "Der Host kennt dieses Gerät nicht mehr. Bitte neu koppeln.",
   unavailable:
     "Der Host konnte die Sitzung nicht starten (kein Bild oder kein Video-Encoder). Sein Log sagt, warum.",
+  busy: "Ein anderes Gerät ist gerade mit diesem Host verbunden. Übernimmst du, endet dessen Sitzung.",
   "no-answer": "Keine Antwort vom Host. Läuft er, und ist die Kopplung offen?",
   "host-silent": "Der Host antwortet nicht. Läuft er noch?",
   "gpu-lost": "Die Grafikkarte dieses Computers reagiert nicht mehr; die Sitzung wurde beendet.",

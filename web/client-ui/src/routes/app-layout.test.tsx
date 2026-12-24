@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderApp } from "../test-utils";
@@ -10,22 +10,19 @@ describe("App-Layout", () => {
     await renderApp("/devices");
     const nav = screen.getByRole("navigation", { name: "Hauptnavigation" });
     expect(nav.querySelector('a[href="/devices"]')).toHaveClass("bg-secondary");
-    expect(nav.querySelector('a[href="/history"]')).not.toHaveClass("bg-secondary");
+    expect(nav.querySelector('a[href="/settings"]')).not.toHaveClass("bg-secondary");
   });
 
-  it.each([
-    ["Verlauf", "/history", "Noch nicht gebaut: kommt mit einem Protokoll der Sitzungen."],
-    [
-      "Zugriffe & Rechte",
-      "/access",
-      "Noch nicht gebaut: kommt mit Session-Typen (nur ansehen, steuern, Dateien, Gaming).",
-    ],
-  ])("navigates to %s", async (label, path, note) => {
+  it("navigates to the settings; every section leads to a finished page", async () => {
     const { router, user } = await renderApp("/devices");
-    await user.click(screen.getByRole("link", { name: label }));
-    await waitFor(() => expect(router.state.location.pathname).toBe(path));
-    expect(screen.getByRole("heading", { level: 1, name: label })).toBeInTheDocument();
-    expect(screen.getByText(note)).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Hauptnavigation" });
+    const labels = within(nav)
+      .getAllByRole("link")
+      .map((a) => a.textContent);
+    expect(labels).toEqual(["Geräte", "Einstellungen"]);
+    await user.click(screen.getByRole("link", { name: "Einstellungen" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
+    expect(screen.getByRole("heading", { level: 1, name: "Einstellungen" })).toBeInTheDocument();
   });
 
   it("shows this machine's id and code", async () => {

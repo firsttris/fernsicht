@@ -72,7 +72,7 @@ impl FrameSource for TwoMonitors {
     }
 }
 
-fn shared() -> Shared {
+pub(crate) fn shared() -> Shared {
     Shared {
         stats: Arc::default(),
         running: AtomicBool::new(true),
@@ -89,6 +89,7 @@ fn shared() -> Shared {
         screen_changes: AtomicU64::new(0),
         gpu_refused: AtomicBool::new(false),
         pointer: AtomicU64::new(crate::shared::NO_POINTER),
+        input_ms: AtomicU64::new(fernsicht_core::now_us() / 1000),
         encoding_since: AtomicU64::new(0),
     }
 }
@@ -838,6 +839,7 @@ fn intra_refresh_is_agreed_only_with_nvenc() {
         codecs: CodecSet::H264,
         refresh: true,
         ten_bit: CodecSet::EMPTY,
+        take_over: false,
     };
     let agent = |encoder| {
         HostAgent::bind(HostConfig {

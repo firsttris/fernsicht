@@ -18,7 +18,7 @@ use fernsicht_core::latency::Stage;
 use fernsicht_core::now_us;
 use fernsicht_net::{FecConfig, FrameMeta, Packetizer};
 use fernsicht_proto::*;
-use fernsicht_render::{CursorOverlay, Presenter};
+use fernsicht_render::{Over, Panel, Presenter};
 
 /// How the fake host behaves.
 #[derive(Clone)]
@@ -35,6 +35,9 @@ struct Script {
     bye_after: Option<u32>,
     /// Stop answering anything after this long.
     go_silent_after: Option<Duration>,
+    /// Be back after this long, as a new process: another session, its
+    /// frames counted from 0.
+    back_after: Option<Duration>,
     /// Announce two monitors after the ack.
     monitors: bool,
     /// Rumble pad 2 after the ack (and send one of another session).
@@ -50,6 +53,7 @@ impl Default for Script {
             corrupt_every: 0,
             bye_after: None,
             go_silent_after: None,
+            back_after: None,
             monitors: false,
             rumble: false,
         }
@@ -115,11 +119,20 @@ fn serve(sock: UdpSocket, script: Script, stop: &AtomicBool, seen: &Mutex<Observ
     let mut frame = Frame::new(320, 240, PixelFormat::Nv12);
     let mut frame_id = 0u32;
     let mut next_frame = Instant::now();
+    let mut session = SESSION;
 
     while !stop.load(Ordering::Relaxed) {
         let silent = script
             .go_silent_after
-            .is_some_and(|d| started.elapsed() > d);
+            .is_some_and(|d| started.elapsed() > d)
+            && script.back_after.is_none_or(|d| started.elapsed() < d);
+        if session == SESSION && script.back_after.is_some_and(|d| started.elapsed() >= d) {
+            session += 1;
+            peer = None;
+            frame_id = 0;
+            next_frame = Instant::now();
+            encoder = SyntheticEncoder::new(4_000, 60);
+        }
         if let Ok((n, from)) = sock.recv_from(&mut buf)
             && !silent
         {
@@ -132,7 +145,7 @@ fn serve(sock: UdpSocket, script: Script, stop: &AtomicBool, seen: &Mutex<Observ
                     if seen.hellos > script.ignore_hellos {
                         peer = Some(from);
                         let ack = HelloAck {
-                            session_id: SESSION,
+                            session_id: session,
                             width: 320,
                             height: 240,
                             fps: 60,
@@ -155,11 +168,11 @@ fn serve(sock: UdpSocket, script: Script, stop: &AtomicBool, seen: &Mutex<Observ
                                 },
                             ];
                             let current = seen.selected.last().map_or(0, |m| m.index);
-                            let n = Monitors::encode(SESSION, current, &list, &mut out);
+                            let n = Monitors::encode(session, current, &list, &mut out);
                             sock.send_to(&out[..n], from).unwrap();
                         }
                         if script.rumble {
-                            for session_id in [SESSION ^ 1, SESSION] {
+                            for session_id in [session ^ 1, session] {
                                 let r = Rumble {
                                     session_id,
                                     pad: 1,
@@ -202,7 +215,7 @@ fn serve(sock: UdpSocket, script: Script, stop: &AtomicBool, seen: &Mutex<Observ
         }
         if script.bye_after.is_some_and(|n| frame_id >= n) {
             let n = Bye {
-                session_id: SESSION,
+                session_id: session,
             }
             .encode(&mut out);
             sock.send_to(&out[..n], peer).unwrap();
@@ -218,7 +231,7 @@ fn serve(sock: UdpSocket, script: Script, stop: &AtomicBool, seen: &Mutex<Observ
             encoded.data[mid] ^= 0xFF;
         }
         let meta = FrameMeta {
-            session_id: SESSION,
+            session_id: session,
             frame_id,
             keyframe: encoded.keyframe,
             capture_us: frame.capture_us,
@@ -521,6 +534,76 @@ fn silent_host_is_an_error() {
 }
 
 #[test]
+fn a_host_that_comes_back_gets_its_client_back() {
+    let host = FakeHost::start(Script {
+        go_silent_after: Some(Duration::from_millis(700)),
+        back_after: Some(Duration::from_millis(2_600)),
+        ..Script::default()
+    });
+    let cfg = ClientConfig {
+        host: host.addr.clone(),
+        duration: Some(Duration::from_secs(5)),
+        host_timeout: Duration::from_millis(600),
+        reconnect_for: Some(Duration::from_secs(20)),
+        ..ClientConfig::default()
+    };
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let t2 = told.clone();
+    cfg.hud.on_away(move |away| t2.lock().unwrap().push(away));
+    let s = run(cfg, Arc::new(AtomicBool::new(false))).unwrap();
+    let seen = host.finish();
+    assert_eq!(s.session_id, Some(SESSION + 1));
+    assert_eq!(*told.lock().unwrap(), [true, false]);
+    // Both sessions' frames: the second starts with a keyframe of its own.
+    assert!(s.keyframes_decoded >= 2, "{s:?}");
+    assert!(s.frames_presented >= 40, "{s:?}");
+    assert!(seen.byes.iter().all(|b| b.session_id == SESSION + 1));
+}
+
+#[test]
+fn a_host_that_stays_away_ends_the_session() {
+    let host = FakeHost::start(Script {
+        go_silent_after: Some(Duration::from_millis(300)),
+        ..Script::default()
+    });
+    let t = Instant::now();
+    let cfg = ClientConfig {
+        host: host.addr.clone(),
+        host_timeout: Duration::from_millis(300),
+        reconnect_for: Some(Duration::from_millis(800)),
+        ..ClientConfig::default()
+    };
+    let err = run(cfg, Arc::new(AtomicBool::new(false))).unwrap_err();
+    assert_eq!(failure_of(&err).code, FailureCode::HostSilent);
+    assert!(t.elapsed() >= Duration::from_millis(1_300));
+    host.finish();
+}
+
+#[test]
+fn closing_the_window_ends_the_tries_to_reconnect() {
+    let host = FakeHost::start(Script {
+        go_silent_after: Some(Duration::from_millis(300)),
+        ..Script::default()
+    });
+    let stop = Arc::new(AtomicBool::new(false));
+    let cfg = ClientConfig {
+        host: host.addr.clone(),
+        host_timeout: Duration::from_millis(300),
+        reconnect_for: Some(Duration::from_secs(60)),
+        ..ClientConfig::default()
+    };
+    let s2 = stop.clone();
+    let client = std::thread::spawn(move || run(cfg, s2));
+    std::thread::sleep(Duration::from_millis(1_200));
+    let t = Instant::now();
+    stop.store(true, Ordering::Relaxed);
+    let s = client.join().unwrap().unwrap();
+    assert!(t.elapsed() < Duration::from_secs(5));
+    assert_eq!(s.session_id, Some(SESSION), "what ran before is reported");
+    host.finish();
+}
+
+#[test]
 fn unreachable_host_times_out() {
     // Bound but never answers.
     let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -578,6 +661,8 @@ struct Seen {
     frames: u64,
     pictures: u64,
     pointers: u64,
+    /// The panels over the last frame.
+    panels: Vec<Option<Panel>>,
     overlays: Vec<String>,
 }
 
@@ -592,12 +677,13 @@ impl Presenter for Recording {
         &mut self,
         _: &DecodedFrame,
         picture: Option<&Picture<'_>>,
-        cursor: Option<&CursorOverlay>,
+        over: Over<'_>,
     ) -> Result<(), String> {
         let mut s = self.0.lock().unwrap();
         s.frames += 1;
         s.pictures += u64::from(picture.is_some());
-        s.pointers += u64::from(cursor.is_some());
+        s.pointers += u64::from(over.pointer.is_some());
+        s.panels = over.panels.to_vec();
         Ok(())
     }
 
@@ -618,7 +704,7 @@ impl Presenter for Failing {
         &mut self,
         _: &DecodedFrame,
         _: Option<&Picture<'_>>,
-        _: Option<&CursorOverlay>,
+        _: Over<'_>,
     ) -> Result<(), String> {
         self.0 += 1;
         if self.gpu_lost() {
@@ -691,6 +777,44 @@ fn presenter_gets_frames_and_the_overlay() {
         "{:?}",
         seen.overlays
     );
+}
+
+#[test]
+fn a_changed_panel_shows_without_a_new_frame() {
+    // A host that answers but sends no picture.
+    let host = FakeHost::start(Script {
+        stream: false,
+        ..Script::default()
+    });
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let cfg = ClientConfig {
+        host: host.addr.clone(),
+        duration: Some(Duration::from_secs(1)),
+        ..ClientConfig::default()
+    };
+    let panel = Panel {
+        serial: 1,
+        image: Arc::new(fernsicht_capture::CursorImage {
+            width: 1,
+            height: 1,
+            pixels: vec![255; 4],
+        }),
+        x: 0,
+        y: 0,
+    };
+    cfg.hud.show([Some(panel.clone()), None, None]);
+    let s2 = seen.clone();
+    let s = run_with(
+        cfg,
+        Arc::new(AtomicBool::new(false)),
+        Box::new(move || Ok(Box::new(Recording(s2)) as Box<dyn Presenter>)),
+    )
+    .unwrap();
+    host.finish();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.frames, 1, "drawn once for the change");
+    assert_eq!(seen.panels, [Some(panel), None, None]);
+    assert_eq!(s.frames_presented, 0, "and not counted as a frame");
 }
 
 #[test]

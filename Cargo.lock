@@ -1334,6 +1334,7 @@ dependencies = [
  "fernsicht-render",
  "fernsicht-secure",
  "libc",
+ "libloading 0.9.1",
  "log",
  "raw-window-handle",
  "serde",
@@ -1482,6 +1483,7 @@ dependencies = [
 name = "fernsicht-render"
 version = "0.1.7"
 dependencies = [
+ "ab_glyph",
  "ash",
  "ash-window",
  "env_logger",

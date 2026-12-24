@@ -1,7 +1,7 @@
 import { Button, Logo, formatDeviceId } from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
-import { Check, Clock, Copy, Monitor, Settings, Shield } from "lucide-react";
+import { Check, Copy, Monitor, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -14,8 +14,6 @@ import {
 
 const NAV = [
   { to: "/devices", label: "Geräte", icon: Monitor },
-  { to: "/history", label: "Verlauf", icon: Clock },
-  { to: "/access", label: "Zugriffe & Rechte", icon: Shield },
   { to: "/settings", label: "Einstellungen", icon: Settings },
 ] as const;
 
@@ -166,7 +164,7 @@ function LocalHostCard({
         </>
       ) : service?.installed ? (
         <span className="text-xs text-muted-foreground">
-          Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host
+          Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host-agent
         </span>
       ) : service?.canInstall ? (
         <span className="text-xs text-muted-foreground">

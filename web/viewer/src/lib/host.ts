@@ -26,7 +26,7 @@ export async function fetchHostInfo(): Promise<HostInfo | null> {
     if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) return null;
     const v: unknown = await r.json();
     return isObject(v) && typeof v.name === "string"
-      ? { name: v.name, pairing: !!v.pairing }
+      ? { name: v.name, pairing: !!v.pairing, busy: !!v.busy }
       : null;
   } catch {
     return null;
@@ -43,6 +43,7 @@ const CONNECT_ERROR_TEXT: Record<ConnectErrorCode, string> = {
   // A browser user has no app here that explains it.
   "pairing-closed": `${PAIRING_ERROR_TEXT["pairing-closed"]} Dort in der Fernsicht-App „Gerät koppeln“ wählen und die neue PIN eingeben.`,
   unreachable: "Der Host antwortet nicht.",
+  busy: "Gerade hat sich ein anderes Gerät mit diesem Host verbunden. Zum Übernehmen am Host „Gerät koppeln“ wählen und die neue PIN eingeben.",
   failed: "Die Sitzung konnte nicht starten. Details stehen im Log des Hosts.",
   "wrong-host":
     "Der Host antwortet nur unter seiner Adresse oder seinem Namen. Bitte die Seite darüber öffnen.",
@@ -167,8 +168,15 @@ export function holdSession(session: LiveSession): () => void {
   };
 }
 
-/** Starts a session with the host serving this page. */
-export async function connect(pin: string, hostName: string): Promise<ConnectResult> {
+/**
+ * Starts a session with the host serving this page. `takeOver`: the user
+ * agreed to end the session that runs there.
+ */
+export async function connect(
+  pin: string,
+  hostName: string,
+  takeOver = false,
+): Promise<ConnectResult> {
   const pc = new RTCPeerConnection();
   const stream = new MediaStream();
   pc.addTransceiver("video", { direction: "recvonly" });
@@ -192,7 +200,7 @@ export async function connect(pin: string, hostName: string): Promise<ConnectRes
       r = await fetch("/api/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin, offer: { type: offer.type, sdp: offer.sdp } }),
+        body: JSON.stringify({ pin, offer: { type: offer.type, sdp: offer.sdp }, takeOver }),
       });
     } catch {
       pc.close();

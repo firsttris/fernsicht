@@ -146,6 +146,11 @@ impl HostAgent {
         let threads =
             self.spawn_threads(&pipe, (source, encoder, bounds), codec, web, &mut input)?;
 
+        let awake = self
+            .cfg
+            .keep_awake
+            .then(|| crate::awake::start(&shared))
+            .flatten();
         let session = Session {
             params,
             codec,
@@ -168,6 +173,7 @@ impl HostAgent {
             input_errors: RepeatedError::default(),
             clipboard,
             _gpu: gpu,
+            _awake: awake,
         };
         Ok((session, handshake_reply))
     }
@@ -373,6 +379,7 @@ fn new_shared(stats: &Arc<HostStats>, params: &SessionParams, loss: &LossEstimat
         screen_changes: AtomicU64::new(0),
         gpu_refused: AtomicBool::new(false),
         pointer: AtomicU64::new(crate::shared::NO_POINTER),
+        input_ms: AtomicU64::new(clock::now_us() / 1000),
         encoding_since: AtomicU64::new(0),
     }
 }

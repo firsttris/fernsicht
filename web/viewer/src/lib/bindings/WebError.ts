@@ -4,4 +4,4 @@
  * Why a browser is turned away; the viewer shows it in words. On the wire
  * as `{"error": "wrong-pin"}`.
  */
-export type WebError = "wrong-pin" | "pairing-closed" | "too-many-attempts" | "failed" | "wrong-host" | "forbidden" | "bad-request" | "not-found";
+export type WebError = "wrong-pin" | "pairing-closed" | "too-many-attempts" | "busy" | "failed" | "wrong-host" | "forbidden" | "bad-request" | "not-found";

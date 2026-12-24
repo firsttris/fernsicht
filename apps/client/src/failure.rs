@@ -22,6 +22,8 @@ pub enum FailureCode {
     NotPaired,
     /// The host could not start the session (no picture, no encoder).
     Unavailable,
+    /// Another device uses the host.
+    Busy,
     /// Pairing: no answer from the host.
     NoAnswer,
     /// The session's host went quiet.
@@ -59,6 +61,7 @@ impl Failure {
             RejectReason::PairingClosed => FailureCode::PairingClosed,
             RejectReason::TooManyAttempts => FailureCode::TooManyAttempts,
             RejectReason::Unavailable => FailureCode::Unavailable,
+            RejectReason::Busy => FailureCode::Busy,
         };
         Self::new(code, reject_text(r))
     }

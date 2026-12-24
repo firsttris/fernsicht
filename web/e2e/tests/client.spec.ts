@@ -67,8 +67,6 @@ test.describe("Client-UI", () => {
   test("navigation to the other sections", async ({ page }) => {
     await page.goto(`${CLIENT}/devices`);
     for (const [label, path] of [
-      ["Verlauf", "/history"],
-      ["Zugriffe & Rechte", "/access"],
       ["Einstellungen", "/settings"],
       ["Geräte", "/devices"],
     ] as const) {

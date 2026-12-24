@@ -12,6 +12,7 @@
 //! circulate through small free lists, so steady state does not allocate.
 
 mod audio;
+mod awake;
 mod backends;
 mod capture;
 mod clipboard;
@@ -112,12 +113,19 @@ impl HostAgent {
         if let Some(record) = &cfg.power_record {
             power::recover(record);
         }
+        let status = control::StatusCell::default();
         let web = match (&cfg.web, &cfg.security) {
             (Some(addr), Some(sec)) => {
                 let (tx, requests) = bounded(4);
                 let stop = Arc::new(AtomicBool::new(false));
-                let (thread, addr) =
-                    web::serve(addr, cfg.web_root.clone(), sec.clone(), tx, stop.clone())?;
+                let (thread, addr) = web::serve(
+                    addr,
+                    cfg.web_root.clone(),
+                    sec.clone(),
+                    tx,
+                    status.clone(),
+                    stop.clone(),
+                )?;
                 if cfg.web_root.is_none() {
                     log::info!("web viewer API on {addr} (no page: --web-root not set)");
                 }
@@ -134,7 +142,7 @@ impl HostAgent {
             cfg,
             socket: Arc::new(socket),
             stats: Arc::default(),
-            status: Arc::default(),
+            status,
             web,
         })
     }

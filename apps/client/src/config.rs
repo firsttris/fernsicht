@@ -9,6 +9,7 @@ use fernsicht_proto::{Codec, CodecSet};
 use fernsicht_secure::{Identity, PublicKey};
 
 use crate::cursor::PointerShare;
+use crate::hud::HudShare;
 use crate::input::InputHandle;
 use crate::monitors::MonitorControl;
 
@@ -26,6 +27,11 @@ pub struct ClientConfig {
     pub print_overlay: OverlayOutput,
     /// Give up when the host has been silent this long.
     pub host_timeout: Duration,
+    /// End another device's session with the host (else the host says it is
+    /// busy).
+    pub take_over: bool,
+    /// How long to try to get a lost session back; `None`: it ends.
+    pub reconnect_for: Option<Duration>,
     /// GPU used for hardware decoding (VAAPI).
     pub render_node: String,
     /// Which hardware decoder to use.
@@ -44,6 +50,10 @@ pub struct ClientConfig {
     pub muted: Arc<AtomicBool>,
     /// The host's monitors as it reports them, and switches asked for.
     pub monitors: Arc<MonitorControl>,
+    /// What the window shows over the picture.
+    pub hud: Arc<HudShare>,
+    /// Gaming mode, as the window has it now: the app is told.
+    pub gaming: Arc<AtomicBool>,
     /// The host's pointer, for the window to show as its own.
     pub pointer: Arc<PointerShare>,
     /// Our key and the paired host's: the session is authenticated and
@@ -71,6 +81,8 @@ impl Default for ClientConfig {
             duration: None,
             print_overlay: OverlayOutput::Off,
             host_timeout: Duration::from_secs(5),
+            take_over: false,
+            reconnect_for: None,
             render_node: "/dev/dri/renderD128".into(),
             decoder: DecoderChoice::Auto,
             codec: CodecChoice::Auto,
@@ -79,6 +91,8 @@ impl Default for ClientConfig {
             audio: AudioOutput::Off,
             muted: Arc::default(),
             monitors: Arc::default(),
+            hud: Arc::default(),
+            gaming: Arc::default(),
             pointer: Arc::default(),
             security: None,
             record: None,

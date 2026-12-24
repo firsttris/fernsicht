@@ -11,11 +11,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
-use fernsicht_client::discover::{FoundHost, broadcast_targets, discover};
+use fernsicht_client::discover::{FoundHost, broadcast_targets, discover, paired_targets};
 use fernsicht_client::{
     AppLine, AppStats, DEFAULT_PORT, Failure, FailureCode, Identity, Trusted, pair,
 };
@@ -60,6 +61,8 @@ pub struct StreamSettings {
     /// After a loss, keep the picture going (intra refresh, NVIDIA hosts)
     /// instead of waiting for a keyframe.
     pub smooth: bool,
+    /// End another device's session with the host.
+    pub take_over: bool,
 }
 
 /// The settings page's video codec choice.
@@ -107,6 +110,9 @@ impl StreamSettings {
         if self.smooth {
             a.push("--smooth".into());
         }
+        if self.take_over {
+            a.push("--take-over".into());
+        }
         a
     }
 }
@@ -135,6 +141,8 @@ pub struct SessionState {
     pub device_name: Option<String>,
     /// The client's latest overlay and the host's monitors.
     pub stats: Option<AppStats>,
+    /// The host went away; the client tries to get it back.
+    pub away: bool,
     /// Why it ended, if it failed.
     pub error: Option<Failure>,
 }
@@ -160,6 +168,7 @@ struct Running {
     /// Closing it ends the client (it runs with `--app`).
     stdin: Option<ChildStdin>,
     stats: Arc<Mutex<Option<AppStats>>>,
+    away: Arc<AtomicBool>,
     /// Why it failed, as the client said on its last line.
     failure: Arc<Mutex<Option<Failure>>>,
     log: Arc<Mutex<VecDeque<String>>>,
@@ -291,12 +300,7 @@ impl Backend {
         let trusted = self.trusted()?;
         let mut targets = broadcast_targets(DEFAULT_PORT);
         targets.extend(self.extra_targets.iter().copied());
-        targets.extend(
-            trusted
-                .peers
-                .iter()
-                .filter_map(|p| p.address.as_deref()?.parse::<SocketAddr>().ok()),
-        );
+        targets.extend(paired_targets(&trusted));
         let mut found = discover(&targets, self.discovery_wait).context("looking for hosts")?;
         self.found
             .lock()
@@ -402,7 +406,8 @@ impl Backend {
         let failure = Arc::new(Mutex::new(None));
         let log = Arc::new(Mutex::new(VecDeque::new()));
         let stdout = child.stdout.take().expect("piped");
-        let (into, failed) = (stats.clone(), failure.clone());
+        let away = Arc::new(AtomicBool::new(false));
+        let (into, failed, gone) = (stats.clone(), failure.clone(), away.clone());
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 match serde_json::from_str::<AppLine>(&line) {
@@ -412,6 +417,7 @@ impl Backend {
                     Ok(AppLine::Failed { failure }) => {
                         *failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(failure);
                     }
+                    Ok(AppLine::Away { away }) => gone.store(away, Ordering::Relaxed),
                     Err(_) => {}
                 }
             }
@@ -437,6 +443,7 @@ impl Backend {
                 stdin: child.stdin.take(),
                 child,
                 stats,
+                away,
                 failure,
                 log,
             });
@@ -459,6 +466,7 @@ impl Backend {
             device_id: Some(r.device_id.clone()),
             device_name: Some(r.device_name.clone()),
             stats: r.stats.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            away: exited.is_none() && r.away.load(Ordering::Relaxed),
             error: exited.filter(|s| !s.success()).map(|_| r.error()),
         }
     }
@@ -647,6 +655,7 @@ mod tests {
             gaming: true,
             codec: CodecSetting::Hevc,
             smooth: true,
+            take_over: true,
         };
         assert_eq!(
             s.args(),
@@ -662,7 +671,8 @@ mod tests {
                 "--codec",
                 "hevc",
                 "--gaming",
-                "--smooth"
+                "--smooth",
+                "--take-over"
             ]
         );
         // Half a size is no size.

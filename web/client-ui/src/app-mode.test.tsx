@@ -37,7 +37,13 @@ vi.mock("@tauri-apps/api/core", () => ({
         return d;
       }
       case "connect":
-        backend.session = { active: true, deviceId: "k1", deviceName: "zentrale", stats: null };
+        backend.session = {
+          active: true,
+          away: false,
+          deviceId: "k1",
+          deviceName: "zentrale",
+          stats: null,
+        };
         return backend.session;
       case "forget":
         backend.devices = backend.devices.filter((d) => d.id !== (args as { id: string }).id);
@@ -118,7 +124,7 @@ const host = (over: Partial<HostStatus> = {}): HostStatus => ({
 beforeEach(() => {
   backend.devices = [];
   backend.thisMachine = { name: "bazzite", host: null };
-  backend.session = { active: false };
+  backend.session = { active: false, away: false };
   backend.fail = {};
   backend.calls = [];
 });
@@ -217,6 +223,7 @@ describe("Desktop-App", () => {
             codec: "auto",
             smooth: false,
             gaming: true,
+            takeOver: false,
           },
         },
       ],
@@ -233,6 +240,28 @@ describe("Desktop-App", () => {
     await user.click(screen.getByRole("button", { name: "Trennen" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/devices"));
     expect(called("disconnect")).toHaveLength(1);
+  });
+
+  it("asks before it ends another device's session", async () => {
+    backend.session = {
+      active: false,
+      away: false,
+      deviceId: "k1",
+      deviceName: "zentrale",
+      error: { code: "busy", message: "another device is using the host" },
+    };
+    const { router, user } = await renderApp("/session/k1?mode=gaming");
+    expect(
+      await screen.findByRole("heading", { name: "zentrale ist in Benutzung" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("endet dessen Sitzung");
+    expect(called("connect")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Übernehmen" }));
+    expect(await screen.findByText(/läuft in einem eigenen Fenster/)).toBeInTheDocument();
+    expect(called("connect")).toMatchObject([
+      ["connect", { id: "k1", settings: { gaming: true, takeOver: true } }],
+    ]);
+    expect(router.state.location.pathname).toBe("/session/k1");
   });
 
   it("forgets a paired device after asking", async () => {
@@ -274,6 +303,7 @@ describe("Desktop-App", () => {
               codec: "hevc",
               smooth: true,
               gaming: false,
+              takeOver: false,
             },
           },
         ],
@@ -297,6 +327,7 @@ describe("Desktop-App", () => {
   it("shows the overlay and an ended session with its reason", async () => {
     backend.session = {
       active: true,
+      away: false,
       deviceId: "k1",
       deviceName: "zentrale",
       stats: {
@@ -308,13 +339,23 @@ describe("Desktop-App", () => {
         lossBeforeFec: 0,
         lossAfterFec: 0,
         rttUs: null,
+        gaming: true,
+        muted: true,
       },
     };
-    const { router, user } = await renderApp("/session/k1");
+    const { router, user } = await renderApp("/session/k1?mode=desktop");
     expect(await screen.findByRole("region", { name: "Latenz" })).toBeInTheDocument();
+    // Switched in the video window's toolbar.
+    await waitFor(() => expect(router.state.location.search).toEqual({ mode: "gaming" }));
+    expect(screen.getByRole("button", { name: "Ton einschalten" })).toBeInTheDocument();
     expect(screen.getByText("H.264")).toBeInTheDocument();
+    backend.session = { ...backend.session, away: true };
+    expect(await screen.findByRole("status", {}, { timeout: 3000 })).toHaveTextContent(
+      "Verbindung zu „zentrale“ unterbrochen",
+    );
     backend.session = {
       active: false,
+      away: false,
       deviceId: "k1",
       deviceName: "zentrale",
       error: {
@@ -414,7 +455,7 @@ describe("Desktop-App", () => {
       service: service({ installed: true, version: "0.2.0" }),
     };
     await renderApp("/devices");
-    expect(await screen.findByText(/der Host läuft aber nicht/)).toBeInTheDocument();
+    expect(await screen.findByText(/journalctl -u fernsicht-host-agent/)).toBeInTheDocument();
   });
 
   it("says the password prompt was cancelled", async () => {

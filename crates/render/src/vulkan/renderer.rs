@@ -15,11 +15,16 @@ use ash::vk::Handle;
 use fernsicht_codec::{Picture, VkSync};
 use fernsicht_core::colour::{Colour, Depth};
 
-use crate::CursorOverlay;
-use crate::colour::{PUSH_SIZE, cursor_push, video_push};
+use crate::Over;
+use crate::colour::{PUSH_SIZE, video_push};
 
 use super::Gpu;
 use super::import;
+
+mod sprites;
+
+pub use sprites::cursor_rect;
+use sprites::{Draw, SPRITES, Sprite};
 
 /// The shaders (`shader.wgsl`), compiled by the build script.
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shader.spv"));
@@ -122,37 +127,6 @@ struct Offscreen {
     height: u32,
 }
 
-/// The pointer image on the GPU, with its staging buffer.
-struct CursorTexture {
-    serial: u32,
-    width: u32,
-    height: u32,
-    image: vk::Image,
-    memory: vk::DeviceMemory,
-    view: vk::ImageView,
-    set: vk::DescriptorSet,
-    staging: vk::Buffer,
-    staging_memory: vk::DeviceMemory,
-    mapped: *mut u8,
-}
-
-/// Push constants (scale, offset) placing the pointer on the video. The
-/// video covers `video` (NDC half-size, centred); the pointer image of
-/// `size` sits at `pos` on a screen of `screen` pixels.
-pub fn cursor_rect(
-    video: [f32; 2],
-    pos: (i32, i32),
-    size: (u32, u32),
-    screen: (u32, u32),
-) -> [f32; 4] {
-    let (sw, sh) = (screen.0.max(1) as f32, screen.1.max(1) as f32);
-    let sx = video[0] * size.0 as f32 / sw;
-    let sy = video[1] * size.1 as f32 / sh;
-    let left = -video[0] + 2.0 * video[0] * pos.0 as f32 / sw;
-    let top = -video[1] + 2.0 * video[1] * pos.1 as f32 / sh;
-    [sx, sy, left + sx, top + sy]
-}
-
 enum Source {
     None,
     /// Tightly packed in the staging buffer.
@@ -180,8 +154,9 @@ pub(crate) struct Prepared<'c> {
     sync: Option<&'c dyn VkSync>,
     size: (u32, u32),
     pipeline: vk::Pipeline,
-    /// The pointer, whether its image was staged anew, and its pipeline.
-    pointer: Option<(&'c CursorOverlay, bool, vk::Pipeline)>,
+    /// What is drawn over the picture, and the pipeline that blends it.
+    over: [Option<Draw>; SPRITES],
+    over_pipeline: Option<vk::Pipeline>,
 }
 
 pub struct Renderer {
@@ -190,9 +165,10 @@ pub struct Renderer {
     set_layout: vk::DescriptorSetLayout,
     pipeline_layout: vk::PipelineLayout,
     pipelines: Vec<(vk::Format, vk::Pipeline)>,
-    /// Same, for the pointer (blended on top).
+    /// Same, for the pointer and the panels (blended on top).
     cursor_pipelines: Vec<(vk::Format, vk::Pipeline)>,
-    cursor: Option<CursorTexture>,
+    /// The pointer's image and the panels', by slot.
+    sprites: [Option<Sprite>; SPRITES],
     sampler: vk::Sampler,
     pool: vk::DescriptorPool,
     cmd_pool: vk::CommandPool,
@@ -226,7 +202,7 @@ impl Renderer {
                 pipeline_layout: vk::PipelineLayout::null(),
                 pipelines: Vec::new(),
                 cursor_pipelines: Vec::new(),
-                cursor: None,
+                sprites: Default::default(),
                 sampler: vk::Sampler::null(),
                 pool: vk::DescriptorPool::null(),
                 cmd_pool: vk::CommandPool::null(),
@@ -291,21 +267,23 @@ impl Renderer {
                     None,
                 )
                 .map_err(e("sampler"))?;
+            // Imported and decoded pictures, the copied one, the sprites.
+            let max_sets = (2 * MAX_IMPORTED + 1 + SPRITES) as u32;
             let sizes = [
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::SAMPLED_IMAGE,
-                    descriptor_count: 2 * (2 * MAX_IMPORTED as u32 + 2),
+                    descriptor_count: 2 * max_sets,
                 },
                 vk::DescriptorPoolSize {
                     ty: vk::DescriptorType::SAMPLER,
-                    descriptor_count: 2 * MAX_IMPORTED as u32 + 2,
+                    descriptor_count: max_sets,
                 },
             ];
             r.pool = d
                 .create_descriptor_pool(
                     &vk::DescriptorPoolCreateInfo::default()
                         .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET)
-                        .max_sets(2 * MAX_IMPORTED as u32 + 2)
+                        .max_sets(max_sets)
                         .pool_sizes(&sizes),
                     None,
                 )
@@ -337,8 +315,8 @@ impl Renderer {
         &self.gpu
     }
 
-    /// The video pipeline (`cursor` false) or the pointer pipeline, which
-    /// blends premultiplied alpha over the video.
+    /// The video pipeline (`cursor` false) or the one for the pointer
+    /// and the panels, which blends premultiplied alpha over the video.
     fn pipeline(&mut self, format: vk::Format, cursor: bool) -> Result<vk::Pipeline, RenderError> {
         let cache = if cursor {
             &self.cursor_pipelines
@@ -646,13 +624,13 @@ impl Renderer {
     pub(crate) fn render(
         &mut self,
         picture: Option<&Picture<'_>>,
-        cursor: Option<&CursorOverlay>,
+        over: Over<'_>,
         target: &Target,
         wait: Option<vk::Semaphore>,
         signal: Option<vk::Semaphore>,
         after: impl FnOnce(&ash::Device, vk::CommandBuffer),
     ) -> Result<(), RenderError> {
-        let frame = self.prepare(picture, cursor, target.format)?;
+        let frame = self.prepare(picture, over, target.format)?;
         self.submit(frame, target, wait, signal, after)?;
         self.settle()
     }
@@ -668,12 +646,12 @@ impl Renderer {
         unsafe { fernsicht_gpu::wait_fence(&self.gpu, self.fence) }.map_err(RenderError::Other)
     }
 
-    /// Stages or imports `picture` and the pointer and finds the pipelines
+    /// Stages or imports `picture` and what is over it and finds the pipelines
     /// for a target of `format`: everything about a frame that can fail.
     pub(crate) fn prepare<'c>(
         &mut self,
         picture: Option<&Picture<'c>>,
-        cursor: Option<&'c CursorOverlay>,
+        over: Over<'_>,
         format: vk::Format,
     ) -> Result<Prepared<'c>, RenderError> {
         // The last frame's commands, staging and imports are free again.
@@ -735,16 +713,11 @@ impl Renderer {
         };
         let pipeline = self.pipeline(format, false)?;
         // The pointer only makes sense on a picture.
-        let pointer = match (cursor, &source) {
-            (
-                Some(c),
-                Source::Cpu | Source::Shared(_) | Source::Foreign(_) | Source::Decoded { .. },
-            ) => {
-                let upload = self.stage_cursor(c)?;
-                let pipeline = self.pipeline(format, true)?;
-                Some((c, upload, pipeline))
-            }
-            _ => None,
+        let pointer = over.pointer.filter(|_| !matches!(source, Source::None));
+        let over = self.stage_sprites(Over { pointer, ..over })?;
+        let over_pipeline = match over.iter().any(Option::is_some) {
+            true => Some(self.pipeline(format, true)?),
+            false => None,
         };
         Ok(Prepared {
             source,
@@ -752,7 +725,8 @@ impl Renderer {
             sync,
             size,
             pipeline,
-            pointer,
+            over,
+            over_pipeline,
         })
     }
 
@@ -772,7 +746,8 @@ impl Renderer {
             sync,
             size,
             pipeline,
-            pointer,
+            over,
+            over_pipeline,
         } = frame;
         // Locked from here until the submission is queued.
         let decoded = sync.map(|s| (s, s.begin()));
@@ -781,7 +756,7 @@ impl Renderer {
             decoded.map(|(_, a)| a),
             (size, colour),
             pipeline,
-            pointer,
+            (&over, over_pipeline),
             target,
             wait,
             signal,
@@ -806,7 +781,7 @@ impl Renderer {
         decoded: Option<fernsicht_codec::VkAccess>,
         (size, colour): ((u32, u32), Colour),
         pipeline: vk::Pipeline,
-        pointer: Option<(&CursorOverlay, bool, vk::Pipeline)>,
+        (over, over_pipeline): (&[Option<Draw>; SPRITES], Option<vk::Pipeline>),
         target: &Target,
         wait: Option<vk::Semaphore>,
         signal: Option<vk::Semaphore>,
@@ -1006,58 +981,8 @@ impl Renderer {
                 _ => {}
             }
 
-            if let Some((_, true, _)) = pointer {
-                let tex = self.cursor.as_ref().expect("staged");
-                let to_dst = barrier(
-                    tex.image,
-                    vk::ImageLayout::UNDEFINED,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    vk::AccessFlags::empty(),
-                    vk::AccessFlags::TRANSFER_WRITE,
-                );
-                d.cmd_pipeline_barrier(
-                    cmd,
-                    vk::PipelineStageFlags::TOP_OF_PIPE,
-                    vk::PipelineStageFlags::TRANSFER,
-                    vk::DependencyFlags::empty(),
-                    &[],
-                    &[],
-                    &[to_dst],
-                );
-                let copy = vk::BufferImageCopy::default()
-                    .image_subresource(
-                        vk::ImageSubresourceLayers::default()
-                            .aspect_mask(vk::ImageAspectFlags::COLOR)
-                            .layer_count(1),
-                    )
-                    .image_extent(vk::Extent3D {
-                        width: tex.width,
-                        height: tex.height,
-                        depth: 1,
-                    });
-                d.cmd_copy_buffer_to_image(
-                    cmd,
-                    tex.staging,
-                    tex.image,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    &[copy],
-                );
-                let to_read = barrier(
-                    tex.image,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                    vk::AccessFlags::TRANSFER_WRITE,
-                    vk::AccessFlags::SHADER_READ,
-                );
-                d.cmd_pipeline_barrier(
-                    cmd,
-                    vk::PipelineStageFlags::TRANSFER,
-                    vk::PipelineStageFlags::FRAGMENT_SHADER,
-                    vk::DependencyFlags::empty(),
-                    &[],
-                    &[],
-                    &[to_read],
-                );
+            for sprite in over.iter().flatten().filter(|o| o.upload) {
+                self.record_upload(cmd, sprite.slot);
             }
 
             // Source stage = the stage the acquire semaphore is waited at:
@@ -1099,63 +1024,27 @@ impl Renderer {
                     .layer_count(1)
                     .color_attachments(&attachments),
             );
+            let window = (target.extent.width, target.extent.height);
+            d.cmd_set_viewport(
+                cmd,
+                0,
+                &[vk::Viewport {
+                    x: 0.0,
+                    y: 0.0,
+                    width: window.0 as f32,
+                    height: window.1 as f32,
+                    min_depth: 0.0,
+                    max_depth: 1.0,
+                }],
+            );
+            d.cmd_set_scissor(cmd, 0, &[area]);
+            let video = letterbox(size, window);
             if let Some(set) = set {
-                d.cmd_set_viewport(
-                    cmd,
-                    0,
-                    &[vk::Viewport {
-                        x: 0.0,
-                        y: 0.0,
-                        width: target.extent.width as f32,
-                        height: target.extent.height as f32,
-                        min_depth: 0.0,
-                        max_depth: 1.0,
-                    }],
-                );
-                d.cmd_set_scissor(cmd, 0, &[area]);
-                d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
-                d.cmd_bind_descriptor_sets(
-                    cmd,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    self.pipeline_layout,
-                    0,
-                    &[set],
-                    &[],
-                );
-                let [sx, sy] = letterbox(size, (target.extent.width, target.extent.height));
-                d.cmd_push_constants(
-                    cmd,
-                    self.pipeline_layout,
-                    vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-                    0,
-                    &video_push([sx, sy], crop, &colour),
-                );
-                d.cmd_draw(cmd, 4, 1, 0, 0);
-
-                if let (Some((c, _, cursor_pipeline)), Some(tex)) = (pointer, &self.cursor) {
-                    let rect = cursor_rect(
-                        [sx, sy],
-                        (c.x, c.y),
-                        (tex.width, tex.height),
-                        (c.screen_width, c.screen_height),
-                    );
-                    d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, cursor_pipeline);
-                    d.cmd_bind_descriptor_sets(
-                        cmd,
-                        vk::PipelineBindPoint::GRAPHICS,
-                        self.pipeline_layout,
-                        0,
-                        &[tex.set],
-                        &[],
-                    );
-                    d.cmd_push_constants(
-                        cmd,
-                        self.pipeline_layout,
-                        vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
-                        0,
-                        &cursor_push(rect),
-                    );
-                    d.cmd_draw(cmd, 4, 1, 0, 0);
+                self.record_quad(cmd, pipeline, set, &video_push(video, crop, &colour));
+            }
+            if let Some(pipeline) = over_pipeline {
+                for draw in over.iter().flatten() {
+                    self.record_sprite(cmd, pipeline, draw, video, window);
                 }
             }
             d.cmd_end_rendering(cmd);
@@ -1222,6 +1111,40 @@ impl Renderer {
                 .map_err(RenderError::Other)?;
         }
         Ok(())
+    }
+
+    /// Draws one quad sampling `set`.
+    ///
+    /// # Safety
+    /// Inside a rendering scope of `cmd`, with viewport and scissor set.
+    unsafe fn record_quad(
+        &self,
+        cmd: vk::CommandBuffer,
+        pipeline: vk::Pipeline,
+        set: vk::DescriptorSet,
+        push: &[u8],
+    ) {
+        let d = &self.gpu.device;
+        // SAFETY: the caller's; pipeline, layout and set are ours.
+        unsafe {
+            d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
+            d.cmd_bind_descriptor_sets(
+                cmd,
+                vk::PipelineBindPoint::GRAPHICS,
+                self.pipeline_layout,
+                0,
+                &[set],
+                &[],
+            );
+            d.cmd_push_constants(
+                cmd,
+                self.pipeline_layout,
+                vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                0,
+                push,
+            );
+            d.cmd_draw(cmd, 4, 1, 0, 0);
+        }
     }
 
     /// Views of an image of the Vulkan decoder, made once per image of a
@@ -1317,7 +1240,7 @@ impl Renderer {
     pub fn render_to_rgba(
         &mut self,
         picture: Option<&Picture<'_>>,
-        cursor: Option<&CursorOverlay>,
+        over: Over<'_>,
         width: u32,
         height: u32,
     ) -> Result<Vec<u8>, RenderError> {
@@ -1363,7 +1286,7 @@ impl Renderer {
             extent: vk::Extent2D { width, height },
             final_layout: vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
         };
-        self.render(picture, cursor, &target, None, None, |d, cmd| {
+        self.render(picture, over, &target, None, None, |d, cmd| {
             let copy = vk::BufferImageCopy::default()
                 .image_subresource(
                     vk::ImageSubresourceLayers::default()
@@ -1424,77 +1347,6 @@ impl Renderer {
         }
     }
 
-    /// Makes `c`'s image the pointer texture; `true` when it has to be
-    /// copied to the GPU in this frame.
-    fn stage_cursor(&mut self, c: &CursorOverlay) -> Result<bool, RenderError> {
-        let img = &c.image;
-        let (w, h) = (img.width, img.height);
-        let len = w as usize * h as usize * 4;
-        if w == 0 || h == 0 || img.pixels.len() < len {
-            return Err(RenderError::Other("broken pointer image".into()));
-        }
-        if self.cursor.as_ref().is_some_and(|t| t.serial == c.serial) {
-            return Ok(false);
-        }
-        if self
-            .cursor
-            .as_ref()
-            .is_none_or(|t| (t.width, t.height) != (w, h))
-        {
-            self.drop_cursor();
-            // BGRA in memory = DRM ARGB8888; sampled as RGBA by the shader.
-            let format = vk::Format::B8G8R8A8_UNORM;
-            let (image, memory) = import::device_image(
-                &self.gpu,
-                format,
-                w,
-                h,
-                vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED,
-            )
-            .map_err(RenderError::Other)?;
-            let view = import::view(&self.gpu, image, format).map_err(RenderError::Other)?;
-            let set = self.descriptor_set([view, view])?;
-            let (staging, staging_memory, mapped) =
-                import::host_buffer(&self.gpu, len as u64, vk::BufferUsageFlags::TRANSFER_SRC)
-                    .map_err(RenderError::Other)?;
-            self.cursor = Some(CursorTexture {
-                serial: 0,
-                width: w,
-                height: h,
-                image,
-                memory,
-                view,
-                set,
-                staging,
-                staging_memory,
-                mapped,
-            });
-        }
-        let tex = self.cursor.as_mut().expect("just created");
-        // SAFETY: the mapping holds len bytes; the GPU is idle on it.
-        unsafe { std::ptr::copy_nonoverlapping(img.pixels.as_ptr(), tex.mapped, len) };
-        tex.serial = c.serial;
-        Ok(true)
-    }
-
-    fn drop_cursor(&mut self) {
-        if let Some(t) = self.cursor.take()
-            && !self.gpu.is_lost()
-        {
-            let d = &self.gpu.device;
-            // SAFETY: idle (every frame waits), owned by us.
-            unsafe {
-                let _ = d.free_descriptor_sets(self.pool, &[t.set]);
-                d.destroy_image_view(t.view, None);
-                d.destroy_image(t.image, None);
-                d.free_memory(t.memory, None);
-                d.unmap_memory(t.staging_memory);
-                d.destroy_buffer(t.staging, None);
-                d.free_memory(t.staging_memory, None);
-            }
-        }
-    }
-
     /// Forgets imported decoder surfaces and shared memory (the decoder
     /// was replaced).
     pub fn forget_imports(&mut self) {
@@ -1519,7 +1371,9 @@ impl Drop for Renderer {
         self.gpu.wait_idle();
         self.forget_imports();
         self.drop_offscreen();
-        self.drop_cursor();
+        for slot in 0..SPRITES {
+            self.drop_sprite(slot);
+        }
         if let Some(c) = self.cpu.take() {
             self.destroy_staging(c.staging);
             self.destroy_planes(c.planes);
@@ -1552,19 +1406,6 @@ mod tests {
     #[test]
     fn shader_compiles_to_spirv() {
         assert_eq!(spirv()[0], 0x0723_0203, "SPIR-V magic");
-    }
-
-    #[test]
-    fn pointer_placement_follows_the_scaled_video() {
-        // Full-size video, screen = video: a 64×64 pointer at the top-left
-        // corner of a 640×480 screen spans x -1..-0.8, y -1..-0.733.
-        let [sx, sy, ox, oy] = cursor_rect([1.0, 1.0], (0, 0), (64, 64), (640, 480));
-        assert!((sx - 0.1).abs() < 1e-6 && (sy - 64.0 / 480.0).abs() < 1e-6);
-        assert!((ox - sx + 1.0).abs() < 1e-6 && (oy - sy + 1.0).abs() < 1e-6);
-        // Letterboxed video (half the height): the pointer shrinks with it.
-        let [_, sy2, _, oy2] = cursor_rect([1.0, 0.5], (0, 240), (64, 64), (640, 480));
-        assert!((sy2 - sy / 2.0).abs() < 1e-6);
-        assert!((oy2 - sy2).abs() < 1e-6, "screen middle is NDC 0");
     }
 
     #[test]

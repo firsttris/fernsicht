@@ -3,8 +3,8 @@
 //!
 //! ```text
 //! browser ── GET /            ──► viewer page (web/viewer, built)
-//!         ── GET /api/info    ──► host name, pairing open?
-//!         ── POST /api/connect {pin, offer} ──► host loop: PIN, session ──► {answer}
+//!         ── GET /api/info    ──► host name, pairing open? in use?
+//!         ── POST /api/connect {pin, offer, takeOver} ──► host loop: PIN, session ──► {answer}
 //!         ◄═ WebRTC (UDP) ═══ H.264 video, Opus sound, data channel:
 //!                              pointer (proto packets) and stats → browser,
 //!                              mouse and keyboard (JSON) → host
@@ -80,6 +80,8 @@ pub(crate) struct WebRequest {
     pub browser: SocketAddr,
     /// Our address on the browser's network: the WebRTC candidate.
     pub local_ip: IpAddr,
+    /// Its user agreed to end the session that runs.
+    pub take_over: bool,
     pub reply: Sender<Result<WebAccepted, WebError>>,
 }
 
@@ -97,6 +99,8 @@ pub(crate) enum WebError {
     WrongPin,
     PairingClosed,
     TooManyAttempts,
+    /// Another device's session runs, and the page did not say to end it.
+    Busy,
     /// The session could not start (screen, GPU, WebRTC).
     Failed,
     /// The request named another machine (DNS rebinding).

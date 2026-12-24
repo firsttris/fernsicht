@@ -106,7 +106,7 @@ function HostForm({ host }: { host: HostInfo }) {
         if (!valid || busy) return;
         setBusy(true);
         setError(null);
-        void connect(pin, host.name).then((r) => {
+        void connect(pin, host.name, host.busy).then((r) => {
           if ("session" in r) {
             void navigate({
               to: "/session/$deviceId",
@@ -140,6 +140,12 @@ function HostForm({ host }: { host: HostInfo }) {
 
       <ModeChoice mode={mode} onChange={setMode} />
 
+      {host.busy && (
+        <p role="status" className="m-0 leading-normal">
+          {host.name} ist gerade in Benutzung. Übernimmst du, endet die laufende Sitzung.
+        </p>
+      )}
+
       {error && (
         <p role="alert" className="m-0 leading-normal text-muted-foreground">
           {error}
@@ -147,7 +153,7 @@ function HostForm({ host }: { host: HostInfo }) {
       )}
 
       <Button type="submit" size="lg" disabled={!valid || busy}>
-        {busy ? "Verbinde …" : "Verbinden"}
+        {busy ? "Verbinde …" : host.busy ? "Übernehmen" : "Verbinden"}
         <ArrowRight size={14} strokeWidth={2.2} />
       </Button>
 

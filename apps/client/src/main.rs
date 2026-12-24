@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use clap::Parser;
-use fernsicht_client::discover::{broadcast_targets, discover};
+use fernsicht_client::discover::{broadcast_targets, discover, paired_targets};
 use fernsicht_client::{
     AppLine, AudioOutput, ClientConfig, ClientSecurity, CodecChoice, DEFAULT_PORT, DecoderChoice,
     Failure, FailureCode, Identity, OverlayOutput, Peer, RunSummary, Trusted, default_state_dir,
@@ -102,6 +102,9 @@ struct Args {
     /// smooth instead of sharp, and no bitrate bursts. Good on Wi-Fi.
     #[arg(long)]
     smooth: bool,
+    /// If another device uses the host, end its session.
+    #[arg(long)]
+    take_over: bool,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -200,14 +203,7 @@ fn manage(command: Command, dir: &std::path::Path) -> anyhow::Result<()> {
                         .map_err(|_| anyhow::anyhow!("not an address: {t}"))?,
                 );
             }
-            // Paired hosts directly, too: that also works where broadcasts
-            // do not get through.
-            targets.extend(
-                hosts
-                    .peers
-                    .iter()
-                    .filter_map(|p| p.address.as_deref()?.parse::<SocketAddr>().ok()),
-            );
+            targets.extend(paired_targets(&hosts));
             let found = discover(&targets, Duration::from_secs_f64(wait.clamp(0.1, 30.0)))?;
             if found.is_empty() {
                 println!("No hosts found.");
@@ -314,6 +310,11 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
     fernsicht_core::signal::stop_on_signals(stop.clone())?;
     let (commands_tx, commands) = crossbeam_channel::unbounded();
     if args.app {
+        cfg.hud.on_away(|away| {
+            if let Ok(line) = serde_json::to_string(&AppLine::Away { away }) {
+                println!("{line}");
+            }
+        });
         read_app_commands(stop.clone(), &cfg, commands_tx);
     } else {
         drop(commands_tx);
@@ -332,6 +333,8 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
             window::run(
                 cfg,
                 window::Options {
+                    title: host.name.clone(),
+                    state_file: fernsicht_client::window_state::file(dir),
                     send_input: !args.view_only,
                     gaming: args.gaming,
                     gamepads: !args.view_only && !args.no_gamepad,
@@ -358,6 +361,9 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
     print_summary(&s);
     Ok(())
 }
+
+/// Long enough for a host that restarts or a laptop looking for its Wi-Fi.
+const RECONNECT_FOR: Duration = Duration::from_secs(120);
 
 /// The session `args` ask for with the paired `host`.
 fn session_config(args: &Args, wanted: &str, host: &Peer, identity: Identity) -> ClientConfig {
@@ -387,6 +393,8 @@ fn session_config(args: &Args, wanted: &str, host: &Peer, identity: Identity) ->
         } else {
             OverlayOutput::Text
         },
+        take_over: args.take_over,
+        reconnect_for: Some(RECONNECT_FOR),
         render_node: args.render_node.clone(),
         decoder: match args.decoder {
             DecoderArg::Auto => DecoderChoice::Auto,
@@ -517,7 +525,19 @@ enum AppCommand {
 }
 
 #[cfg(feature = "window")]
+mod awake;
+
+#[cfg(feature = "window")]
+mod panels;
+
+#[cfg(feature = "window")]
 mod shortcuts;
+
+#[cfg(feature = "window")]
+mod toolbar;
+
+#[cfg(feature = "window")]
+mod wayland;
 
 #[cfg(feature = "window")]
 mod window;

@@ -15,6 +15,10 @@ active: boolean, deviceId?: string | null, deviceName?: string | null,
  */
 stats?: AppStats | null, 
 /**
+ * The host went away; the client tries to get it back.
+ */
+away: boolean, 
+/**
  * Why it ended, if it failed.
  */
 error?: Failure | null, };
