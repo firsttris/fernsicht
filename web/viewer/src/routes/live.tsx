@@ -48,6 +48,7 @@ import {
 import { BACKSPACE, ENTER, diffText, guessLayout, tapKey, typeText } from "../lib/textkeys";
 import { NO_ZOOM, type TouchMode, type Zoom, createTouchController } from "../lib/touch";
 import { keysGoToHost, linuxKeyCode } from "../lib/keys";
+import { t } from "../strings";
 
 export function LiveSessionPage({
   session,
@@ -109,8 +110,8 @@ export function LiveSessionPage({
   if (phase === "ended") {
     return (
       <SessionEnded
-        title={`Verbindung mit ${session.hostName} beendet`}
-        action="Neu verbinden"
+        title={t("Verbindung mit {name} beendet", { name: session.hostName })}
+        action={t("Neu verbinden")}
         onAction={onEnd}
       />
     );
@@ -164,7 +165,7 @@ export function LiveSessionPage({
           role="status"
           className="pointer-events-none absolute inset-x-0 top-1/3 mx-auto w-fit rounded-md bg-background/90 px-4 py-2 text-sm shadow-lg"
         >
-          Verbindung unterbrochen …
+          {t("Verbindung unterbrochen …")}
         </div>
       )}
     </SessionView>
@@ -521,7 +522,7 @@ export function RemoteScreen({
           playsInline
           muted={muted}
           className="h-full w-full object-contain"
-          aria-label={`Bildschirm von ${session.hostName}`}
+          aria-label={t("Bildschirm von {name}", { name: session.hostName })}
         />
         {/* Placed by the pointer effect above, not by React. */}
         <canvas
@@ -540,7 +541,7 @@ export function RemoteScreen({
             setNeedsClick(false);
           }}
         >
-          Zum Starten klicken
+          {t("Zum Starten klicken")}
         </button>
       )}
     </div>
@@ -585,7 +586,7 @@ export function TextInput({
     <input
       ref={input}
       data-keys-to-host
-      aria-label="Text an den Host"
+      aria-label={t("Text an den Host")}
       autoCapitalize="off"
       autoComplete="off"
       autoCorrect="off"

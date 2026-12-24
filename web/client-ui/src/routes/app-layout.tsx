@@ -11,6 +11,7 @@ import {
   errorText,
   thisMachineQuery,
 } from "../lib/api";
+import { t } from "../strings";
 
 const NAV = [
   { to: "/devices", label: "Geräte", icon: Monitor },
@@ -21,7 +22,7 @@ export function AppLayout() {
   return (
     <div className="flex min-h-dvh flex-wrap bg-background">
       <nav
-        aria-label="Hauptnavigation"
+        aria-label={t("Hauptnavigation")}
         className="flex max-w-[260px] min-w-[220px] flex-[1_1_240px] flex-col gap-1 border-r border-border px-3 py-4 max-md:max-w-none max-md:border-r-0 max-md:border-b"
       >
         <div className="flex items-center gap-2.5 px-2 pt-2 pb-5">
@@ -36,7 +37,7 @@ export function AppLayout() {
             activeProps={{ className: "bg-secondary font-medium !text-foreground" }}
           >
             <Icon size={16} aria-hidden />
-            {label}
+            {t(label)}
           </Link>
         ))}
         <div className="grow" />
@@ -70,7 +71,7 @@ function ThisMachineCard() {
 
   return (
     <div className="mt-4 flex flex-col gap-2 rounded-lg border border-border p-3.5">
-      <span className="text-xs text-muted-foreground">Dieser Rechner</span>
+      <span className="text-xs text-muted-foreground">{t("Dieser Rechner")}</span>
       <span className="font-mono text-lg font-medium tracking-wider">{formatDeviceId(id)}</span>
       <div className="flex items-center justify-between">
         <span className="font-mono text-muted-foreground">Code: {data.code}</span>
@@ -78,7 +79,7 @@ function ThisMachineCard() {
           variant="outline"
           size="icon"
           className="size-7"
-          aria-label={copied ? "Kopiert" : "ID und Code kopieren"}
+          aria-label={t(copied ? "Kopiert" : "ID und Code kopieren")}
           onClick={copy}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
@@ -129,22 +130,30 @@ function LocalHostCard({
 
   return (
     <div className="mt-4 flex flex-col gap-2 rounded-lg border border-border p-3.5">
-      <span className="text-xs text-muted-foreground">Dieser Rechner</span>
+      <span className="text-xs text-muted-foreground">{t("Dieser Rechner")}</span>
       <span className="text-base font-medium">{name}</span>
       {host ? (
         <>
           <span className="text-xs text-muted-foreground">
-            Host aktiv · {host.paired.length}{" "}
-            {host.paired.length === 1 ? "Gerät gekoppelt" : "Geräte gekoppelt"}
-            {host.session && ` · verbunden mit ${host.session.client}`}
+            {[
+              t("Host aktiv"),
+              t(host.paired.length === 1 ? "{n} Gerät gekoppelt" : "{n} Geräte gekoppelt", {
+                n: host.paired.length,
+              }),
+              host.session && t("verbunden mit {name}", { name: host.session.client }),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
           {showPin ? (
             <div className="flex flex-col gap-1" aria-live="polite">
-              <span className="text-xs text-muted-foreground">PIN für das neue Gerät</span>
+              <span className="text-xs text-muted-foreground">{t("PIN für das neue Gerät")}</span>
               <span className="font-mono text-2xl font-medium tracking-wider">
                 {formatPin(pin.pin)}
               </span>
-              <span className="text-xs text-muted-foreground">gilt noch {formatLeft(left)}</span>
+              <span className="text-xs text-muted-foreground">
+                {t("gilt noch {time}", { time: formatLeft(left) })}
+              </span>
             </div>
           ) : (
             <Button
@@ -153,7 +162,7 @@ function LocalHostCard({
               disabled={open.isPending}
               onClick={() => open.mutate()}
             >
-              Gerät koppeln
+              {t("Gerät koppeln")}
             </Button>
           )}
           {open.isError && (
@@ -164,17 +173,21 @@ function LocalHostCard({
         </>
       ) : service?.installed ? (
         <span className="text-xs text-muted-foreground">
-          Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host-agent
+          {t(
+            "Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host-agent",
+          )}
         </span>
       ) : service?.canInstall ? (
         <span className="text-xs text-muted-foreground">
-          Damit andere Geräte auf diesen Rechner zugreifen können, ihn freigeben. Das fragt einmal
-          nach dem Administrator-Passwort.
+          {t(
+            "Damit andere Geräte auf diesen Rechner zugreifen können, ihn freigeben. Das fragt einmal nach dem Administrator-Passwort.",
+          )}
         </span>
       ) : (
         <span className="text-xs text-muted-foreground">
-          Kein Host aktiv. Damit andere Geräte auf diesen Rechner zugreifen können, den Host
-          einrichten (docs/installation.md).
+          {t(
+            "Kein Host aktiv. Damit andere Geräte auf diesen Rechner zugreifen können, den Host einrichten (docs/installation.md).",
+          )}
         </span>
       )}
       {service && <ShareControls service={service} />}
@@ -207,23 +220,25 @@ function ShareControls({ service }: { service: HostService }) {
     <>
       {!service.installed && service.canInstall && (
         <Button size="sm" disabled={busy} onClick={() => share.mutate()}>
-          {share.isPending ? "Wird eingerichtet …" : "Diesen Rechner freigeben"}
+          {t(share.isPending ? "Wird eingerichtet …" : "Diesen Rechner freigeben")}
         </Button>
       )}
       {outdated && (
         <Button size="sm" variant="outline" disabled={busy} onClick={() => share.mutate()}>
-          {share.isPending ? "Wird aktualisiert …" : `Host aktualisieren auf ${service.bundled}`}
+          {share.isPending
+            ? t("Wird aktualisiert …")
+            : t("Host aktualisieren auf {version}", { version: service.bundled ?? "" })}
         </Button>
       )}
       {service.installed &&
         (sure ? (
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-muted-foreground">Freigabe beenden?</span>
+            <span className="text-muted-foreground">{t("Freigabe beenden?")}</span>
             <Button size="sm" variant="outline" onClick={() => setSure(false)}>
-              Nein
+              {t("Nein")}
             </Button>
             <Button size="sm" variant="destructive" disabled={busy} onClick={() => stop.mutate()}>
-              Beenden
+              {t("Beenden")}
             </Button>
           </div>
         ) : (
@@ -232,7 +247,7 @@ function ShareControls({ service }: { service: HostService }) {
             className="cursor-pointer self-start border-0 bg-transparent p-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
             onClick={() => setSure(true)}
           >
-            Freigabe beenden
+            {t("Freigabe beenden")}
           </button>
         ))}
       {error && (

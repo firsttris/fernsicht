@@ -3,8 +3,9 @@
  * WebRTC session with the PIN it shows. Without a host (development
  * server, the demo) there is no `/api`, and the viewer shows the demo.
  */
-import { PAIRING_ERROR_TEXT, type SessionStats } from "@fernsicht/ui";
+import type { SessionStats } from "@fernsicht/ui";
 
+import { type Text, t } from "../strings";
 import type { Connected } from "./bindings/Connected";
 import type { FromBrowser } from "./bindings/FromBrowser";
 import type { Info } from "./bindings/Info";
@@ -38,10 +39,12 @@ export type ConnectErrorCode = WebError | "unreachable";
 
 /** Each refusal in words; a `Record` so that a new code the host learns
  * does not typecheck until it has words here. */
-const CONNECT_ERROR_TEXT: Record<ConnectErrorCode, string> = {
-  ...PAIRING_ERROR_TEXT,
+const CONNECT_ERROR_TEXT: Record<ConnectErrorCode, Text> = {
+  "wrong-pin": "Falsche PIN.",
+  "too-many-attempts": "Zu viele falsche PINs. Am Host die Kopplung neu öffnen.",
   // A browser user has no app here that explains it.
-  "pairing-closed": `${PAIRING_ERROR_TEXT["pairing-closed"]} Dort in der Fernsicht-App „Gerät koppeln“ wählen und die neue PIN eingeben.`,
+  "pairing-closed":
+    "Am Host ist gerade keine Kopplung offen. Dort in der Fernsicht-App „Gerät koppeln“ wählen und die neue PIN eingeben.",
   unreachable: "Der Host antwortet nicht.",
   busy: "Gerade hat sich ein anderes Gerät mit diesem Host verbunden. Zum Übernehmen am Host „Gerät koppeln“ wählen und die neue PIN eingeben.",
   failed: "Die Sitzung konnte nicht starten. Details stehen im Log des Hosts.",
@@ -59,7 +62,7 @@ const isConnectErrorCode = (v: unknown): v is ConnectErrorCode =>
 export type ConnectResult = { session: LiveSession } | { error: ConnectErrorCode };
 
 export function connectErrorText(code: ConnectErrorCode): string {
-  return CONNECT_ERROR_TEXT[code];
+  return t(CONNECT_ERROR_TEXT[code]);
 }
 
 /** The host's answer to a connect, if it is one. */

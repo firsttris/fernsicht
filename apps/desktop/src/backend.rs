@@ -63,6 +63,17 @@ pub struct StreamSettings {
     pub smooth: bool,
     /// End another device's session with the host.
     pub take_over: bool,
+    /// What the video window speaks; the system's language if left out.
+    pub language: Option<LanguageSetting>,
+}
+
+/// A language of the interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[derive(ts_rs::TS)]
+pub enum LanguageSetting {
+    De,
+    En,
 }
 
 /// The settings page's video codec choice.
@@ -112,6 +123,13 @@ impl StreamSettings {
         }
         if self.take_over {
             a.push("--take-over".into());
+        }
+        if let Some(language) = self.language {
+            let language = match language {
+                LanguageSetting::De => "de",
+                LanguageSetting::En => "en",
+            };
+            a.extend(["--language".into(), language.into()]);
         }
         a
     }
@@ -656,6 +674,7 @@ mod tests {
             codec: CodecSetting::Hevc,
             smooth: true,
             take_over: true,
+            language: Some(LanguageSetting::En),
         };
         assert_eq!(
             s.args(),
@@ -672,7 +691,9 @@ mod tests {
                 "hevc",
                 "--gaming",
                 "--smooth",
-                "--take-over"
+                "--take-over",
+                "--language",
+                "en"
             ]
         );
         // Half a size is no size.

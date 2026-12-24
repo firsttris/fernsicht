@@ -176,8 +176,8 @@ keyframe does not fill the slowest link's queue either.
 ## How to measure
 
 - **Overlay:** The overlay in the app and the browser shows glass-to-glass
-  and the individual stages ("Capture", "Encode", "Netz" (network),
-  "Decode", "Anzeige" (display)) every second.
+  and the individual stages ("Capture", "Encode", "Network",
+  "Decode", "Display") every second.
 - **Measuring:** always at the same resolution, frame rate and network,
   before and after.
 - **Without a screen:** `fernsicht-client <host> --headless --duration 10`

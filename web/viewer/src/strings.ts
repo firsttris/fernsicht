@@ -1,0 +1,61 @@
+import { type PlainText, translator } from "@fernsicht/ui";
+
+/** The English for the viewer's German texts. */
+const ENGLISH = {
+  // Connect
+  Modus: "Mode",
+  "Mit {name} verbinden": "Connect to {name}",
+  "Am Host in der Fernsicht-App unter „Dieser Rechner“ auf „Gerät koppeln“ klicken (oder dort {command} ausführen) und die PIN hier eingeben.":
+    "On the host, click “Pair device” under “This computer” in the Fernsicht app (or run {command} there) and enter the PIN here.",
+  "Am Host ist gerade keine Kopplung offen: dort zuerst „Gerät koppeln“ wählen.":
+    "Pairing is not open on the host right now: choose “Pair device” there first.",
+  "{name} ist gerade in Benutzung. Übernimmst du, endet die laufende Sitzung.":
+    "{name} is in use right now. If you take over, the running session ends.",
+  "Verbinde …": "Connecting …",
+  Verbinden: "Connect",
+  Übernehmen: "Take over",
+  "Bild, Ton und Eingaben laufen verschlüsselt (WebRTC). Die PIN gilt einmal. Für die niedrigste Latenz nutze die Desktop-App.":
+    "Picture, sound and input are encrypted (WebRTC). The PIN works once. For the lowest latency use the desktop app.",
+  "Systemtasten und Spielmaus freischalten": "Unlock system keys and the game mouse",
+  "Diese Seite kommt über einfaches HTTP. Dann gibt der Browser Alt+Tab und die Super-Taste im Vollbild nicht an den Host weiter und liefert in Spielen keine rohen Mausbewegungen. So geht es trotzdem: {flag} in die Adresszeile kopieren, dort {origin} eintragen, „Enabled“ wählen und den Browser neu starten.":
+    "This page comes over plain HTTP. The browser then does not pass Alt+Tab and the Super key on to the host in fullscreen and gives games no raw mouse movement. To get them anyway: copy {flag} into the address bar, enter {origin} there, choose “Enabled” and restart the browser.",
+  "Mit einem Rechner verbinden": "Connect to a computer",
+  "Direkt im Browser, ohne Installation. Die ID und den Code findest du auf dem Zielrechner.":
+    "Right in the browser, nothing to install. The ID and the code are on the other computer.",
+  "Einmal-Code": "One-time code",
+  "Ende-zu-Ende verschlüsselt. Der Zielrechner muss die Verbindung bestätigen. Für die niedrigste Latenz nutze die Desktop-App.":
+    "End-to-end encrypted. The other computer has to confirm the connection. For the lowest latency use the desktop app.",
+
+  // Session
+  "Verbindung mit {name} beendet": "Connection to {name} ended",
+  "Neu verbinden": "Connect again",
+  "Verbindung unterbrochen …": "Connection interrupted …",
+  "Bildschirm von {name}": "Screen of {name}",
+  "Zum Starten klicken": "Click to start",
+  "Text an den Host": "Text for the host",
+
+  // Failures
+  "Falsche PIN.": "Wrong PIN.",
+  "Zu viele falsche PINs. Am Host die Kopplung neu öffnen.":
+    "Too many wrong PINs. Open pairing on the host again.",
+  "Am Host ist gerade keine Kopplung offen. Dort in der Fernsicht-App „Gerät koppeln“ wählen und die neue PIN eingeben.":
+    "Pairing is not open on the host right now. Choose “Pair device” in the Fernsicht app there and enter the new PIN.",
+  "Der Host antwortet nicht.": "The host does not answer.",
+  "Gerade hat sich ein anderes Gerät mit diesem Host verbunden. Zum Übernehmen am Host „Gerät koppeln“ wählen und die neue PIN eingeben.":
+    "Another device has just connected to this host. To take over, choose “Pair device” on the host and enter the new PIN.",
+  "Die Sitzung konnte nicht starten. Details stehen im Log des Hosts.":
+    "The session could not start. The host's log has the details.",
+  "Der Host antwortet nur unter seiner Adresse oder seinem Namen. Bitte die Seite darüber öffnen.":
+    "The host answers only at its address or its name. Please open the page that way.",
+  "Diese Anfrage kam nicht von der Seite des Hosts.":
+    "This request did not come from the host's page.",
+  "Der Host hat die Anfrage nicht verstanden. Bitte die Seite neu laden.":
+    "The host did not understand the request. Please reload the page.",
+  "Der Host kennt diese Adresse nicht. Bitte die Seite neu laden.":
+    "The host does not know this address. Please reload the page.",
+} as const;
+
+/** A German text of the viewer that takes no values. */
+export type Text = PlainText<typeof ENGLISH>;
+
+export const { t, rich } = translator(ENGLISH);

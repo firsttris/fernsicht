@@ -1,3 +1,4 @@
+import { LanguageRoot } from "@fernsicht/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
@@ -8,8 +9,10 @@ import { createViewerRouter } from "./router";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <QueryClientProvider client={new QueryClient()}>
-      <RouterProvider router={createViewerRouter()} />
-    </QueryClientProvider>
+    <LanguageRoot>
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={createViewerRouter()} />
+      </QueryClientProvider>
+    </LanguageRoot>
   </StrictMode>,
 );

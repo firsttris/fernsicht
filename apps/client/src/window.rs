@@ -10,6 +10,7 @@ use fernsicht_client::window_state::{self, Shape, WindowState};
 use fernsicht_client::{
     ClientConfig, InputEvent, InputHandle, PresenterFactory, RunSummary, buttons, run_with,
 };
+use fernsicht_core::Language;
 use fernsicht_render::vulkan::Prefer;
 use fernsicht_render::vulkan::window::WindowPresenter;
 use fernsicht_render::{Presenter, overlay};
@@ -45,6 +46,8 @@ enum UserEvent {
 pub struct Options {
     /// The host's name.
     pub title: String,
+    /// What the toolbar and its notices speak.
+    pub language: Language,
     /// Where the window's size is kept from one session to the next.
     pub state_file: std::path::PathBuf,
     /// Mouse, keyboard and gamepads go to the host (not view-only).
@@ -108,6 +111,7 @@ struct App {
     state: WindowState,
     /// The host's name.
     title: String,
+    language: Language,
     toolbar: Toolbar,
     /// Where the pointer was last, in the window.
     pointer_at: (f64, f64),
@@ -625,6 +629,7 @@ pub fn run(
         shown_pointer: None,
         state: opened,
         title: options.title,
+        language: options.language,
         toolbar: Toolbar::Closed,
         pointer_at: (0.0, 0.0),
         shown: Shown::default(),

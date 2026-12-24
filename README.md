@@ -27,7 +27,7 @@ AMD, Intel and NVIDIA, Wayland and X11, AV1, HEVC and H.264 in hardware, end-to-
 
 🤖 **Let an agent set it up**: give Claude Code or another coding agent this repository and SSH access to your computer, see [Quick start](#quick-start)
 
-<sub>Deutsch: Fernsicht streamt den Linux-Desktop oder Spiele mit rund 10 ms Latenz im LAN auf einen anderen Rechner, ein Handy oder in den Browser, selbst gehostet und Ende-zu-Ende-verschlüsselt. Die Oberfläche der App ist auf Deutsch, die [Dokumentation](https://firsttris.github.io/fernsicht/) auf Englisch.</sub>
+<sub>Deutsch: Fernsicht streamt den Linux-Desktop oder Spiele mit rund 10 ms Latenz im LAN auf einen anderen Rechner, ein Handy oder in den Browser, selbst gehostet und Ende-zu-Ende-verschlüsselt. Die Oberfläche gibt es auf Deutsch und Englisch, die [Dokumentation](https://firsttris.github.io/fernsicht/) auf Englisch.</sub>
 
 </div>
 
@@ -150,7 +150,7 @@ Pick the way that suits your computers:
 - **AppImage:** download `Fernsicht-<version>-x86_64.AppImage` from the
   [latest release](https://github.com/firsttris/fernsicht/releases/latest), `chmod +x` it and start it on **both**
   computers. On the one to control, click “Diesen Rechner freigeben” (share this computer) under “Dieser Rechner”;
-  on the other, pair with the PIN and click **Desktop** or **Gaming**. The app's interface is in German for now.
+  on the other, pair with the PIN and click **Desktop** or **Gaming**. The interface speaks German and English.
   Details: [With the AppImage](https://firsttris.github.io/fernsicht/installation.html#with-the-appimage-recommended).
 - **On a server, over SSH:** the host alone, in one command, then `sudo fernsicht-host-agent pair` and
   `http://<server>:47800` in a browser:

@@ -5,6 +5,8 @@
  * typecheck tells.
  */
 
+import type { Text } from "./strings";
+
 export type SessionMode = "desktop" | "gaming";
 
 export interface Device {
@@ -27,10 +29,10 @@ export interface Device {
   address?: string | null;
 }
 
-/** Mirrors `fernsicht_core::latency::Stage`, in pipeline order. */
+/** Mirrors `fernsicht_core::latency::Stage` (labels are texts of `strings.ts`), in pipeline order. */
 export type Stage = "capture" | "encode" | "network" | "decode" | "present";
 
-export const STAGES: { key: Stage; label: string; color: string }[] = [
+export const STAGES: { key: Stage; label: Text; color: string }[] = [
   { key: "capture", label: "Capture", color: "bg-stage-capture" },
   { key: "encode", label: "Encode", color: "bg-stage-encode" },
   { key: "network", label: "Netz", color: "bg-stage-network" },

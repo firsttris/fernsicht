@@ -267,9 +267,9 @@ pub(crate) fn resolve_file(root: &Path, url_path: &str) -> Option<PathBuf> {
 fn serve_file(root: Option<&Path>, path: &str) -> Response {
     let Some(file) = root.and_then(|r| resolve_file(r, path)) else {
         let msg = if root.is_none() {
-            "Der Web-Viewer ist auf diesem Host nicht installiert (--web-root)."
+            "The web viewer is not installed on this host (--web-root)."
         } else {
-            "Nicht gefunden."
+            "Not found."
         };
         return Response::new(404, "text/plain; charset=utf-8", msg.as_bytes().to_vec());
     };

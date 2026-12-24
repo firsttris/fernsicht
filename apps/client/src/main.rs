@@ -10,7 +10,8 @@ use fernsicht_client::{
     Failure, FailureCode, Identity, OverlayOutput, Peer, RunSummary, Trusted, default_state_dir,
     failure_of, find_host, pair, printable, remember_address, run, with_default_port,
 };
-use fernsicht_render::overlay::ms;
+use fernsicht_core::Language;
+use fernsicht_render::overlay;
 
 /// Fernsicht client: shows the host's screen in a window (build feature
 /// "window"; Ctrl+Alt+Shift+Q closes, Ctrl+Alt+Shift+F toggles fullscreen,
@@ -105,6 +106,10 @@ struct Args {
     /// If another device uses the host, end its session.
     #[arg(long)]
     take_over: bool,
+    /// The video window's language (default: the system's; English unless
+    /// that is German).
+    #[arg(long, value_enum)]
+    language: Option<LanguageArg>,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -255,6 +260,12 @@ enum DecoderArg {
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug)]
+enum LanguageArg {
+    De,
+    En,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug)]
 enum CodecArg {
     Auto,
     H264,
@@ -334,6 +345,11 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
                 cfg,
                 window::Options {
                     title: host.name.clone(),
+                    language: match args.language {
+                        Some(LanguageArg::De) => Language::German,
+                        Some(LanguageArg::En) => Language::English,
+                        None => Language::of_environment(),
+                    },
                     state_file: fernsicht_client::window_state::file(dir),
                     send_input: !args.view_only,
                     gaming: args.gaming,
@@ -462,6 +478,7 @@ fn read_app_commands(
 }
 
 fn print_summary(s: &RunSummary) {
+    let ms = |us| overlay::ms(us, Language::English);
     println!();
     println!("── Summary ──");
     if let Some(decoder) = s.decoder {

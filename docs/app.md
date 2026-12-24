@@ -2,8 +2,8 @@
 
 The Fernsicht app lists the computers in your network, pairs with them and starts sessions. The
 picture opens in its own window (Vulkan); the app shows the session's controls and the latency
-overlay next to it. The interface is in German for now; the labels below are given in German with
-their meaning.
+overlay next to it. The interface is German on a German system and English everywhere else, or what
+you choose under Settings → Language. The labels below are the German ones with their meaning.
 
 Install it as described in the [installation guide](installation.md). On a computer you also want
 to control, the app sets up the host service as well (“Diesen Rechner freigeben”).
@@ -198,6 +198,11 @@ host service has; a host without it makes an Xbox pad as before (its log says so
 | “Bitrate” | “Automatisch” (chosen by the host for the size: about 20 Mbit/s for 1080p60, 36 for 1440p60) or 10–80 Mbit/s. An upper bound: the host lowers it by itself on congestion |
 | “Videoformat” (video format) | “Automatisch” (the best both computers do in hardware: AV1, then HEVC, then H.264), AV1, HEVC, H.264 ([codecs](video.md#codecs)) |
 | “Nach Verlusten” (after losses) | “Scharf” (sharp: the host sends a keyframe, the picture waits one round trip and is sharp again) or “Flüssig” (smooth: the picture goes on and mends itself within half a second; NVIDIA hosts only, others stay sharp) ([intra refresh](video.md#conversion-and-encoding)) |
+
+Below them, “Sprache” (language) sets what the app speaks: “Wie das System” (as the system), Deutsch or
+English. It changes at once; the video window follows with the next session. The command-line client
+takes `--language de|en`, else the system's language (`LC_ALL`, `LC_MESSAGES`, `LANG`). A browser session
+speaks the browser's language.
 
 With a host on this computer there is one more section, “Dieser Rechner als Host” (this computer as
 host): “Grafikkarte während Sitzungen hochtakten” (raise the GPU's clocks during sessions). Between

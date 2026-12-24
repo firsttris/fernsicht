@@ -226,7 +226,7 @@ fn a_browser_gets_picture_sound_and_pointer_and_types() {
     }
     let stats = seen.stats.unwrap();
     assert!(stats["fps"].as_f64().unwrap() > 10.0, "{stats}");
-    assert_eq!(stats["codec"], "Synthetisch");
+    assert_eq!(stats["codec"], "Synthetic");
     assert_eq!(
         *recorder.0.lock().unwrap(),
         [

@@ -249,6 +249,7 @@ describe("Web-Viewer am Host", () => {
       Array.from({ length: 17 }, (_, i) => ({ pressed: pressed && i === 0, value: 0 }));
     vi.stubGlobal("navigator", {
       ...navigator,
+      languages: navigator.languages,
       getGamepads: () => [
         { index: 0, mapping: "standard", buttons: buttons(), axes: [0, 0, 0, 0] },
       ],

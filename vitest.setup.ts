@@ -2,7 +2,15 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
-afterEach(() => cleanup());
+import { chooseLanguage } from "./web/ui/src/lib/i18n";
+
+afterEach(() => {
+  cleanup();
+  chooseLanguage(null);
+});
+
+// The tests read the German interface; jsdom's browser is English.
+Object.defineProperty(navigator, "languages", { value: ["de-DE"], configurable: true });
 
 // jsdom lacks <dialog> methods.
 HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {

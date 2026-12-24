@@ -1,0 +1,144 @@
+import { type PlainText, translator } from "@fernsicht/ui";
+
+/** The English for the app's German texts. */
+const ENGLISH = {
+  // Navigation and this computer
+  Geräte: "Devices",
+  Einstellungen: "Settings",
+  Hauptnavigation: "Main navigation",
+  "Dieser Rechner": "This computer",
+  Kopiert: "Copied",
+  "ID und Code kopieren": "Copy ID and code",
+  "Host aktiv": "Host running",
+  "{n} Gerät gekoppelt": "{n} device paired",
+  "{n} Geräte gekoppelt": "{n} devices paired",
+  "verbunden mit {name}": "connected to {name}",
+  "PIN für das neue Gerät": "PIN for the new device",
+  "gilt noch {time}": "valid for {time}",
+  "Gerät koppeln": "Pair device",
+  "Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host-agent":
+    "Sharing is set up, but the host is not running. Log: journalctl -u fernsicht-host-agent",
+  "Damit andere Geräte auf diesen Rechner zugreifen können, ihn freigeben. Das fragt einmal nach dem Administrator-Passwort.":
+    "Share this computer so that other devices can use it. This asks once for the administrator password.",
+  "Kein Host aktiv. Damit andere Geräte auf diesen Rechner zugreifen können, den Host einrichten (docs/installation.md).":
+    "No host running. Set the host up so that other devices can use this computer (docs/installation.md).",
+  "Wird eingerichtet …": "Setting up …",
+  "Diesen Rechner freigeben": "Share this computer",
+  "Wird aktualisiert …": "Updating …",
+  "Host aktualisieren auf {version}": "Update host to {version}",
+  "Freigabe beenden?": "Stop sharing?",
+  "Freigabe beenden": "Stop sharing",
+  Nein: "No",
+  Beenden: "Stop",
+
+  // Devices
+  "Rechner in deinem Netzwerk": "Computers in your network",
+  "Deine Rechner und freigegebenen Geräte": "Your computers and shared devices",
+  "Gerät hinzufügen": "Add device",
+  "Pairing kommt mit dem Rendezvous-Server": "Pairing comes with the rendezvous server",
+  Verbinden: "Connect",
+  "Geräte durchsuchen": "Search devices",
+  "Name oder Adresse suchen …": "Search name or address …",
+  "ID oder Name suchen …": "Search ID or name …",
+  Filter: "Filter",
+  Alle: "All",
+  Online: "Online",
+  Offline: "Offline",
+  "Suche Rechner im Netzwerk …": "Looking for computers in the network …",
+  "Lade Geräte …": "Loading devices …",
+  "Geräte konnten nicht geladen werden.": "The devices could not be loaded.",
+  "Kein Fernsicht-Host im Netzwerk gefunden. Läuft er auf dem anderen Rechner?":
+    "No Fernsicht host found in the network. Is it running on the other computer?",
+  "Keine Geräte gefunden.": "No devices found.",
+  "Nicht gekoppelt": "Not paired",
+  "Kopplung offen": "Pairing open",
+  "In Benutzung": "In use",
+  Koppeln: "Pair",
+  "Kopple …": "Pairing …",
+  "{name} ist offline": "{name} is offline",
+  "{name} vergessen?": "Forget {name}?",
+  Vergessen: "Forget",
+  "Gerät vergessen": "Forget device",
+  "Auf dem Host unter „Dieser Rechner“ auf „Gerät koppeln“ klicken (oder dort {command} ausführen) und die PIN hier eingeben.":
+    "On the host, click “Pair device” under “This computer” (or run {command} there) and enter the PIN here.",
+  Abbrechen: "Cancel",
+  "Mit einem Rechner verbinden": "Connect to a computer",
+  "Die ID steht auf dem Zielrechner unter „Dieser Rechner“.":
+    "The ID is on the other computer under “This computer”.",
+
+  // Session
+  "{name} ist in Benutzung": "{name} is in use",
+  Übernehmen: "Take over",
+  "Zurück zu den Geräten": "Back to the devices",
+  "Sitzung mit {name} beendet": "Session with {name} ended",
+  "Verbindung zu „{name}“ unterbrochen.": "Connection to “{name}” lost.",
+  "Die App versucht zwei Minuten lang, sie wiederherzustellen.":
+    "The app tries for two minutes to get it back.",
+  "Das Bild von „{name}“ läuft in einem eigenen Fenster.":
+    "The picture of “{name}” is in a window of its own.",
+  "Dort gehen Maus und Tastatur an den Host, im Vollbild auch die Super-Taste und Alt+Tab. Strg+Alt+Umschalt+T öffnet dort die Leiste mit Ton, Latenz, Vollbild und Trennen, ebenso der Zeiger, wenn er oben in der Mitte kurz ruht. Strg+Alt+Entf und Co. gibt es hier oben unter „Tasten senden“.":
+    "Mouse and keyboard go to the host there, in fullscreen also the Super key and Alt+Tab. Ctrl+Alt+Shift+T opens the toolbar there with sound, latency, fullscreen and disconnect, and so does the pointer when it rests at the middle of the upper edge. Ctrl+Alt+Del and the like are up here under “Send keys”.",
+
+  // Settings
+  "Gilt für die nächste Sitzung.": "Applies to the next session.",
+  Sprache: "Language",
+  "Gilt auch für das Videofenster, dort ab der nächsten Sitzung.":
+    "Also for the video window, there from the next session on.",
+  "Wie das System": "As the system",
+  "Wie der Host": "As the host",
+  Automatisch: "Automatic",
+  Auflösung: "Resolution",
+  "„Wie der Host“ streamt den Bildschirm des Hosts in seiner eigenen Größe.":
+    "“As the host” streams the host's screen in its own size.",
+  Bildrate: "Frame rate",
+  "Höher fühlt sich direkter an und braucht mehr Bitrate.":
+    "Higher feels more direct and needs more bitrate.",
+  Bitrate: "Bitrate",
+  "Obergrenze. Der Host senkt sie selbst, wenn das Netz nicht mitkommt (WLAN), und hebt sie danach wieder an.":
+    "Upper limit. The host lowers it by itself when the network cannot keep up (Wi-Fi) and raises it again afterwards.",
+  Videoformat: "Video format",
+  "AV1 und HEVC zeigen bei gleicher Bitrate ein deutlich schärferes Bild als H.264, vor allem über WLAN. „Automatisch“ nimmt das Beste, das beide Rechner in Hardware können: AV1, sonst HEVC, sonst H.264.":
+    "At the same bitrate AV1 and HEVC show a much sharper picture than H.264, above all over Wi-Fi. “Automatic” takes the best both computers do in hardware: AV1, else HEVC, else H.264.",
+  "Nach Verlusten": "After losses",
+  "Gehen über WLAN Pakete verloren, wartet das Bild normalerweise kurz auf ein frisches Vollbild und ist dann sofort scharf. „Flüssig“ lässt es weiterlaufen; verschmierte Stellen heilen in etwa einer halben Sekunde, und die Bitrate springt nicht. Wirkt bei Hosts mit NVIDIA-Grafik.":
+    "When packets get lost over Wi-Fi, the picture normally waits a moment for a fresh full frame and is sharp again at once. “Smooth” lets it go on; smeared parts heal in about half a second, and the bitrate does not jump. Works with hosts that have NVIDIA graphics.",
+  Scharf: "Sharp",
+  Flüssig: "Smooth",
+  Zurücksetzen: "Reset",
+  "Dieser Rechner als Host": "This computer as host",
+  "Grafikkarte während Sitzungen hochtakten": "Raise the graphics card's clocks during sessions",
+  "Zwischen zwei Bildern taktet die Grafikkarte herunter, und das nächste Bild braucht zum Kodieren länger. Während eine Sitzung läuft, hält der Host sie deshalb auf vollem Takt und stellt danach alles zurück. Kostet nur in Sitzungen mehr Strom. Gilt für AMD und Intel.":
+    "Between two frames the graphics card clocks down, and the next frame takes longer to encode. While a session runs, the host therefore keeps it at full clocks and restores everything afterwards. Costs more power only during sessions. For AMD and Intel.",
+  Hochtakten: "Raise clocks",
+  "Gekoppelte Geräte": "Paired devices",
+  "Diese Geräte dürfen sich mit diesem Rechner verbinden. Ein entferntes Gerät muss neu gekoppelt werden; läuft gerade eine Sitzung mit ihm, endet sie.":
+    "These devices may connect to this computer. A removed device has to be paired again; if it has a session right now, that ends.",
+  "Noch keine.": "None yet.",
+  "{name} entfernen": "Remove {name}",
+  Entfernen: "Remove",
+
+  // Failures
+  "Falsche PIN.": "Wrong PIN.",
+  "Zu viele falsche PINs. Am Host die Kopplung neu öffnen.":
+    "Too many wrong PINs. Open pairing on the host again.",
+  "Am Host ist gerade keine Kopplung offen.": "Pairing is not open on the host right now.",
+  "Der Host kennt dieses Gerät nicht mehr. Bitte neu koppeln.":
+    "The host does not know this device any more. Please pair again.",
+  "Der Host konnte die Sitzung nicht starten (kein Bild oder kein Video-Encoder). Sein Log sagt, warum.":
+    "The host could not start the session (no picture or no video encoder). Its log says why.",
+  "Ein anderes Gerät ist gerade mit diesem Host verbunden. Übernimmst du, endet dessen Sitzung.":
+    "Another device is connected to this host. If you take over, its session ends.",
+  "Keine Antwort vom Host. Läuft er, und ist die Kopplung offen?":
+    "No answer from the host. Is it running, and is pairing open?",
+  "Der Host antwortet nicht. Läuft er noch?": "The host does not answer. Is it still running?",
+  "Die Grafikkarte dieses Computers reagiert nicht mehr; die Sitzung wurde beendet.":
+    "This computer's graphics card stopped responding; the session was ended.",
+  "Abgebrochen.": "Cancelled.",
+  "Es fehlt pkexec (polkit), um als Administrator einzurichten.":
+    "pkexec (polkit) is missing to set this up as administrator.",
+} as const;
+
+/** A German text of the app that takes no values. */
+export type Text = PlainText<typeof ENGLISH>;
+
+export const { t, rich } = translator(ENGLISH);

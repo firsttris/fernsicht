@@ -291,15 +291,15 @@ fn host_and_client_binaries_pair_and_stream() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    // Overlay lines with the stage names from the UI.
+    // Overlay lines with the stage names.
     for needle in [
         "Glass-to-Glass",
         "Capture",
         "Encode",
-        "Netz",
+        "Network",
         "Decode",
-        "Anzeige",
-        "Verlust (FEC)",
+        "Display",
+        "Loss (FEC)",
         "Summary",
     ] {
         assert!(stdout.contains(needle), "missing {needle:?} in:\n{stdout}");

@@ -42,6 +42,18 @@ describe("Einstellungen", () => {
     expect(screen.getByRole("radio", { name: "60 fps" })).toBeChecked();
   });
 
+  it("speaks English when chosen, and keeps it", async () => {
+    const { user } = await renderApp("/settings");
+    await user.click(await screen.findByRole("radio", { name: "English" }));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Devices" })).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("en");
+    expect(localStorage.getItem("fernsicht.language")).toBe("en");
+    await user.click(screen.getByRole("radio", { name: "As the system" }));
+    expect(await screen.findByRole("heading", { name: "Einstellungen" })).toBeInTheDocument();
+    expect(localStorage.getItem("fernsicht.language")).toBeNull();
+  });
+
   it("survives broken or unavailable storage", () => {
     localStorage.setItem("fernsicht.settings", "{not json");
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);

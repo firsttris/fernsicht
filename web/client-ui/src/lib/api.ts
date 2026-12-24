@@ -10,12 +10,13 @@ import {
   demoThisMachine,
   type Device,
   type HostMonitors,
-  PAIRING_ERROR_TEXT,
   type SessionStats,
+  language,
 } from "@fernsicht/ui";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { queryOptions } from "@tanstack/react-query";
 
+import { type Text, t } from "../strings";
 import type { CodecSetting } from "./bindings/CodecSetting";
 import type { Device as AppDevice } from "./bindings/Device";
 import type { Failure } from "./bindings/Failure";
@@ -104,8 +105,8 @@ export const sessionQuery = (deviceId: string) =>
 
 /** How sessions look (settings page); kept in this browser profile. The
  * mode (gaming or desktop) is chosen when connecting, as is ending another
- * device's session. */
-export type StreamSettings = Omit<AppStreamSettings, "gaming" | "takeOver">;
+ * device's session; the language is the UI's. */
+export type StreamSettings = Omit<AppStreamSettings, "gaming" | "takeOver" | "language">;
 
 export const DEFAULT_SETTINGS: StreamSettings = {
   width: 0,
@@ -140,7 +141,12 @@ export function saveSettings(s: StreamSettings) {
 export const actions = {
   pair: (address: string, pin: string) => invoke<AppDevice>("pair", { address, pin }),
   connect: (id: string, gaming = false, takeOver = false) => {
-    const settings: AppStreamSettings = { ...loadSettings(), gaming, takeOver };
+    const settings: AppStreamSettings = {
+      ...loadSettings(),
+      gaming,
+      takeOver,
+      language: language(),
+    };
     return invoke<SessionState>("connect", { id, settings });
   },
   forget: (id: string) => invoke<void>("forget", { id }),
@@ -171,8 +177,10 @@ export const actions = {
 };
 
 /** Each failure in the UI's words; `null`: the message says it best. */
-const FAILURE_TEXT: Record<FailureCode, string | null> = {
-  ...PAIRING_ERROR_TEXT,
+const FAILURE_TEXT: Record<FailureCode, Text | null> = {
+  "wrong-pin": "Falsche PIN.",
+  "too-many-attempts": "Zu viele falsche PINs. Am Host die Kopplung neu öffnen.",
+  "pairing-closed": "Am Host ist gerade keine Kopplung offen.",
   "not-paired": "Der Host kennt dieses Gerät nicht mehr. Bitte neu koppeln.",
   unavailable:
     "Der Host konnte die Sitzung nicht starten (kein Bild oder kein Video-Encoder). Sein Log sagt, warum.",
@@ -196,6 +204,9 @@ export function isFailure(e: unknown): e is Failure {
 
 /** A failure (or any other error) in the UI's words. */
 export function errorText(e: unknown): string {
-  if (isFailure(e)) return FAILURE_TEXT[e.code] ?? e.message;
+  if (isFailure(e)) {
+    const text = FAILURE_TEXT[e.code];
+    return text ? t(text) : e.message;
+  }
   return e instanceof Error ? e.message : String(e);
 }

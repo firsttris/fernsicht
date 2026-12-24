@@ -105,7 +105,7 @@ fn report(title: &str, s: &RunSummary) {
         let x = s.stage(stage);
         lines.push(format!(
             "| {} | {:.2} ms | {:.2} ms |",
-            stage.label(),
+            stage.label(fernsicht_core::Language::English),
             ms(x.avg),
             ms(x.p95)
         ));

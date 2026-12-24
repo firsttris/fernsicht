@@ -1,4 +1,5 @@
 import { formatDeviceId } from "../lib/utils";
+import { t } from "../strings";
 import { Input, Label } from "./input";
 
 /** The PIN a host shows for pairing: six digits, anything else dropped. */
@@ -39,7 +40,7 @@ export function DeviceIdField({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor={id}>Geräte-ID</Label>
+      <Label htmlFor={id}>{t("Geräte-ID")}</Label>
       <Input
         id={id}
         inputMode="numeric"

@@ -39,7 +39,8 @@ comments and commit messages where it settles a detail.
   `git push git@github.com:firsttris/fernsicht.git HEAD:main` and `HEAD:ccr-a9432ae9-5iz8to`.
   Afterwards check CI.
 - **Language:** documentation, README, code comments, identifiers and commit messages in English;
-  the app's user interface stays German.
+  the user interface speaks German and English: in the code the German text is the key, its English
+  is in the package's `strings.ts`, and the video window picks with `Language::pick`.
 
 ## With every change
 

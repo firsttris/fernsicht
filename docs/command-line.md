@@ -99,9 +99,9 @@ fernsicht-client zentrale --loss 0.01 --duration 10
 The overlay in the terminal:
 
 ```text
-Glass-to-Glass 2,3 ms  (p95 3,0 ms, max 4,0 ms)
-Capture 0,7 ms · Encode 0,2 ms · Netz 1,0 ms · Decode 0,3 ms · Anzeige 0,0 ms
-Codec Synthetisch · Bildrate 60 fps · Bitrate 24 Mbit/s · Verlust (FEC) 1,0 % → 0 · RTT 0,1 ms
+Glass-to-Glass 2.3 ms  (p95 3.0 ms, max 4.0 ms)
+Capture 0.7 ms · Encode 0.2 ms · Network 1.0 ms · Decode 0.3 ms · Display 0.0 ms
+Codec Synthetic · Frame rate 60 fps · Bitrate 24 Mbit/s · Loss (FEC) 1.0 % → 0 · RTT 0.1 ms
 ```
 
 If keyframes drop (`RcvbufErrors` in `/proc/net/snmp`), raise the UDP buffers' limit (the host

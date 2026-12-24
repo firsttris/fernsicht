@@ -45,3 +45,14 @@ test.describe("Web-Viewer", () => {
     await expect(page.getByRole("button", { name: "Trennen" })).toBeInViewport();
   });
 });
+
+test.describe("in an English browser", () => {
+  test.use({ locale: "en-GB" });
+
+  test("the viewer speaks English", async ({ page }) => {
+    await page.goto(VIEWER);
+    await expect(page.getByRole("heading", { name: "Connect to a computer" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expectNoHorizontalScroll(page);
+  });
+});
