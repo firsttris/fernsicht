@@ -50,6 +50,7 @@ fernsicht-client [OPTIONS] <HOST>
 fernsicht-client discover [ADDRESS…] [--wait <s>]   # look for hosts in the local network (and at these addresses), 1.5 s
 fernsicht-client pair <HOST> <PIN> [--name <NAME>]  # pair with a host that shows a PIN; NAME is how it lists this device (default: the hostname)
 fernsicht-client hosts               # list the paired hosts
+fernsicht-client wake <HOST>         # switch on a paired host (Wake-on-LAN, see the app's page for what it needs)
 fernsicht-client forget <HOST>       # forget a paired host
 ```
 

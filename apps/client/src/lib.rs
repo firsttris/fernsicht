@@ -30,6 +30,7 @@ mod reconnect;
 mod summary;
 #[cfg(test)]
 mod tests;
+pub mod wake;
 pub mod window_state;
 
 use std::net::UdpSocket;

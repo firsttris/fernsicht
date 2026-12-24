@@ -25,6 +25,8 @@ export interface Device {
   pairing?: boolean;
   /** Someone is connected to it. */
   busy?: boolean;
+  /** Off or asleep, but Wake-on-LAN may bring it back. */
+  wakeable?: boolean;
   /** Where it answered, e.g. "192.168.178.87:47800". */
   address?: string | null;
 }

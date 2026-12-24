@@ -78,20 +78,31 @@ pub fn printable(s: &str) -> String {
         .collect()
 }
 
-/// The paired hosts with `key`'s address set to `addr`, after a session
+/// The paired hosts with `key`'s address set to `addr` (and its network
+/// card's to `mac`, where known), after a session
 /// with that address went through (the handshake proved it is the host);
 /// `None` if nothing changes. Discovery answers are not proof: anyone can
 /// answer in a host's name with its (public) key.
-pub fn remember_address(trusted: &Trusted, key: &PublicKey, addr: &str) -> Option<Trusted> {
+pub fn remember_address(
+    trusted: &Trusted,
+    key: &PublicKey,
+    addr: &str,
+    mac: Option<String>,
+) -> Option<Trusted> {
     let peer = trusted.get(key)?;
-    if peer.address.as_deref() == Some(addr) {
+    // Not seen now (another network): the one known still holds.
+    let mac = mac.or_else(|| peer.mac.clone());
+    if peer.address.as_deref() == Some(addr) && peer.mac == mac {
         return None;
     }
     let mut next = trusted.clone();
     next.peers
         .iter_mut()
         .filter(|p| p.key == *key)
-        .for_each(|p| p.address = Some(addr.to_owned()));
+        .for_each(|p| {
+            p.address = Some(addr.to_owned());
+            p.mac.clone_from(&mac);
+        });
     Some(next)
 }
 

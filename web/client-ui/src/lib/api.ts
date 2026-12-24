@@ -149,6 +149,9 @@ export const actions = {
     };
     return invoke<SessionState>("connect", { id, settings });
   },
+  /** Asks a paired host that is off or asleep to start (Wake-on-LAN). */
+  wake: (id: string) => invoke<void>("wake", { id }),
+  openReleases: () => invoke<void>("open_releases"),
   forget: (id: string) => invoke<void>("forget", { id }),
   disconnect: async () => {
     if (inApp()) await invoke("disconnect");

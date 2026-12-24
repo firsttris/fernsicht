@@ -41,6 +41,16 @@ async fn pair(backend: Shared<'_>, address: String, pin: String) -> Answer<Devic
 }
 
 #[tauri::command]
+async fn wake(backend: Shared<'_>, id: String) -> Answer<()> {
+    blocking(&backend, move |b| b.wake(&id)).await
+}
+
+#[tauri::command]
+async fn open_releases(backend: Shared<'_>) -> Answer<()> {
+    blocking(&backend, |_| fernsicht_desktop::links::open_releases()).await
+}
+
+#[tauri::command]
 async fn forget(backend: Shared<'_>, id: String) -> Answer<()> {
     blocking(&backend, move |b| b.forget(&id)).await
 }
@@ -148,6 +158,8 @@ fn main() {
         .manage(backend)
         .invoke_handler(tauri::generate_handler![
             devices,
+            wake,
+            open_releases,
             pair,
             forget,
             connect,

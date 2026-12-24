@@ -14,6 +14,7 @@ import {
   thisMachineQuery,
 } from "../lib/api";
 import { t } from "../strings";
+import { UpdateSettings } from "./updates";
 
 const SIZES = [
   { value: "host", size: [0, 0] },
@@ -149,14 +150,15 @@ export function SettingsPage() {
           </button>
         </div>
       </section>
-      <LanguageSetting />
+      <AppSettings />
       {inApp() && <HostSettings />}
     </>
   );
 }
 
-/** What the app speaks: its own choice, or as the system. */
-function LanguageSetting() {
+/** The app itself: what it speaks (its own choice, or as the system), and
+ * new versions. */
+function AppSettings() {
   return (
     <section className="flex max-w-[640px] flex-col gap-6 border-t border-border pt-6">
       <Setting
@@ -174,6 +176,16 @@ function LanguageSetting() {
           ]}
         />
       </Setting>
+      {inApp() && (
+        <Setting
+          title={t("Neue Versionen")}
+          hint={t(
+            "Fragt GitHub nach der neuesten Version, sonst nichts und niemanden. Von selbst nur, wenn du es unten einschaltest.",
+          )}
+        >
+          <UpdateSettings />
+        </Setting>
+      )}
     </section>
   );
 }

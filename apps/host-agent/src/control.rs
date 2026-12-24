@@ -374,6 +374,7 @@ mod tests {
             name: "bazzite".into(),
             key: Identity::generate().public,
             address: None,
+            mac: None,
             paired_at: 5,
         });
         HostSecurity::new(Identity::generate(), "zentrale", t, None)

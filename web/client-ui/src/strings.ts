@@ -61,6 +61,9 @@ const ENGLISH = {
   "Gerät vergessen": "Forget device",
   "Auf dem Host unter „Dieser Rechner“ auf „Gerät koppeln“ klicken (oder dort {command} ausführen) und die PIN hier eingeben.":
     "On the host, click “Pair device” under “This computer” (or run {command} there) and enter the PIN here.",
+  Aufwecken: "Wake up",
+  "Weckruf gesendet. Bis der Rechner da ist, kann es eine Minute dauern. Wake-on-LAN muss dort eingeschaltet sein.":
+    "Asked it to wake up. It can take a minute until the computer is there. Wake-on-LAN has to be switched on in it.",
   Abbrechen: "Cancel",
   "Mit einem Rechner verbinden": "Connect to a computer",
   "Die ID steht auf dem Zielrechner unter „Dieser Rechner“.":
@@ -116,6 +119,18 @@ const ENGLISH = {
   "Noch keine.": "None yet.",
   "{name} entfernen": "Remove {name}",
   Entfernen: "Remove",
+
+  // New versions
+  "Neue Versionen": "New versions",
+  "Fragt GitHub nach der neuesten Version, sonst nichts und niemanden. Von selbst nur, wenn du es unten einschaltest.":
+    "Asks GitHub for the newest version, nothing and nobody else. By itself only if you switch that on below.",
+  "Diese Version: {version}": "This version: {version}",
+  "Nach neuer Version suchen": "Look for a new version",
+  "Das ist die neueste Version.": "This is the newest version.",
+  "GitHub antwortet nicht.": "GitHub does not answer.",
+  "Bei jedem Start nachsehen": "Look at every start",
+  "Version {version} ist da.": "Version {version} is out.",
+  "Zum Download": "To the download",
 
   // Failures
   "Falsche PIN.": "Wrong PIN.",

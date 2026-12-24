@@ -652,6 +652,7 @@ fn handshake_times_outlive_a_restart_and_reset_on_pairing() {
         key: client,
         name: "bazzite".into(),
         address: None,
+        mac: None,
         paired_at: 0,
     });
     assert!(open().handshake_is_new(&client, 5));

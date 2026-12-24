@@ -208,8 +208,30 @@ function ConnectButtons({ device: d }: { device: Device }) {
           {errorText(connect.error)}
         </p>
       )}
+      {d.wakeable && <WakeButton device={d} />}
       <ForgetButton device={d} />
     </div>
+  );
+}
+
+/** Wake-on-LAN. The list shows the host online once it is up. */
+function WakeButton({ device: d }: { device: Device }) {
+  const wake = useMutation({ mutationFn: () => actions.wake(d.id) });
+  return (
+    <>
+      <Button size="sm" variant="outline" disabled={wake.isPending} onClick={() => wake.mutate()}>
+        {t("Aufwecken")}
+      </Button>
+      {(wake.isSuccess || wake.isError) && (
+        <p role="status" className="m-0 text-xs text-muted-foreground">
+          {wake.isError
+            ? errorText(wake.error)
+            : t(
+                "Weckruf gesendet. Bis der Rechner da ist, kann es eine Minute dauern. Wake-on-LAN muss dort eingeschaltet sein.",
+              )}
+        </p>
+      )}
+    </>
   );
 }
 

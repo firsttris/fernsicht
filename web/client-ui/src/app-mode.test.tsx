@@ -17,6 +17,7 @@ const backend = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
 }));
 
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.1.9" }));
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => true,
   invoke: async (cmd: string, args?: unknown) => {
@@ -48,6 +49,8 @@ vi.mock("@tauri-apps/api/core", () => ({
       case "forget":
         backend.devices = backend.devices.filter((d) => d.id !== (args as { id: string }).id);
         return null;
+      case "wake":
+      case "open_releases":
       case "set_muted":
       case "set_mode":
       case "send_keys":
@@ -98,6 +101,7 @@ const zentrale = (over: Partial<Device> = {}): Device => ({
   paired: true,
   pairing: false,
   busy: false,
+  wakeable: false,
   address: "192.168.178.87:47800",
   ...over,
 });
@@ -128,7 +132,11 @@ beforeEach(() => {
   backend.fail = {};
   backend.calls = [];
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  localStorage.removeItem("fernsicht.updates");
+});
 
 const called = (cmd: string) => backend.calls.filter(([c]) => c === cmd);
 
@@ -277,6 +285,53 @@ describe("Desktop-App", () => {
     await user.click(within(card).getByRole("button", { name: "Vergessen" }));
     expect(called("forget")).toEqual([["forget", { id: "k1" }]]);
     expect(await screen.findByText(/Kein Fernsicht-Host im Netzwerk gefunden/)).toBeInTheDocument();
+  });
+
+  it("wakes a paired computer that is off", async () => {
+    backend.devices = [zentrale({ online: false, wakeable: true })];
+    const { user } = await renderApp("/devices");
+    await user.click(await screen.findByRole("button", { name: "Aufwecken" }));
+    expect(called("wake")).toEqual([["wake", { id: "k1" }]]);
+    expect(await screen.findByText(/Weckruf gesendet/)).toBeInTheDocument();
+  });
+
+  it("does not offer to wake one whose network card is unknown", async () => {
+    backend.devices = [zentrale({ online: false })];
+    await renderApp("/devices");
+    await screen.findByText("zentrale");
+    expect(screen.queryByRole("button", { name: "Aufwecken" })).not.toBeInTheDocument();
+  });
+
+  it("asks GitHub for a new version only when told to", async () => {
+    const github = vi.fn(async () => Response.json({ tag_name: "v0.1.10" }));
+    vi.stubGlobal("fetch", github);
+    const { user } = await renderApp("/settings");
+    expect(await screen.findByText("Diese Version: 0.1.9")).toBeInTheDocument();
+    expect(github).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Nach neuer Version suchen" }));
+    expect(await screen.findByText("Version 0.1.10 ist da.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Zum Download" }));
+    expect(called("open_releases")).toHaveLength(1);
+  });
+
+  it("looks for a new version at the start once that is switched on", async () => {
+    localStorage.setItem("fernsicht.updates", "auto");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ tag_name: "v0.2.0" })),
+    );
+    await renderApp("/devices");
+    expect(await screen.findByText("Version 0.2.0 ist da.")).toBeInTheDocument();
+  });
+
+  it("says when GitHub does not answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 403 })),
+    );
+    const { user } = await renderApp("/settings");
+    await user.click(await screen.findByRole("button", { name: "Nach neuer Version suchen" }));
+    expect(await screen.findByText("GitHub antwortet nicht.")).toBeInTheDocument();
   });
 
   it("uses the settings for new sessions", async () => {

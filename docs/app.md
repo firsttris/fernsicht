@@ -21,12 +21,25 @@ ones first:
   online).
 - **Desktop** and **Gaming** start a session in that mode.
 - “Gerät vergessen” (forget device) removes a paired host here; it has to be paired again.
+- **“Aufwecken”** (wake up) on a paired host that is off or asleep switches it on: [Wake-on-LAN](#wake-on-lan).
 - The list refreshes every 5 seconds. The computer's own host is not listed: it is “Dieser Rechner”
   (this computer) at the bottom of the sidebar.
 
 Discovery is a broadcast on UDP 47800 and only reaches the local network. Hosts you paired with are
 also asked directly at their last address, so they show up through a VPN too
 ([remote access](remote-access.md)).
+
+### Wake-on-LAN
+
+The app learns the address of the host's network card during a session in the same network; after the first
+one, the button is there whenever the host does not answer (on the command line: `fernsicht-client wake <HOST>`).
+What the computer needs:
+
+- a cable: most Wi-Fi cards do not listen while the computer is off;
+- Wake-on-LAN in the BIOS/UEFI (often “Power on by PCI-E”) and in the network card. With NetworkManager:
+  `nmcli connection modify <connection> 802-3-ethernet.wake-on-lan magic`, then reconnect.
+  `ethtool <card>` shows `Wake-on: g` when it is on;
+- to be in the same network: the wake-up call is a broadcast and does not get through a VPN.
 
 In the app a session starts from the device's card. The UI in a plain browser (the demo) shows
 devices of an account instead, which needs the rendezvous server that is not built yet
@@ -204,9 +217,15 @@ English. It changes at once; the video window follows with the next session. The
 takes `--language de|en`, else the system's language (`LC_ALL`, `LC_MESSAGES`, `LANG`). A browser session
 speaks the browser's language.
 
+“Neue Versionen” (new versions) shows the app's version. “Nach neuer Version suchen” (look for a new
+version) asks GitHub for the latest release and, if there is one, offers the download page; “Bei jedem
+Start nachsehen” (look at every start) does it by itself and is off until you switch it on. It is the
+only request the app makes outside your network, and it says nothing about you or your devices. Nothing is
+installed by itself.
+
 With a host on this computer there is one more section, “Dieser Rechner als Host” (this computer as
 host): “Grafikkarte während Sitzungen hochtakten” (raise the GPU's clocks during sessions). Between
 two frames a GPU clocks down and the next frame takes longer to encode; while a session runs the
-host keeps it at full clocks and restores everything afterwards (AMD and Intel). Below it, “Gekoppelte Geräte” (paired devices) lists the devices that may connect to this
-computer; “Entfernen” (remove) forgets one, ends its session if it has one, and it has to be
+host keeps it at full clocks and restores everything afterwards (AMD and Intel). Below it, “Gekoppelte Geräte” (paired devices) lists the devices and
+[remembered browsers](web-viewer.md#how-it-works) that may connect to this computer; “Entfernen” (remove) forgets one, ends its session if it has one, and it has to be
 paired again.

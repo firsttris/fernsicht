@@ -180,6 +180,7 @@ impl ClientPairing {
             name,
             key,
             address: None,
+            mac: None,
             paired_at: crate::unix_now(),
         })
     }
@@ -256,6 +257,7 @@ impl HostPairing {
                 name,
                 key,
                 address: None,
+                mac: None,
                 paired_at: crate::unix_now(),
             },
             seal(&self.key, 4, &self.aad, b"ok"),

@@ -170,6 +170,7 @@ fn hosts_are_found_by_name_or_address() {
         name: "zentrale".into(),
         key: Identity::generate().public,
         address: Some("192.168.178.87:47800".into()),
+        mac: None,
         paired_at: 0,
     });
     assert!(find_host(&t, "zentrale").is_some());
@@ -185,6 +186,7 @@ fn a_name_cannot_pose_as_an_address_or_another_device() {
         name: name.into(),
         key: Identity::generate().public,
         address: Some(address.into()),
+        mac: None,
         paired_at: 0,
     };
     let mut t = Trusted::default();
@@ -217,15 +219,21 @@ fn an_address_is_kept_only_after_a_session_with_it() {
         name: "zentrale".into(),
         key,
         address: Some("192.168.178.87:47800".into()),
+        mac: None,
         paired_at: 0,
     });
     // Nothing new, or not a paired host: nothing to keep.
-    assert!(remember_address(&t, &key, "192.168.178.87:47800").is_none());
+    assert!(remember_address(&t, &key, "192.168.178.87:47800", None).is_none());
     let other = Identity::generate().public;
-    assert!(remember_address(&t, &other, "192.168.178.66:47800").is_none());
+    assert!(remember_address(&t, &other, "192.168.178.66:47800", None).is_none());
     // A session at a new address (DHCP) went through: that one is kept.
-    let t = remember_address(&t, &key, "192.168.178.90:47800").unwrap();
+    let mac = Some("b4:2e:99:0a:0b:0c".to_owned());
+    let t = remember_address(&t, &key, "192.168.178.90:47800", mac.clone()).unwrap();
     assert_eq!(t.peers[0].address.as_deref(), Some("192.168.178.90:47800"));
+    assert_eq!(t.peers[0].mac, mac);
+    // Through a VPN its network card is not seen: the one known stays.
+    let t = remember_address(&t, &key, "10.0.0.2:47800", None).unwrap();
+    assert_eq!(t.peers[0].mac, mac);
 }
 
 #[test]

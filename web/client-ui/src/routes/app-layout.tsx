@@ -12,6 +12,7 @@ import {
   thisMachineQuery,
 } from "../lib/api";
 import { t } from "../strings";
+import { UpdateHint } from "./updates";
 
 const NAV = [
   { to: "/devices", label: "Geräte", icon: Monitor },
@@ -41,6 +42,7 @@ export function AppLayout() {
           </Link>
         ))}
         <div className="grow" />
+        <UpdateHint />
         <ThisMachineCard />
       </nav>
       <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 px-8 py-7 max-md:px-4">

@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -8,7 +8,7 @@ use fernsicht_client::discover::{broadcast_targets, discover, paired_targets};
 use fernsicht_client::{
     AppLine, AudioOutput, ClientConfig, ClientSecurity, CodecChoice, DEFAULT_PORT, DecoderChoice,
     Failure, FailureCode, Identity, OverlayOutput, Peer, RunSummary, Trusted, default_state_dir,
-    failure_of, find_host, pair, printable, remember_address, run, with_default_port,
+    failure_of, find_host, pair, printable, remember_address, run, wake, with_default_port,
 };
 use fernsicht_core::Language;
 use fernsicht_render::overlay;
@@ -137,6 +137,13 @@ enum Command {
         #[arg(long, default_value_t = 1.5)]
         wait: f64,
     },
+    /// Wake a paired host that sleeps or is off (Wake-on-LAN). Works after
+    /// one session with it in the same network, and if its network card
+    /// has it switched on.
+    Wake {
+        /// Its name or address.
+        host: String,
+    },
     /// Forget a paired host.
     Forget {
         /// Its name or address.
@@ -238,6 +245,17 @@ fn manage(command: Command, dir: &std::path::Path) -> anyhow::Result<()> {
                     notes.join(", ")
                 );
             }
+        }
+        Command::Wake { host } => {
+            let peer =
+                find_host(&hosts, &host).ok_or_else(|| anyhow::anyhow!("no paired host {host}"))?;
+            let mac = peer.mac.as_deref().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "the network card of {host} is not known yet: connect once in the same network"
+                )
+            })?;
+            wake::wake(mac)?;
+            println!("Asked {} ({mac}) to wake up.", printable(&peer.name));
         }
         Command::Forget { host } => {
             let key = find_host(&hosts, &host)
@@ -367,8 +385,10 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
     // list meanwhile.
     if s.session_id.is_some() {
         let path = dir.join("hosts.json");
+        let mac =
+            (target.to_socket_addrs().ok()).and_then(|mut addrs| addrs.find_map(wake::mac_of));
         if let Ok(now) = Trusted::load(&path)
-            && let Some(next) = remember_address(&now, &host.key, &target)
+            && let Some(next) = remember_address(&now, &host.key, &target, mac)
             && let Err(e) = next.save(&path)
         {
             log::warn!("remembering the host's address: {e}");

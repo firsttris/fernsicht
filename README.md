@@ -74,7 +74,7 @@ Briefly per area; the details are on the linked page of the [documentation](http
 | 📶 [Bad networks](https://firsttris.github.io/fernsicht/protocol.html) | Forward error correction sized from the measured loss, bitrate adaptation before packets are lost (queue delay, ECN marks); 1 % loss costs no frame |
 | 🧰 [Host as a service](https://firsttris.github.io/fernsicht/installation.html) | systemd unit, encoder picked for the GPU, GPU clocks raised during sessions, pairing and status from the app or the command line |
 
-Also: device discovery in the LAN without a firewall change, paired hosts found again through a VPN,
+Also: device discovery in the LAN without a firewall change, Wake-on-LAN for paired hosts, paired hosts found again through a VPN,
 [settings](https://firsttris.github.io/fernsicht/app.html#settings) for resolution, frame rate, bitrate, codec and
 what happens after losses, a [command line](https://firsttris.github.io/fernsicht/command-line.html) for host and
 client, a headless client that records the stream to a file, [packages](https://firsttris.github.io/fernsicht/installation.html#as-a-deb-or-rpm)
