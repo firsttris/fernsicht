@@ -1,7 +1,7 @@
 import { Button, Logo, formatDeviceId } from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
-import { Check, Clock, Copy, Monitor, Settings, Shield } from "lucide-react";
+import { Check, Copy, Monitor, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -14,8 +14,6 @@ import {
 
 const NAV = [
   { to: "/devices", label: "Geräte", icon: Monitor },
-  { to: "/history", label: "Verlauf", icon: Clock },
-  { to: "/access", label: "Zugriffe & Rechte", icon: Shield },
   { to: "/settings", label: "Einstellungen", icon: Settings },
 ] as const;
 

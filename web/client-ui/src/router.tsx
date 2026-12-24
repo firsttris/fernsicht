@@ -10,7 +10,6 @@ import {
 
 import { AppLayout } from "./routes/app-layout";
 import { DevicesPage } from "./routes/devices";
-import { PlaceholderPage } from "./routes/placeholder";
 import { SessionPage } from "./routes/session";
 import { SettingsPage } from "./routes/settings";
 
@@ -36,30 +35,6 @@ const devicesRoute = createRoute({
   component: DevicesPage,
 });
 
-const historyRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/history",
-  component: () => (
-    <PlaceholderPage
-      title="Verlauf"
-      description="Vergangene Sitzungen mit Dauer, Modus und Latenz."
-      phase="Noch nicht gebaut: kommt mit einem Protokoll der Sitzungen."
-    />
-  ),
-});
-
-const accessRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/access",
-  component: () => (
-    <PlaceholderPage
-      title="Zugriffe & Rechte"
-      description="Wer darf auf welche Geräte zugreifen, mit welchem Session-Typ (View, Control, Files, Gaming)."
-      phase="Noch nicht gebaut: kommt mit Session-Typen (nur ansehen, steuern, Dateien, Gaming)."
-    />
-  ),
-});
-
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
@@ -77,7 +52,7 @@ const sessionRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  appRoute.addChildren([devicesRoute, historyRoute, accessRoute, settingsRoute]),
+  appRoute.addChildren([devicesRoute, settingsRoute]),
   sessionRoute,
 ]);
 
