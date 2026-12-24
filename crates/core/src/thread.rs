@@ -164,10 +164,23 @@ mod tests {
     #[test]
     fn hot_threads_sleep_precisely() {
         let slack = spawn_hot("test-slack", || {
-            // SAFETY: PR_GET_TIMERSLACK returns the calling thread's slack.
-            unsafe { libc::prctl(libc::PR_GET_TIMERSLACK, 0, 0, 0, 0) }
+            // SAFETY: PR_GET_TIMERSLACK returns the calling thread's slack;
+            // sched_getscheduler reads its own policy.
+            unsafe {
+                (
+                    libc::prctl(libc::PR_GET_TIMERSLACK, 0, 0, 0, 0) as u64,
+                    libc::sched_getscheduler(0),
+                )
+            }
         })
         .unwrap();
-        assert_eq!(slack.join().unwrap() as u64, HOT_TIMER_SLACK_NS);
+        // Real-time threads have none at all in newer kernels, which leave
+        // it at 0 whatever is asked for (kernel/sys.c, PR_SET_TIMERSLACK).
+        let (ns, policy) = slack.join().unwrap();
+        assert!(
+            ns == HOT_TIMER_SLACK_NS
+                || (ns == 0 && policy & !libc::SCHED_RESET_ON_FORK == libc::SCHED_FIFO),
+            "{ns} ns, policy {policy}"
+        );
     }
 }
