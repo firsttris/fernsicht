@@ -128,6 +128,7 @@ export function LiveSessionPage({
       }}
       stats={stats}
       mode={mode}
+      viewOnly={session.viewOnly}
       onModeChange={onModeChange}
       onMuteChange={setMuted}
       fullscreen={fullscreen}
@@ -135,16 +136,12 @@ export function LiveSessionPage({
       onFullscreenChange={document.fullscreenEnabled ? setFullscreen : undefined}
       monitors={monitors}
       onSelectMonitor={(i) => session.send({ t: "monitor", i })}
-      onShowKeyboard={() => keyboard.current?.focus()}
-      touchMode={touch ? touchMode : undefined}
+      onShowKeyboard={session.viewOnly ? undefined : () => keyboard.current?.focus()}
+      touchMode={touch && !session.viewOnly ? touchMode : undefined}
       onTouchModeChange={setTouchMode}
       zoomed={zoom.scale > 1}
       onResetZoom={() => setZoom(NO_ZOOM)}
-      onSendKeys={(codes) => {
-        // Pressed in order, released in reverse, like a person would.
-        for (const c of codes) session.send({ t: "k", c, p: true });
-        for (const c of [...codes].reverse()) session.send({ t: "k", c, p: false });
-      }}
+      onSendKeys={session.viewOnly ? undefined : (codes) => sendKeys(session, codes)}
       onDisconnect={() => {
         session.close();
         onEnd();
@@ -152,7 +149,8 @@ export function LiveSessionPage({
     >
       <RemoteScreen
         session={session}
-        mode={mode}
+        // Gaming mode is about input: nothing to capture here.
+        mode={session.viewOnly ? "desktop" : mode}
         muted={muted}
         frameTimes={frameTimes}
         touchMode={touchMode}
@@ -170,6 +168,12 @@ export function LiveSessionPage({
       )}
     </SessionView>
   );
+}
+
+/** Pressed in order, released in reverse, like a person would. */
+function sendKeys(session: LiveSession, codes: number[]) {
+  for (const c of codes) session.send({ t: "k", c, p: true });
+  for (const c of [...codes].reverse()) session.send({ t: "k", c, p: false });
 }
 
 /**
@@ -274,6 +278,8 @@ export function RemoteScreen({
     // the image (scaled like the picture) as the video's CSS cursor.
     let own = { key: "", css: null as string | null };
     const ownCursor = (p: ReturnType<typeof placement>) => {
+      // The pointer here is not the host's: that one is drawn where it is.
+      if (session.viewOnly) return null;
       const local = localCursor(at, image, p);
       if (!local) return null;
       const key = `${local.serial} ${local.width} ${local.height} ${local.hotX} ${local.hotY}`;
@@ -452,7 +458,7 @@ export function RemoteScreen({
     };
     const onKey = (e: KeyboardEvent) => {
       // The session's own controls keep their keys.
-      if (!keysGoToHost(e.target)) return;
+      if (session.viewOnly || !keysGoToHost(e.target)) return;
       // Strg+Alt+F shows and hides the toolbar, Strg+Alt+T goes into it.
       if (e.ctrlKey && e.altKey && (e.code === "KeyF" || e.code === "KeyT")) return;
       const code = linuxKeyCode(e.code);
@@ -505,7 +511,7 @@ export function RemoteScreen({
       ref={box}
       data-testid="remote-screen"
       className="absolute inset-0 touch-none select-none"
-      style={{ cursor: mode === "desktop" ? "none" : "default" }}
+      style={{ cursor: mode === "desktop" && !session.viewOnly ? "none" : "default" }}
     >
       <div
         ref={zoomed}

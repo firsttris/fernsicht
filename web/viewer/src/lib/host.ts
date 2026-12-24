@@ -72,10 +72,16 @@ export function connectErrorText(code: ConnectErrorCode): string {
 /** The host's answer to a connect, if it is one. */
 function connected(v: unknown): Connected | null {
   if (!isObject(v) || !isObject(v.answer)) return null;
-  const { answer, width, height, fps } = v;
+  const { answer, width, height, fps, viewOnly } = v;
   const ok = answer.type === "answer" && typeof answer.sdp === "string";
   return ok && isNumber(width) && isNumber(height) && isNumber(fps)
-    ? { answer: { type: "answer", sdp: answer.sdp as string }, width, height, fps }
+    ? {
+        answer: { type: "answer", sdp: answer.sdp as string },
+        width,
+        height,
+        fps,
+        viewOnly: viewOnly === true,
+      }
     : null;
 }
 
@@ -122,6 +128,8 @@ export interface LiveSession {
   stream: MediaStream;
   width: number;
   height: number;
+  /** The host takes no input from this browser. */
+  viewOnly: boolean;
   /**
    * Sends an input message (`FromBrowser`, generated from the host's type)
    * on the reliable, ordered channel.
@@ -135,6 +143,14 @@ export interface LiveSession {
   /** Says goodbye and closes the connection (once; later calls do nothing). */
   close(): void;
 }
+
+/** The messages a browser that may only watch still sends. */
+const NOT_INPUT: ReadonlySet<FromBrowser["t"]> = new Set([
+  "monitor",
+  "keyframe",
+  "remember",
+  "bye",
+]);
 
 let live: LiveSession | null = null;
 
@@ -269,9 +285,11 @@ export async function connect(
       return { ...msg, s: seq };
     };
     const send = (msg: FromBrowser) => {
+      if (answer.viewOnly && !NOT_INPUT.has(msg.t)) return;
       if (channel.readyState === "open") channel.send(JSON.stringify(stamp(msg)));
     };
     const move = (msg: Extract<FromBrowser, { t: "m" | "r" }>) => {
+      if (answer.viewOnly) return;
       if (moves.readyState === "open") moves.send(JSON.stringify(stamp(msg)));
       else send(msg);
     };
@@ -283,6 +301,7 @@ export async function connect(
       stream,
       width: answer.width,
       height: answer.height,
+      viewOnly: answer.viewOnly,
       send,
       move,
       close: () => {

@@ -35,6 +35,7 @@ const ENGLISH = {
   "Videostream von „{name}“": "Video stream of “{name}”",
   Desktop: "Desktop",
   Gaming: "Gaming",
+  "Nur ansehen": "Watching only",
   "Maus und Tastatur, der Zeiger bleibt frei": "Mouse and keyboard, the pointer stays free",
   "Zeiger gefangen (Pointer-Lock), Gamepads": "Pointer captured (pointer lock), gamepads",
 } as const;

@@ -78,6 +78,18 @@ vi.mock("@tauri-apps/api/core", () => ({
         };
         return null;
       }
+      case "set_view_only": {
+        const { device, on } = args as { device: string; on: boolean };
+        const h = backend.thisMachine.host!;
+        backend.thisMachine = {
+          ...backend.thisMachine,
+          host: {
+            ...h,
+            paired: h.paired.map((p) => (p.key === device ? { ...p, view_only: on } : p)),
+          },
+        };
+        return null;
+      }
       case "stop_sharing":
         backend.thisMachine = { ...backend.thisMachine, host: null, service: service() };
         return null;
@@ -118,7 +130,7 @@ const service = (over: Partial<HostService> = {}): HostService => ({
 const host = (over: Partial<HostStatus> = {}): HostStatus => ({
   name: "bazzite",
   key: "aaaa",
-  paired: [{ name: "zentrale", key: "bbbb", paired_at: 0 }],
+  paired: [{ name: "zentrale", key: "bbbb", view_only: false, paired_at: 0 }],
   session: null,
   pairing: null,
   gpu_boost: true,
@@ -287,6 +299,16 @@ describe("Desktop-App", () => {
     expect(await screen.findByText(/Kein Fernsicht-Host im Netzwerk gefunden/)).toBeInTheDocument();
   });
 
+  it("lets a paired device only watch", async () => {
+    backend.thisMachine = { name: "bazzite", host: host(), service: service() };
+    const { user } = await renderApp("/settings");
+    const box = await screen.findByRole("checkbox", { name: "zentrale darf nur zusehen" });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(called("set_view_only")).toEqual([["set_view_only", { device: "bbbb", on: true }]]);
+    await waitFor(() => expect(box).toBeChecked());
+  });
+
   it("wakes a paired computer that is off", async () => {
     backend.devices = [zentrale({ online: false, wakeable: true })];
     const { user } = await renderApp("/devices");
@@ -453,7 +475,7 @@ describe("Desktop-App", () => {
     backend.thisMachine = {
       name: "zentrale",
       host: host({
-        paired: [...host().paired, { name: "sofa", key: "cccc", paired_at: 0 }],
+        paired: [...host().paired, { name: "sofa", key: "cccc", view_only: false, paired_at: 0 }],
         session: {
           client: "sofa",
           address: "192.168.178.20:5000",

@@ -102,6 +102,9 @@ pub enum End {
     StreamStopped,
     /// The client's device was unpaired.
     Unpaired,
+    /// The client's device may do more or less than before: the next
+    /// session starts with that.
+    AccessChanged,
     /// Ended on the host (control socket).
     EndedHere,
     /// A call into the encoder has not returned for [`ENCODER_HANG`]: the
@@ -134,6 +137,7 @@ impl End {
             End::BrowserLeft => "browser left",
             End::StreamStopped => "stream stopped",
             End::Unpaired => "its device was unpaired",
+            End::AccessChanged => "its device has other rights now",
             End::EndedHere => "ended on the host",
             End::EncoderHung => "the encoder stopped responding",
         }
@@ -143,7 +147,11 @@ impl End {
     pub fn tells_the_client(self) -> bool {
         matches!(
             self,
-            End::StreamStopped | End::Unpaired | End::EndedHere | End::EncoderHung
+            End::StreamStopped
+                | End::Unpaired
+                | End::AccessChanged
+                | End::EndedHere
+                | End::EncoderHung
         )
     }
 }
@@ -341,6 +349,7 @@ mod tests {
             assert_eq!(session_end(web, true, quiet, hung), Some(End::EncoderHung));
         }
         assert!(End::EncoderHung.tells_the_client());
+        assert!(End::AccessChanged.tells_the_client());
     }
 
     #[test]

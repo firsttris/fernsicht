@@ -227,5 +227,5 @@ With a host on this computer there is one more section, “Dieser Rechner als Ho
 host): “Grafikkarte während Sitzungen hochtakten” (raise the GPU's clocks during sessions). Between
 two frames a GPU clocks down and the next frame takes longer to encode; while a session runs the
 host keeps it at full clocks and restores everything afterwards (AMD and Intel). Below it, “Gekoppelte Geräte” (paired devices) lists the devices and
-[remembered browsers](web-viewer.md#how-it-works) that may connect to this computer; “Entfernen” (remove) forgets one, ends its session if it has one, and it has to be
+[remembered browsers](web-viewer.md#how-it-works) that may connect to this computer; with “Darf nur zusehen” (may only watch) a device gets picture and sound but no mouse, keyboard, controllers or clipboard ([details](security.md)); “Entfernen” (remove) forgets one, ends its session if it has one, and it has to be
 paired again.

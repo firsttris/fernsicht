@@ -9,6 +9,8 @@
 //! {"cmd":"stop_pairing"}         → {"ok":true}
 //! {"cmd":"unpair","device":"x"}  → {"ok":true} (name or key fingerprint;
 //!                                  ends that device's session)
+//! {"cmd":"access","device":"x","view_only":true} → {"ok":true} (that device
+//!                                  may only watch; ends its session)
 //! {"cmd":"disconnect"}           → {"ok":true} (ends the running session)
 //! {"cmd":"set","gpu_boost":true} → {"ok":true} (kept in the state directory)
 //! ```
@@ -42,6 +44,11 @@ pub enum Request {
     Unpair {
         device: Option<String>,
     },
+    /// Whether a device, by name or key fingerprint, may only watch.
+    Access {
+        device: String,
+        view_only: bool,
+    },
     Set {
         gpu_boost: Option<bool>,
     },
@@ -69,6 +76,9 @@ pub struct PairedDevice {
     pub name: String,
     /// Its key's fingerprint; `web-…` for a browser.
     pub key: String,
+    /// It may watch, not control.
+    #[serde(default)]
+    pub view_only: bool,
     /// Unix time it paired.
     pub paired_at: u64,
 }
@@ -153,11 +163,13 @@ pub fn handle(
                 .map(|p| PairedDevice {
                     name: p.name.clone(),
                     key: p.key.fingerprint(),
+                    view_only: p.view_only,
                     paired_at: p.paired_at,
                 })
                 .chain(sec.browsers().into_iter().map(|b| PairedDevice {
                     name: b.name,
                     key: b.id,
+                    view_only: b.view_only,
                     paired_at: b.paired_at,
                 }))
                 .collect(),
@@ -191,6 +203,10 @@ pub fn handle(
         Request::Unpair { device: Some(d) } => match sec.unpair(&d) {
             Ok(()) => done(),
             Err(e) => failed(&format!("{d}: {e}")),
+        },
+        Request::Access { device, view_only } => match sec.set_view_only(&device, view_only) {
+            Ok(()) => done(),
+            Err(e) => failed(&format!("{device}: {e}")),
         },
         Request::Unpair { device: None } => failed("which device?"),
     }
@@ -375,6 +391,7 @@ mod tests {
             key: Identity::generate().public,
             address: None,
             mac: None,
+            view_only: false,
             paired_at: 5,
         });
         HostSecurity::new(Identity::generate(), "zentrale", t, None)

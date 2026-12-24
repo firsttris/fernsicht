@@ -197,8 +197,13 @@ function HostSettings() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["this-machine"] });
   const boost = useMutation({ mutationFn: actions.setGpuBoost, onSuccess: refresh });
   const unpair = useMutation({ mutationFn: actions.unpairFromHost, onSuccess: refresh });
+  const watch = useMutation({
+    mutationFn: (d: { key: string; viewOnly: boolean }) => actions.setViewOnly(d.key, d.viewOnly),
+    onSuccess: refresh,
+  });
   const host = data?.host;
   if (!host) return null;
+  const failed = unpair.error ?? watch.error;
   return (
     <section className="flex max-w-[640px] flex-col gap-6 border-t border-border pt-6">
       <h2 className="m-0 text-lg font-semibold tracking-tight">{t("Dieser Rechner als Host")}</h2>
@@ -227,7 +232,7 @@ function HostSettings() {
       <Setting
         title={t("Gekoppelte Geräte")}
         hint={t(
-          "Diese Geräte dürfen sich mit diesem Rechner verbinden. Ein entferntes Gerät muss neu gekoppelt werden; läuft gerade eine Sitzung mit ihm, endet sie.",
+          "Diese Geräte dürfen sich mit diesem Rechner verbinden. Eines, das nur zusehen darf, bekommt Bild und Ton, aber weder Maus, Tastatur und Controller noch die Zwischenablage. Ein entferntes Gerät muss neu gekoppelt werden. Läuft gerade eine Sitzung mit dem Gerät, endet sie mit der Änderung.",
         )}
       >
         {host.paired.length === 0 ? (
@@ -239,6 +244,17 @@ function HostSettings() {
                 <span className="flex flex-col">
                   <span className="font-medium">{d.name}</span>
                   <span className="font-mono text-xs text-muted-foreground">{d.key}</span>
+                  <label className="mt-1 flex cursor-pointer items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={d.view_only}
+                      disabled={watch.isPending}
+                      aria-label={t("{name} darf nur zusehen", { name: d.name })}
+                      onChange={(e) => watch.mutate({ key: d.key, viewOnly: e.target.checked })}
+                      className="m-0 size-3.5 accent-foreground"
+                    />
+                    {t("Darf nur zusehen")}
+                  </label>
                 </span>
                 <Button
                   size="sm"
@@ -254,9 +270,9 @@ function HostSettings() {
           </ul>
         )}
       </Setting>
-      {unpair.isError && (
+      {failed && (
         <p role="alert" className="m-0 text-xs text-muted-foreground">
-          {errorText(unpair.error)}
+          {errorText(failed)}
         </p>
       )}
     </section>

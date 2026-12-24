@@ -85,6 +85,7 @@ pub(crate) struct BrowserProof {
 
 /// The answer to a connect: our SDP and the stream's size and rate.
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub(crate) struct Connected {
     #[cfg_attr(feature = "ts", ts(type = "RTCSessionDescriptionInit"))]
@@ -92,6 +93,8 @@ pub(crate) struct Connected {
     pub width: u16,
     pub height: u16,
     pub fps: u16,
+    /// This browser may only watch.
+    pub view_only: bool,
 }
 
 /// Any request turned away.
@@ -271,6 +274,7 @@ fn connect(
                 width: a.params.width,
                 height: a.params.height,
                 fps: a.params.fps,
+                view_only: a.params.view_only,
             },
         ),
         Ok(Err(e)) => refused(e),

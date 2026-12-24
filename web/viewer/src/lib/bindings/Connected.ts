@@ -3,4 +3,8 @@
 /**
  * The answer to a connect: our SDP and the stream's size and rate.
  */
-export type Connected = { answer: RTCSessionDescriptionInit, width: number, height: number, fps: number, };
+export type Connected = { answer: RTCSessionDescriptionInit, width: number, height: number, fps: number, 
+/**
+ * This browser may only watch.
+ */
+viewOnly: boolean, };

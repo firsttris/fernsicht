@@ -62,7 +62,7 @@ pub struct HostSecurity {
     /// older or equal one is a replay. Kept next to the paired list, so a
     /// restart does not forget it.
     handshakes: Mutex<HashMap<PublicKey, u64>>,
-    /// Counts devices that lost access (unpaired): the running session
+    /// Counts changes of who may do what (unpaired, other rights): the running session
     /// checks its client when it changes.
     revocations: AtomicU64,
     /// Someone asked to end the running session (control socket).
@@ -214,11 +214,7 @@ impl HostSecurity {
         }
         let mut t = self.trusted.lock().unwrap_or_else(|e| e.into_inner());
         t.add(peer);
-        if let Some(path) = &self.trusted_path
-            && let Err(e) = t.save(path)
-        {
-            log::error!("saving the paired clients: {e}");
-        }
+        self.save_trusted(&t);
     }
 
     /// The PIN and the window's generation if pairing is open; uses up an
@@ -299,33 +295,60 @@ impl HostSecurity {
         }
     }
 
+    /// Whether a paired device or a remembered browser (by name or key) may
+    /// only watch. A session it has now ends, for the next to start with
+    /// the new rights.
+    pub fn set_view_only(&self, device: &str, on: bool) -> Result<(), &'static str> {
+        let mut t = self.trusted.lock().unwrap_or_else(|e| e.into_inner());
+        let mut browsers = self.lock_browsers();
+        let key = find_device(&everyone(&t, &browsers), device)?.to_owned();
+        if let Some(b) = browsers.iter_mut().find(|b| b.id == key) {
+            b.view_only = on;
+            self.save_browsers(&browsers);
+        } else {
+            t.peers
+                .iter_mut()
+                .filter(|p| p.key.fingerprint() == key)
+                .for_each(|p| p.view_only = on);
+            self.save_trusted(&t);
+        }
+        self.revocations.fetch_add(1, Ordering::AcqRel);
+        Ok(())
+    }
+
+    fn save_trusted(&self, t: &Trusted) {
+        if let Some(path) = &self.trusted_path
+            && let Err(e) = t.save(path)
+        {
+            log::error!("saving the paired clients: {e}");
+        }
+    }
+
     /// Forgets a paired device or a remembered browser, by name or key.
     pub fn unpair(&self, device: &str) -> Result<(), &'static str> {
         let mut t = self.trusted.lock().unwrap_or_else(|e| e.into_inner());
         let mut browsers = self.lock_browsers();
-        // (name, key) of each, devices first.
-        let all: Vec<(&str, String)> = t
-            .peers
-            .iter()
-            .map(|p| (p.name.as_str(), p.key.fingerprint()))
-            .chain(browsers.iter().map(|b| (b.name.as_str(), b.id.clone())))
-            .collect();
-        let key = find_device(&all, device)?.to_owned();
+        let key = find_device(&everyone(&t, &browsers), device)?.to_owned();
         if browsers.iter().any(|b| b.id == key) {
             browsers.retain(|b| b.id != key);
             self.save_browsers(&browsers);
         } else {
             t.peers.retain(|p| p.key.fingerprint() != key);
-            if let Some(path) = &self.trusted_path
-                && let Err(e) = t.save(path)
-            {
-                log::error!("saving the paired clients: {e}");
-            }
+            self.save_trusted(&t);
         }
         // A session of that device ends with it.
         self.revocations.fetch_add(1, Ordering::AcqRel);
         Ok(())
     }
+}
+
+/// Name and key of every device that may connect, paired ones first.
+fn everyone<'a>(t: &'a Trusted, browsers: &'a [Browser]) -> Vec<(&'a str, String)> {
+    t.peers
+        .iter()
+        .map(|p| (p.name.as_str(), p.key.fingerprint()))
+        .chain(browsers.iter().map(|b| (b.name.as_str(), b.id.clone())))
+        .collect()
 }
 
 /// The key of `device` among `all` (name, key): the key itself, or a name
@@ -388,7 +411,10 @@ mod tests {
         assert!(sec.unpair("Firefox").is_err(), "two of that name");
         sec.unpair(&a.id).unwrap();
         assert_eq!(sec.revocations(), 1);
+        sec.set_view_only("Firefox", true).unwrap();
+        assert_eq!(sec.revocations(), 2, "its session ends");
         let again = host(Some(path));
+        assert!(again.browser(&b.id).unwrap().view_only);
         assert!(again.browser(&a.id).is_none() && again.browser(&b.id).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }

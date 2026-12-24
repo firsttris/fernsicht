@@ -14,6 +14,7 @@ let pinOk = true;
 let pairing = true;
 let busy = false;
 let refusal: string | null = null;
+let viewOnly = false;
 let api: ReturnType<typeof installFakes>;
 
 beforeEach(() => {
@@ -21,6 +22,7 @@ beforeEach(() => {
   pairing = true;
   busy = false;
   refusal = null;
+  viewOnly = false;
   api = installFakes((path) => {
     if (path === "/api/info") return { status: 200, body: { name: "zentrale", pairing, busy } };
     if (path === "/api/challenge") return { status: 200, body: { challenge: "c1" } };
@@ -28,7 +30,13 @@ beforeEach(() => {
     return pinOk
       ? {
           status: 200,
-          body: { answer: { type: "answer", sdp: "v=0" }, width: 1920, height: 1080, fps: 60 },
+          body: {
+            answer: { type: "answer", sdp: "v=0" },
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            viewOnly,
+          },
         }
       : { status: 403, body: { error: "wrong-pin" } };
   });
@@ -113,6 +121,21 @@ describe("Web-Viewer am Host", () => {
       browser: prove({ id: "web-1", secret }, "c1", false, "v=0 offer"),
     });
     expect(JSON.stringify(body)).not.toContain(secret);
+  });
+
+  it("sends no input when the host lets it only watch", async () => {
+    viewOnly = true;
+    const { pc, screenEl, user } = await connected("gaming");
+    expect(screen.getByText("Nur ansehen")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Gaming" })).not.toBeInTheDocument();
+    fireEvent.pointerMove(screenEl, { clientX: 5, clientY: 5 });
+    fireEvent.pointerDown(screenEl, { button: 0 });
+    fireEvent.wheel(screenEl, { deltaY: 100 });
+    await user.keyboard("a");
+    const inputs = pc.channel.sent.filter((m) => !["keyframe", "monitor"].includes(m.t as string));
+    expect(inputs).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Trennen" }));
+    expect(pc.channel.sent).toContainEqual({ t: "bye" });
   });
 
   it("asks for a PIN again once the host forgot the browser", async () => {

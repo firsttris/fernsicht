@@ -171,6 +171,7 @@ fn hosts_are_found_by_name_or_address() {
         key: Identity::generate().public,
         address: Some("192.168.178.87:47800".into()),
         mac: None,
+        view_only: false,
         paired_at: 0,
     });
     assert!(find_host(&t, "zentrale").is_some());
@@ -187,6 +188,7 @@ fn a_name_cannot_pose_as_an_address_or_another_device() {
         key: Identity::generate().public,
         address: Some(address.into()),
         mac: None,
+        view_only: false,
         paired_at: 0,
     };
     let mut t = Trusted::default();
@@ -220,6 +222,7 @@ fn an_address_is_kept_only_after_a_session_with_it() {
         key,
         address: Some("192.168.178.87:47800".into()),
         mac: None,
+        view_only: false,
         paired_at: 0,
     });
     // Nothing new, or not a paired host: nothing to keep.

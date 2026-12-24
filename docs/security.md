@@ -76,6 +76,12 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
   data control). Only a session that may control the desktop (input on) shares it; a view-only
   session and the web viewer never do, and `--no-clipboard` turns it off. Its texts travel inside
   the session's sealed packets.
+- **A device can be allowed to only watch** (the app's settings, or `fernsicht-host-agent access <name> watch`).
+  It gets picture and sound and may switch the monitor. The host enforces it: such a session has no input
+  device and no clipboard, so whatever the client sends goes nowhere. It cannot end another device's session
+  either. The change ends a session the device has running, and the next one starts with the new rights. This
+  holds for paired devices and remembered browsers; someone who enters a PIN the host shows (a browser with
+  the PIN, a device pairing again) gets full rights.
 - `fernsicht-host-agent unpair <name>` or the app forgets a device; a session it has running ends at
   once, it is turned away from then on, and the app says why. `fernsicht-host-agent disconnect` ends
   the running session, whoever it is.

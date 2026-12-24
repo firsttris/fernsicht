@@ -750,7 +750,10 @@ fn on_hello_ack(
             t.start_session();
         }
         // Only a session that may control the host shares the clipboard.
-        if cfg.input.is_some() {
+        if ack.view_only {
+            log::info!("this device may only watch: no input goes to the host");
+            cfg.hud.tell_view_only();
+        } else if cfg.input.is_some() {
             net.clipboard = crate::clipboard::open(&cfg.clipboard);
         }
         log::info!(

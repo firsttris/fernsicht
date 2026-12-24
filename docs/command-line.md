@@ -11,6 +11,7 @@ talk to a running host (for example the system service).
 fernsicht-host-agent [OPTIONS]
 fernsicht-host-agent pair      # open pairing, show the PIN for the new device
 fernsicht-host-agent status    # the host's key, paired devices, the session
+fernsicht-host-agent access X watch    # a device may only watch: no input, no clipboard (`control`: everything again)
 fernsicht-host-agent unpair X  # forget a paired device or remembered browser (its key, or a name only it has); its session ends
 fernsicht-host-agent disconnect  # end the running session (a device's or a browser's)
 ```

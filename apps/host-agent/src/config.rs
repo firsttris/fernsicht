@@ -295,4 +295,6 @@ pub struct SessionParams {
     /// What the screen holds (its depth, HDR or not); the stream takes it
     /// in 10 bit where the client decodes that.
     pub screen: Colour,
+    /// The device may only watch: no input, no clipboard.
+    pub view_only: bool,
 }

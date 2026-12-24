@@ -109,8 +109,19 @@ enum Command {
     Status,
     /// Forget a paired device (its name or key); its session ends.
     Unpair { device: String },
+    /// What a paired device (its name or key) may do: control this
+    /// computer, or only watch. Ends its session.
+    Access { device: String, may: AccessArg },
     /// End the running session (a device's or a browser's).
     Disconnect,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum AccessArg {
+    /// See and hear it, and use mouse, keyboard, gamepads and clipboard.
+    Control,
+    /// See and hear it.
+    Watch,
 }
 
 /// Commands for a running host.
@@ -147,7 +158,12 @@ fn command(cmd: Command, control: Option<std::path::PathBuf>) -> anyhow::Result<
             }
             println!("Paired devices: {}", r.paired.len());
             for p in r.paired {
-                println!("  {}  {}", p.name, p.key);
+                let watches = if p.view_only {
+                    "  (may only watch)"
+                } else {
+                    ""
+                };
+                println!("  {}  {}{watches}", p.name, p.key);
             }
         }
         Command::Unpair { device } => {
@@ -158,6 +174,22 @@ fn command(cmd: Command, control: Option<std::path::PathBuf>) -> anyhow::Result<
                 },
             )?;
             println!("{device} removed.");
+        }
+        Command::Access { device, may } => {
+            let view_only = may == AccessArg::Watch;
+            request(
+                &path,
+                &Request::Access {
+                    device: device.clone(),
+                    view_only,
+                },
+            )?;
+            let may = if view_only {
+                "only watch"
+            } else {
+                "control this computer"
+            };
+            println!("{device} may {may}.");
         }
         Command::Disconnect => {
             request(&path, &Request::Disconnect)?;

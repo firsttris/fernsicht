@@ -114,8 +114,10 @@ const ENGLISH = {
     "Between two frames the graphics card clocks down, and the next frame takes longer to encode. While a session runs, the host therefore keeps it at full clocks and restores everything afterwards. Costs more power only during sessions. For AMD and Intel.",
   Hochtakten: "Raise clocks",
   "Gekoppelte Geräte": "Paired devices",
-  "Diese Geräte dürfen sich mit diesem Rechner verbinden. Ein entferntes Gerät muss neu gekoppelt werden; läuft gerade eine Sitzung mit ihm, endet sie.":
-    "These devices may connect to this computer. A removed device has to be paired again; if it has a session right now, that ends.",
+  "Diese Geräte dürfen sich mit diesem Rechner verbinden. Eines, das nur zusehen darf, bekommt Bild und Ton, aber weder Maus, Tastatur und Controller noch die Zwischenablage. Ein entferntes Gerät muss neu gekoppelt werden. Läuft gerade eine Sitzung mit dem Gerät, endet sie mit der Änderung.":
+    "These devices may connect to this computer. One that may only watch gets picture and sound, but no mouse, keyboard, controllers or clipboard. A removed device has to be paired again. A session running with the device ends with the change.",
+  "Darf nur zusehen": "May only watch",
+  "{name} darf nur zusehen": "{name} may only watch",
   "Noch keine.": "None yet.",
   "{name} entfernen": "Remove {name}",
   Entfernen: "Remove",

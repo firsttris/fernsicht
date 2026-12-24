@@ -23,6 +23,8 @@ export interface SessionViewProps {
   session: SessionInfo;
   stats: SessionStats | undefined;
   mode: SessionMode;
+  /** The host takes no input from here: no modes, and it says so. */
+  viewOnly?: boolean;
   onModeChange: (mode: SessionMode) => void;
   /** The sound as it is, where something else switches it, too. */
   muted?: boolean;
@@ -57,6 +59,7 @@ export function SessionView({
   session,
   stats,
   mode,
+  viewOnly = false,
   onModeChange,
   muted: mutedElsewhere,
   onMuteChange,
@@ -141,7 +144,8 @@ export function SessionView({
                   {session.encrypted && " · E2E"}
                 </span>
               </div>
-              {(["desktop", "gaming"] as const).map((m) => (
+              {viewOnly && <span className="px-2 text-sm">{t("Nur ansehen")}</span>}
+              {(viewOnly ? [] : (["desktop", "gaming"] as const)).map((m) => (
                 <Button
                   key={m}
                   size="sm"
