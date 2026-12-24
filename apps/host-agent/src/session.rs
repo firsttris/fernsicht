@@ -154,6 +154,7 @@ pub(crate) fn on_feedback(s: &mut Session, fb: &Feedback) {
         overflow,
         queue_delay_us: fb.queue_delay_us,
         ce_packets: fb.ce_packets,
+        delivery_kbps: s.shared.delivery_kbps.load(Ordering::Relaxed),
     };
     if let Some(kbps) = s.rate.report_signals(&signals, Instant::now()) {
         log::info!(
