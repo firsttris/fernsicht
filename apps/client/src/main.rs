@@ -44,8 +44,9 @@ struct Args {
     /// Stream height; 0 (default) = the host's screen size.
     #[arg(long, default_value_t = 0)]
     height: u16,
-    /// Frames per second (no more than the host's monitor shows).
-    #[arg(long, default_value_t = 60)]
+    /// Frames per second; 0 (default) = as many as this device's monitor
+    /// shows (without a window 60). Never more than the host's monitor shows.
+    #[arg(long, default_value_t = 0)]
     fps: u16,
     /// Bitrate in kbit/s; 0 (default) = chosen by the host for the size
     /// (20 Mbit/s for 1080p60, about 36 for 1440p60).

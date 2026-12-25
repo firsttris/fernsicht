@@ -30,11 +30,11 @@ pub mod tailnet;
 
 pub use clock_sync::ClockSync;
 pub use delay::QueueDelay;
-pub use delivery::DeliveryRate;
+pub use delivery::{Arrival, DeliveryRate};
 pub use fec::{FecConfig, FrameMeta, LossEstimator, Packetizer};
 pub use loss::LossSim;
 pub use pacer::Pacer;
-pub use rate::{RateController, Signals};
+pub use rate::{RateController, Signals, encoder_kbps};
 pub use reassembly::{CompletedFrame, Reassembler, ReceiverStats};
 pub use resend::ResendStore;
 

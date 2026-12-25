@@ -14,11 +14,27 @@ pub(crate) const NACK_QUIET_US: u64 = 2_000;
 /// frame that lost more lost it to a blackout, which a keyframe heals.
 pub(crate) const MAX_NACKS_PER_FRAME: usize = 4;
 
-/// Whether a retransmission arrives before the next frame is due: the
-/// round trip and the wait for the frame's last packets fit in a frame
-/// interval (a LAN; further away a keyframe or the refresh heals the loss).
-pub(crate) fn nack_in_time(rtt_us: Option<u64>, frame_interval: Duration) -> bool {
-    rtt_us.is_some_and(|rtt| Duration::from_micros(rtt + NACK_QUIET_US) < frame_interval)
+/// Frame intervals within which a retransmission has to arrive. The frames
+/// that follow wait for it: two leave the decoder few enough to catch up on,
+/// and the host still keeps the frame (`fernsicht_net::resend`).
+const NACK_WITHIN: u32 = 2;
+
+/// How long the frames after a lost one wait for its retransmission, µs;
+/// `None`: it would come too late to ask for. The round trip and the wait
+/// for the frame's last packets have to fit in [`NACK_WITHIN`] frame
+/// intervals; in a stream that refreshes in one, as nothing waits there.
+/// Further away a keyframe or the refresh heals the loss.
+pub(crate) fn nack_hold(
+    rtt_us: Option<u64>,
+    frame_interval: Duration,
+    refresh: bool,
+) -> Option<u64> {
+    let within = frame_interval * if refresh { 1 } else { NACK_WITHIN };
+    // The host answers between two frames: up to half an interval of pacing.
+    let answer = frame_interval.as_micros() as u64 / 2;
+    rtt_us
+        .filter(|rtt| Duration::from_micros(rtt + NACK_QUIET_US) < within)
+        .map(|rtt| rtt + rtt / 4 + answer)
 }
 
 /// The NACKs that ask for `shards` of frame `frame_id`.

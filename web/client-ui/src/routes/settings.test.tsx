@@ -12,10 +12,10 @@ afterEach(() => {
 describe("Einstellungen", () => {
   const group = (name: string) => within(screen.getByRole("radiogroup", { name }));
 
-  it("starts with the host's size, 60 fps, automatic bitrate and codec", async () => {
+  it("starts with the host's size, automatic frame rate, bitrate and codec", async () => {
     await renderApp("/settings");
     expect(await screen.findByRole("radio", { name: "Wie der Host" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "60 fps" })).toBeChecked();
+    expect(group("Bildrate").getByRole("radio", { name: "Automatisch" })).toBeChecked();
     expect(group("Bitrate").getByRole("radio", { name: "Automatisch" })).toBeChecked();
     expect(group("Videoformat").getByRole("radio", { name: "Automatisch" })).toBeChecked();
   });
@@ -39,7 +39,7 @@ describe("Einstellungen", () => {
     expect(loadSettings()).toMatchObject({ width: 0, height: 0 });
     await user.click(screen.getByRole("button", { name: "Auf Standard zurücksetzen" }));
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
-    expect(screen.getByRole("radio", { name: "60 fps" })).toBeChecked();
+    expect(group("Bildrate").getByRole("radio", { name: "Automatisch" })).toBeChecked();
   });
 
   it("switches between its tabs, with the keyboard too", async () => {

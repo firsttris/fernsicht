@@ -60,10 +60,11 @@ by property tests and a fuzz target ([testing](testing.md)).
   goes at line rate), the rest at the pacing rate, so that switch and Wi-Fi buffers do not overflow
   on keyframes. The bucket refills between frames. A frame too large to leave within one frame
   interval at that rate goes faster, so the sender never falls behind.
-- The **pacing rate** is what the path delivers, as the client measures it: a frame that fits in
-  the burst leaves back-to-back and arrives spread out by the slowest link, so its bytes after the
-  first packet over the time to the last are that link's rate (frames that arrive within 250 µs, a
-  GRO run, and frames with retransmissions are left out; each feedback reports the median). The
+- The **pacing rate** is what the path delivers, as the client measures it: the first 64 KiB of a
+  frame leave back-to-back and arrive spread out by the slowest link, so their bytes after the
+  first packet over the time to the last of them are that link's rate (fewer than 16 packets, a burst
+  that arrives within 250 µs, a GRO run, and frames with retransmissions are left out; each feedback
+  reports the median). The
   host paces at that rate, at most `--pace-mbit` (400 Mbit/s) and at least four times the bitrate,
   so that a wrong measurement never holds a frame back much; at `--pace-mbit` until a measurement
   comes.
@@ -87,8 +88,11 @@ by property tests and a fuzz target ([testing](testing.md)).
 - **NACK:** a frame FEC cannot complete is asked for once its packets have been quiet for 2 ms (its
   sending is over): the client names the missing data shards of each FEC group it has seen, and the
   host sends them again from the last four frames it keeps, marked as retransmissions and sealed
-  afresh. Only where the round trip and that wait fit in a frame interval (a LAN), so the answer
-  comes before the next frame; further away a keyframe or the refresh heals the loss as before. The
+  afresh. The frames after it cannot be decoded without it, so they wait for the answer (a quarter
+  more than the round trip and half a frame interval at most) and then follow at once; a keyframe
+  waits for nothing. Only where the round trip and the 2 ms fit in two frame intervals (at 60 fps
+  about 31 ms); further away a keyframe heals the loss sooner. A stream with intra refresh does not
+  wait, so there they have to fit in one. The
   shards asked for count as lost when they are asked for, so that FEC goes on sizing for the loss on
   the wire; one that arrives after all (the sender was only held up) takes its loss back.
 - The client reassembles frames in a few slots, repairs them with FEC and hands complete frames to the
@@ -104,6 +108,10 @@ by property tests and a fuzz target ([testing](testing.md)).
   keyframe. A client that completed a later frame lost the keyframe, and gets another at once.
   Feedback still carries the keyframe flag (for hosts before KeyframeRequest); the host weighs it the
   same way. Browsers ask with RTCP PLI; the round trip comes from their receiver reports.
+- **Room for FEC:** recovery shards come on top of the bitrate. When they grow with the loss and the
+  measured path has no room for them (85 % of its rate), the picture gives up what they are above the
+  usual share, in steps of 10 % and at most every 3 s, so that more FEC does not feed the queue that
+  loses the packets.
 - **Bitrate adaptation:** the host lowers the bitrate quickly (×0.7, at most once a second) when its
   own sender falls behind, loss is heavy (over 20 %) or frames wait 50 ms in a queue; gently (×0.85, at
   most every 2 s) when frames are lost despite FEC, loss is over 15 %, a queue holds them 15 ms or
@@ -188,7 +196,8 @@ picture or the input (`crates/files`):
   its place, and the answers (every 32 pieces or 10 ms) name the gaps. A piece that is missing while
   one sent 3 ms later arrived goes again; with no answer for 300 ms all on its way does.
 - **The pace follows the queue** (as LEDBAT, RFC 6817): the time each piece took, less the shortest of
-  the last 10 to 20 seconds, is the time it waited. Every 25 ms: under 3 ms 15 % faster, over 8 ms (or
+  the last 10 to 20 seconds, is the time it waited; the shortest wait of the last 12.5 ms counts, as
+  Wi-Fi's jitter delays some pieces and a queue all of them. Every 25 ms: under 1 ms 15 % faster, over 3 ms (or
   with more than 5 % lost) 30 % slower, between 64 kB/s and 60 MB/s. So a file takes what the path has left
   and gives way before the video's own bitrate control sees a queue.
 - Its packets are marked CS1, which Wi-Fi sends after everything else (WMM background).

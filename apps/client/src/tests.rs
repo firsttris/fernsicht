@@ -521,16 +521,15 @@ fn the_picture_scale_is_window_pixels_per_host_pixel() {
 }
 
 #[test]
-fn nacks_go_out_where_the_answer_comes_within_a_frame() {
-    use crate::congestion::{MAX_NACKS_PER_FRAME, nack_in_time, nacks};
+fn nacks_go_out_where_the_answer_comes_within_two_frames() {
+    use crate::congestion::{MAX_NACKS_PER_FRAME, nack_hold, nacks};
     let frame = Duration::from_micros(16_667);
-    assert!(nack_in_time(Some(500), frame), "a LAN");
-    assert!(!nack_in_time(Some(20_000), frame), "across the internet");
-    assert!(!nack_in_time(None, frame), "before the clock is synced");
-    assert!(
-        !nack_in_time(Some(3_000), Duration::from_micros(4_167)),
-        "240 fps"
-    );
+    let hold = |rtt, refresh| nack_hold(rtt, frame, refresh);
+    assert_eq!(hold(Some(400), false), Some(500 + 8_333), "a LAN");
+    assert!(hold(Some(20_000), false).is_some(), "the next town");
+    assert!(hold(Some(20_000), true).is_none(), "the refresh is sooner");
+    assert!(hold(Some(40_000), false).is_none(), "across the internet");
+    assert!(hold(None, false).is_none(), "before the clock is synced");
 
     let shards: Vec<_> = (0..300)
         .map(|i| fernsicht_proto::ShardRef {

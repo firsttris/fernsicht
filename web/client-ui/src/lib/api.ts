@@ -121,7 +121,7 @@ export type StreamSettings = Omit<AppStreamSettings, "gaming" | "takeOver" | "la
 export const DEFAULT_SETTINGS: StreamSettings = {
   width: 0,
   height: 0,
-  fps: 60,
+  fps: 0,
   bitrateMbit: 0,
   codec: "auto",
   smooth: false,

@@ -11,7 +11,7 @@ export type StreamSettings = {
  */
 width: number, height: number, 
 /**
- * Frames per second; 0 = 60.
+ * Frames per second; 0 = as many as this device's monitor shows.
  */
 fps: number, 
 /**

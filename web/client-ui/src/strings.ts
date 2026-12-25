@@ -136,8 +136,8 @@ const ENGLISH = {
   "„Wie der Host“ streamt den Bildschirm des Hosts in seiner eigenen Größe.":
     "“As the host” streams the host's screen in its own size.",
   Bildrate: "Frame rate",
-  "Höher fühlt sich direkter an und braucht mehr Bitrate.":
-    "Higher feels more direct and needs more bitrate.",
+  "Höher fühlt sich direkter an und braucht mehr Bitrate. „Automatisch“ nimmt, was dein Bildschirm zeigt, höchstens so viel wie der des Hosts.":
+    "Higher feels more direct and needs more bitrate. “Automatic” takes what your monitor shows, at most what the host's does.",
   Bitrate: "Bitrate",
   "Bitrate in Mbit/s": "Bitrate in Mbit/s",
   "Obergrenze. Der Host senkt sie selbst, wenn das Netz nicht mitkommt (WLAN), und hebt sie danach wieder an.":

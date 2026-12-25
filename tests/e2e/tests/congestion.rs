@@ -60,11 +60,22 @@ fn congestion_marks_lower_the_bitrate_without_loss() {
 
 #[test]
 fn shards_fec_cannot_repair_are_sent_again() {
+    sent_again(Duration::ZERO);
+}
+
+/// The answer takes longer than a frame: those after it wait for it.
+#[test]
+fn shards_are_sent_again_across_a_longer_way_too() {
+    sent_again(Duration::from_millis(18));
+}
+
+fn sent_again(delay: Duration) {
     // Every 200 ms eight datagrams in a row: about half a 720p frame,
     // far beyond its recovery shards.
     let sc = Scenario {
         down: Impairment {
             burst: Some((Duration::from_millis(200), 8)),
+            delay,
             ..Impairment::none()
         },
         ..Scenario::default()

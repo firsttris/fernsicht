@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 use std::fs::OpenOptions;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,6 +36,7 @@ use crate::dmabuf::{DmaBuf, DmaBufPlane, depth_of, formats};
 use crate::hdr;
 use crate::{CaptureError, CursorImage, CursorState, Frame, FrameSource, PixelFormat, ScreenInfo};
 
+mod flips;
 mod monitors;
 
 pub use monitors::{MonitorOn, render_node_of, screen_info};
@@ -142,12 +143,8 @@ pub fn choose(
     })
 }
 
-/// Whether a vblank at `t` is the one to capture for a frame due at `due`,
-/// given the monitor's refresh period: the first vblank no more than half a
-/// refresh period before the due time.
-pub fn vblank_is_due(t: Instant, due: Instant, refresh: Duration) -> bool {
-    t + refresh / 2 >= due
-}
+pub use flips::vblank_is_due;
+use flips::{FLIP_POLL, FlipWatch, flip_window};
 
 pub struct KmsCapture {
     card: Card,
@@ -175,41 +172,18 @@ pub struct KmsCapture {
     vblank_retry_at: Option<Instant>,
     seq: u64,
     flips: FlipWatch,
+    /// The last frame showed nothing new.
+    still: bool,
+    /// The last flip was seen as it was handed over, not at a vblank: its
+    /// picture may still be rendered.
+    fresh: bool,
     /// What the monitor gets (HDR or not), read again every second.
     signal: (Primaries, Transfer),
 }
 
-/// Tells from the framebuffers the plane shows whether the picture
-/// changed. Compositors draw into two or three buffers in turn and flip:
-/// the same one again means nothing new. Some draw into the shown buffer
-/// itself (X11 without page flips); until a buffer has been seen to come
-/// back after others, every frame counts as changed.
-#[derive(Debug, Default)]
-struct FlipWatch {
-    /// Framebuffer ids seen, the last one last.
-    recent: Vec<u32>,
-    flips: bool,
-}
-
-/// Framebuffers remembered: a compositor uses two or three per output.
-const FLIP_HISTORY: usize = 4;
-
-impl FlipWatch {
-    fn changed(&mut self, fb: u32) -> bool {
-        if self.recent.last() == Some(&fb) {
-            return !self.flips;
-        }
-        if let Some(i) = self.recent.iter().position(|&f| f == fb) {
-            self.flips = true;
-            self.recent.remove(i);
-        }
-        self.recent.push(fb);
-        if self.recent.len() > FLIP_HISTORY {
-            self.recent.remove(0);
-        }
-        true
-    }
-}
+/// At most this long for the GPU to finish a picture the compositor has
+/// just handed to the kernel.
+const RENDER_WAIT: Duration = Duration::from_millis(8);
 
 /// How long to pace by timer after a failed vblank wait before trying the
 /// vblank again.
@@ -299,6 +273,8 @@ impl KmsCapture {
             vblank_retry_at: None,
             seq: 0,
             flips: FlipWatch::default(),
+            still: false,
+            fresh: false,
             signal: (Primaries::Bt709, Transfer::Sdr),
         };
         cap.signal = read_signal(&cap.card, cap.sel.crtc);
@@ -380,13 +356,52 @@ impl KmsCapture {
         result
     }
 
-    /// Waits for the vblank that starts the next frame and returns its
-    /// time on our clock (µs).
+    /// The framebuffer the plane shows; `None` while the display is off.
+    fn shown(&self) -> Option<u32> {
+        let id = plane::Handle::from(nonzero(self.sel.plane).ok()?);
+        let plane = self.card.get_plane(id).ok()?;
+        plane.framebuffer().map(u32::from)
+    }
+
+    /// Whether the plane shows another framebuffer than in the last frame.
+    fn flipped(&self) -> bool {
+        self.flips
+            .last()
+            .is_some_and(|last| self.shown().is_some_and(|now| now != last))
+    }
+
+    /// Without a vblank: looks for the next flip ([`flip_window`]), or
+    /// waits until `due` while flips tell nothing (X11 draws into the
+    /// shown buffer). Whether it saw one.
+    fn wait_for_flip(&self, due: Instant) -> bool {
+        let sleep_until =
+            |t: Instant| std::thread::sleep(t.saturating_duration_since(Instant::now()));
+        if self.flips.last().is_none() {
+            sleep_until(due);
+            return false;
+        }
+        let (from, until) = flip_window(due, Instant::now(), self.refresh, self.still);
+        sleep_until(from);
+        loop {
+            if self.flipped() {
+                return true;
+            }
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(FLIP_POLL);
+        }
+    }
+
+    /// Waits for the frame's turn and returns its time on our clock (µs):
+    /// the vblank it is due at, or the first one with something new after a
+    /// still picture; without vblanks the flip.
     fn wait_for_frame(&mut self) -> u64 {
         let due = *self.next_due.get_or_insert_with(Instant::now);
         if !self.vblank_works && self.vblank_retry_at.is_some_and(|t| Instant::now() >= t) {
             self.vblank_works = true;
         }
+        self.fresh = false;
         let captured = loop {
             if self.vblank_works {
                 match self.card.wait_vblank(
@@ -400,7 +415,7 @@ impl KmsCapture {
                             log::info!("vblank works again");
                         }
                         let at = reply.time().map_or_else(Instant::now, monotonic_to_instant);
-                        if vblank_is_due(at, due, self.refresh) {
+                        if vblank_is_due(at, due, self.refresh) || self.still && self.flipped() {
                             break at;
                         }
                         continue;
@@ -414,10 +429,7 @@ impl KmsCapture {
                     }
                 }
             }
-            let now = Instant::now();
-            if due > now {
-                std::thread::sleep(due - now);
-            }
+            self.fresh = self.wait_for_flip(due);
             break Instant::now();
         };
         // Stay on the grid; after a stall, restart from now instead of
@@ -429,6 +441,25 @@ impl KmsCapture {
         self.next_due = Some(next);
         let age = Instant::now().saturating_duration_since(captured);
         now_us().saturating_sub(age.as_micros() as u64)
+    }
+}
+
+/// Waits until the GPU has finished drawing `image`: a DMA-BUF polls
+/// readable once its write fence has signalled (the kernel's
+/// `drivers/dma-buf/dma-buf.c`, "Implicit Fence Poll Support"). A driver
+/// without implicit fences is ready at once.
+fn wait_rendered(image: &DmaBuf, at_most: Duration) {
+    let until = Instant::now() + at_most;
+    for object in &image.objects {
+        let mut fd = libc::pollfd {
+            fd: object.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let left = until.saturating_duration_since(Instant::now());
+        // SAFETY: one pollfd, alive for the call. An error or a timeout
+        // leaves the frame as it was before we waited: taken as it is.
+        unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
     }
 }
 
@@ -722,7 +753,6 @@ fn read_cursor_image(card: &Card, fb: framebuffer::Handle) -> Result<CursorImage
             return Err(format!("odd cursor buffer {w}×{h}, pitch {pitch}"));
         }
         let len = offset + pitch * h as usize;
-        use std::os::fd::AsRawFd;
         // SAFETY: a read-only shared mapping of a DMA-BUF we own; unmapped
         // below; reads stay within `len`.
         unsafe {
@@ -940,17 +970,9 @@ impl FrameSource for KmsCapture {
         Ok(())
     }
 
+    /// Asked for once the frame is with the encoder, so what costs a few
+    /// ioctls more is done here, too.
     fn cursor(&mut self) -> Option<CursorState> {
-        self.read_cursor()
-    }
-
-    fn next_frame(&mut self, frame: &mut Frame) -> Result<(), CaptureError> {
-        let captured_us = self.wait_for_frame();
-        let (image, fb) = self.export()?;
-        frame.changed = self.flips.changed(fb);
-        frame.width = image.width;
-        frame.height = image.height;
-        frame.format = PixelFormat::Bgrx;
         // HDR switched on or off is a modeset: noticed within a second.
         if self.seq.is_multiple_of(u64::from(self.hz)) {
             let signal = read_signal(&self.card, self.sel.crtc);
@@ -959,6 +981,20 @@ impl FrameSource for KmsCapture {
                 self.signal = signal;
             }
         }
+        self.read_cursor()
+    }
+
+    fn next_frame(&mut self, frame: &mut Frame) -> Result<(), CaptureError> {
+        let captured_us = self.wait_for_frame();
+        let (image, fb) = self.export()?;
+        if self.fresh {
+            wait_rendered(&image, RENDER_WAIT);
+        }
+        frame.changed = self.flips.changed(fb);
+        self.still = !frame.changed;
+        frame.width = image.width;
+        frame.height = image.height;
+        frame.format = PixelFormat::Bgrx;
         frame.colour = colour_of(&image, self.signal);
         frame.gpu = self.gpu;
         frame.data.clear();
@@ -1121,31 +1157,6 @@ mod tests {
     }
 
     #[test]
-    fn a_flipping_compositor_shows_when_nothing_changed() {
-        let mut w = FlipWatch::default();
-        // Until a buffer came back, the same one may have been drawn into.
-        assert!(w.changed(10));
-        assert!(w.changed(10));
-        assert!(w.changed(11));
-        assert!(w.changed(12));
-        // Triple buffering: 10 comes back, so flips are what changes it.
-        assert!(w.changed(10));
-        assert!(!w.changed(10), "the same buffer again: nothing new");
-        assert!(w.changed(11));
-        assert!(!w.changed(11));
-    }
-
-    #[test]
-    fn one_new_buffer_alone_proves_no_flipping() {
-        // A mode change on a front-buffer desktop: a new buffer, then the
-        // new one drawn into for good.
-        let mut w = FlipWatch::default();
-        assert!(w.changed(1));
-        assert!(w.changed(2));
-        assert!(w.changed(2), "still counted as changed");
-    }
-
-    #[test]
     fn the_pointer_position_is_read_by_property_id() {
         let props = [
             (5u32, &b"type"[..]),
@@ -1169,22 +1180,6 @@ mod tests {
         assert_eq!(signed(5), 5);
         assert_eq!(signed((-12i64) as u64), -12);
         assert_eq!(signed(u64::MAX), -1);
-    }
-
-    #[test]
-    fn vblank_sampling_on_fast_monitors() {
-        let t0 = Instant::now();
-        let ms = Duration::from_millis;
-        // 144 Hz monitor (6.9 ms), 60 fps stream: a vblank 2 ms before the
-        // due time is taken, one 5 ms before is skipped.
-        let refresh = Duration::from_micros(6944);
-        let due = t0 + ms(16);
-        assert!(vblank_is_due(t0 + ms(14), due, refresh));
-        assert!(!vblank_is_due(t0 + ms(11), due, refresh));
-        assert!(vblank_is_due(t0 + ms(20), due, refresh));
-        // 60 Hz monitor, 60 fps: every vblank is due even with jitter.
-        let refresh = Duration::from_micros(16_667);
-        assert!(vblank_is_due(t0 + ms(15), due, refresh));
     }
 
     #[test]

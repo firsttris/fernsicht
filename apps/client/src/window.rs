@@ -386,9 +386,27 @@ impl App {
     }
 }
 
+/// The frame rate to ask for: `wanted`, or for 0 what the monitors show
+/// (their refresh rates in mHz; the fastest, as the window may go there),
+/// 0 if they do not tell.
+fn frame_rate(wanted: u16, monitors: impl Iterator<Item = u32>) -> u16 {
+    match wanted {
+        0 => monitors.max().map_or(0, |mhz| {
+            u16::try_from(((mhz + 500) / 1000).min(240)).unwrap_or(0)
+        }),
+        fps => fps,
+    }
+}
+
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(cfg) = self.cfg.take() else { return };
+        let Some(mut cfg) = self.cfg.take() else {
+            return;
+        };
+        cfg.fps = frame_rate(
+            cfg.fps,
+            (event_loop.available_monitors()).filter_map(|m| m.refresh_rate_millihertz()),
+        );
         let title = format!("Fernsicht – {}", self.title);
         let attrs = Window::default_attributes()
             .with_title(&title)
@@ -740,6 +758,15 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_frame_rate_follows_the_fastest_monitor() {
+        // 59.94 Hz is a 60 fps session: one flip a frame.
+        assert_eq!(frame_rate(0, [59_940].into_iter()), 60);
+        assert_eq!(frame_rate(0, [59_940, 143_856].into_iter()), 144);
+        assert_eq!(frame_rate(30, [143_856].into_iter()), 30);
+        assert_eq!(frame_rate(0, std::iter::empty()), 0);
+    }
 
     #[test]
     fn a_panicking_session_still_closes_the_window() {

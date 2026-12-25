@@ -1,4 +1,7 @@
-//! Datagrams → frames, with FEC recovery. Latest frame wins.
+//! Datagrams → frames, with FEC recovery. Latest frame wins, except while
+//! a frame's missing shards are on their way again (NACK): what follows it
+//! cannot be decoded without it and waits that moment
+//! ([`Reassembler::next_ready`]).
 
 use fernsicht_proto::{ShardRef, VideoHeader};
 use reed_solomon_simd::ReedSolomonDecoder;
@@ -7,6 +10,7 @@ use crate::delivery::Arrival;
 use crate::fec::MIN_RECOVERY_CAP;
 use crate::frame_newer;
 use crate::keyframe::RefChain;
+use crate::pacer::BURST_BYTES;
 
 /// Frames tracked at once. Older frames are dropped when a newer one
 /// completes or when a slot is needed.
@@ -100,6 +104,14 @@ struct FrameSlot {
     /// Packets already booked as lost when they were asked for.
     lost_booked: usize,
     retransmitted: bool,
+    /// Asked for again: until when the frames after it wait (client clock).
+    hold_until: Option<u64>,
+    /// Complete, and not handed over yet.
+    waiting: bool,
+    completed_us: u64,
+    /// Packets that arrived within the pacer's burst, and when the last of
+    /// them did.
+    burst: (usize, u64),
 }
 
 impl FrameSlot {
@@ -126,6 +138,10 @@ impl FrameSlot {
         self.nacked = false;
         self.lost_booked = 0;
         self.retransmitted = h.retransmit;
+        self.hold_until = None;
+        self.waiting = false;
+        self.completed_us = 0;
+        self.burst = (0, now_us);
     }
 
     /// Whether the shard `h` carries arrived already.
@@ -275,8 +291,9 @@ impl Reassembler {
         f(&mut self.total);
     }
 
-    /// Feeds one video datagram (already parsed). Returns the frame if this
-    /// packet completed it.
+    /// Feeds one video datagram (already parsed). Returns the frame that can
+    /// go to the decoder now, if this packet brought one. Others may be
+    /// ready with it: ask [`Self::next_ready`] until there is none.
     pub fn push(
         &mut self,
         h: &VideoHeader,
@@ -372,6 +389,9 @@ impl Reassembler {
         if !Self::mark(slot, h) {
             return None;
         }
+        if slot.received * (shard + VideoHeader::LEN) <= BURST_BYTES {
+            slot.burst = (slot.received, now_us);
+        }
         let g = &mut slot.groups[gi];
         if shard_idx < g.data_shards {
             let start = g.offset + shard_idx * shard;
@@ -400,7 +420,52 @@ impl Reassembler {
         if slot.groups_done < slot.header.group_count as usize {
             return None;
         }
-        Some(self.complete(idx, now_us))
+        slot.complete = true;
+        slot.waiting = true;
+        slot.completed_us = now_us;
+        self.next_ready(now_us)
+    }
+
+    /// The next complete frame to decode. A frame waits while one before it
+    /// was asked for again and may still arrive ([`Self::for_each_missing`]):
+    /// without it, it would not decode, and a keyframe takes longer. Not
+    /// where that is no use: at a keyframe, in a stream that refreshes, or
+    /// when the picture is broken already.
+    pub fn next_ready(&mut self, now_us: u64) -> Option<CompletedFrame<'_>> {
+        let waiting = |s: &&FrameSlot| s.active && s.waiting;
+        let id = |s: &FrameSlot| s.header.frame_id;
+        let older = |a: &u32, b: &u32| match frame_newer(*a, *b) {
+            true => std::cmp::Ordering::Greater,
+            false => std::cmp::Ordering::Less,
+        };
+        let all = || self.slots.iter().filter(waiting).map(id);
+        let keyframe = (self.slots.iter().filter(waiting))
+            .filter(|s| s.header.keyframe)
+            .map(id)
+            .max_by(older);
+        let next = keyframe.or_else(|| all().min_by(older))?;
+        if keyframe.is_none() && !self.chain.needs_keyframe() && !self.chain.refreshes() {
+            let after = self.last_completed.map_or(0, |last| last.wrapping_add(1));
+            let gap = next.wrapping_sub(after);
+            let coming = |f: u32| {
+                self.slots.iter().any(|s| {
+                    s.active
+                        && id(s) == f
+                        && !s.complete
+                        && s.hold_until.is_some_and(|t| now_us < t)
+                })
+            };
+            if (1..MAX_IN_FLIGHT as u32).contains(&gap)
+                && (0..gap).all(|i| coming(after.wrapping_add(i)))
+            {
+                return None;
+            }
+        }
+        let idx = self
+            .slots
+            .iter()
+            .position(|s| s.active && s.waiting && id(s) == next)?;
+        Some(self.complete(idx))
     }
 
     /// Marks a shard as received; returns false for duplicates.
@@ -456,7 +521,8 @@ impl Reassembler {
         Some(restored)
     }
 
-    fn complete(&mut self, idx: usize, now_us: u64) -> CompletedFrame<'_> {
+    /// Hands slot `idx` over; what is older can no longer be shown.
+    fn complete(&mut self, idx: usize) -> CompletedFrame<'_> {
         let frame_id = self.slots[idx].header.frame_id;
         let keyframe = self.slots[idx].header.keyframe;
         let gap = match self.last_completed {
@@ -477,9 +543,15 @@ impl Reassembler {
         // Latest frame wins: anything older can no longer be shown.
         let mut retired = 0u32;
         for i in 0..self.slots.len() {
-            let s = &self.slots[i];
-            if i != idx && s.active && !s.complete && !frame_newer(s.header.frame_id, frame_id) {
+            let s = &mut self.slots[i];
+            if i == idx || !s.active || frame_newer(s.header.frame_id, frame_id) {
+                continue;
+            }
+            if !s.complete {
                 self.retire(i);
+                retired += 1;
+            } else if s.waiting {
+                s.waiting = false;
                 retired += 1;
             }
         }
@@ -493,7 +565,7 @@ impl Reassembler {
         self.typical_packets = self.slots[idx].expected_packets() as u32;
 
         let slot = &mut self.slots[idx];
-        slot.complete = true;
+        slot.waiting = false;
         CompletedFrame {
             header: slot.header,
             data: &slot.buf[..slot.header.frame_len as usize],
@@ -501,7 +573,8 @@ impl Reassembler {
                 bytes: slot.received * (slot.shard_size + VideoHeader::LEN),
                 packets: slot.received,
                 first_us: slot.first_packet_us,
-                completed_us: now_us,
+                completed_us: slot.completed_us,
+                burst: slot.burst,
                 retransmitted: slot.retransmitted,
             },
         }
@@ -511,11 +584,13 @@ impl Reassembler {
     /// over) and that FEC cannot complete: `ask` gets each one's id and the
     /// shards still needed, once per frame. Their missing
     /// packets are booked as lost now, so FEC goes on sizing for the loss
-    /// on the wire however many the NACK brings back.
+    /// on the wire however many the NACK brings back. The frames after it
+    /// wait for the answer for `hold_us` at most (see [`Self::next_ready`]).
     pub fn for_each_missing(
         &mut self,
         now_us: u64,
         quiet_us: u64,
+        hold_us: u64,
         mut ask: impl FnMut(u32, &[ShardRef]),
     ) {
         for i in 0..self.slots.len() {
@@ -534,6 +609,9 @@ impl Reassembler {
             if !missing.is_empty() {
                 let lost = slot.expected_packets().saturating_sub(slot.received);
                 slot.lost_booked = lost;
+                // A group never seen cannot be asked for: nothing to wait for.
+                let groups = &slot.groups[..slot.header.group_count as usize];
+                slot.hold_until = (groups.iter().all(|g| g.seen)).then_some(now_us + hold_us);
                 let frame_id = slot.header.frame_id;
                 self.count(|s| s.packets_lost = s.packets_lost.saturating_add(lost as u32));
                 ask(frame_id, &missing);
@@ -649,9 +727,67 @@ mod tests {
         out
     }
 
+    /// How long the frames after one asked for again wait, µs.
+    const HOLD: u64 = 10_000;
+
+    /// Frame 0 (key) complete, frame 1 without shard 3 and asked for again
+    /// at 4000, frames 2 and 3 complete: the reassembler, frame 1's missing
+    /// packet and the frames handed over so far.
+    fn one_missing(keyframe: u32, refresh: bool) -> (Reassembler, Vec<u8>, Vec<u32>) {
+        let mut r = Reassembler::new();
+        r.set_refresh(refresh);
+        let mut missing = Vec::new();
+        let mut out = Vec::new();
+        for f in 0..4 {
+            let now = 1_000 + u64::from(f) * 1_000;
+            let pkts = packets(f, &[f as u8; 2000], no_fec(), f == 0 || f == keyframe);
+            for (i, p) in pkts.iter().enumerate() {
+                if (f, i) == (1, 3) {
+                    missing = p.clone();
+                } else if at(&mut r, p, now).is_some() {
+                    out.push(r.last_completed().unwrap());
+                }
+            }
+            if f == 1 {
+                assert_eq!(asked(&mut r, 4_000).len(), 1);
+            }
+        }
+        (r, missing, out)
+    }
+
+    fn ready(r: &mut Reassembler, now: u64) -> Vec<u32> {
+        std::iter::from_fn(|| r.next_ready(now).map(|f| f.header.frame_id)).collect()
+    }
+
+    #[test]
+    fn frames_wait_for_the_one_asked_for_again() {
+        let (mut r, missing, out) = one_missing(9, false);
+        assert_eq!(out, [0], "2 and 3 would not decode without 1");
+        assert!(ready(&mut r, 13_000).is_empty());
+        let (data, _) = at(&mut r, &resent(&missing), 13_500).unwrap();
+        assert_eq!(data, [1; 2000]);
+        assert_eq!(ready(&mut r, 13_500), [2, 3]);
+        assert!(!r.needs_keyframe());
+        assert_eq!(r.totals().frames_dropped, 0);
+    }
+
+    #[test]
+    fn nothing_waits_longer_than_it_is_worth() {
+        // The answer does not come.
+        let (mut r, missing, _) = one_missing(9, false);
+        assert_eq!(ready(&mut r, 4_000 + HOLD), [2, 3]);
+        assert!(r.needs_keyframe());
+        assert_eq!(r.totals().frames_dropped, 1);
+        assert_eq!(r.totals().packets_lost, 1);
+        assert!(at(&mut r, &resent(&missing), 20_000).is_none(), "too late");
+        // A keyframe needs none before it; a stream that refreshes neither.
+        assert_eq!(one_missing(3, false).2, [0, 3]);
+        assert_eq!(one_missing(9, true).2, [0, 2, 3]);
+    }
+
     fn asked(r: &mut Reassembler, now: u64) -> Vec<(u32, Vec<ShardRef>)> {
         let mut out = Vec::new();
-        r.for_each_missing(now, 2_000, |f, s| out.push((f, s.to_vec())));
+        r.for_each_missing(now, 2_000, HOLD, |f, s| out.push((f, s.to_vec())));
         out
     }
 
