@@ -1,4 +1,7 @@
 import {
+  Activity,
+  ChevronUp,
+  Ellipsis,
   Keyboard,
   MousePointer2,
   ZoomOut,
@@ -20,6 +23,8 @@ import { MenuButton } from "./menu-button";
 import { SendKeysMenu } from "./send-keys";
 
 export interface SessionViewProps {
+  /** The picture is in this page, under the toolbar. */
+  overVideo?: boolean;
   session: SessionInfo;
   stats: SessionStats | undefined;
   mode: SessionMode;
@@ -74,9 +79,12 @@ export function SessionView({
   fullscreen = false,
   onFullscreenChange,
   onDisconnect,
+  overVideo = false,
   children,
 }: SessionViewProps) {
   const [chromeVisible, setChromeVisible] = useState(true);
+  // On a phone the numbers would cover much of the picture.
+  const [showStats, setShowStats] = useState(() => !fingers());
   const [muted, setMuted] = useState(false);
   useEffect(() => {
     if (mutedElsewhere !== undefined) setMuted(mutedElsewhere);
@@ -110,10 +118,32 @@ export function SessionView({
   }, [focusToolbar, chromeVisible]);
 
   return (
-    <div className="relative h-dvh min-h-[480px] overflow-hidden bg-black text-foreground">
-      <div className="absolute inset-0 flex items-center justify-center bg-[#111113]">
+    <div
+      // The bars lie on the picture there: dark, as the picture's frame.
+      data-theme={overVideo ? "dark" : undefined}
+      className="relative h-dvh overflow-hidden bg-stage text-foreground"
+    >
+      <div
+        className="absolute inset-0 flex items-center justify-center bg-stage"
+        // A finger on the picture puts the toolbar away.
+        onPointerDown={(e) => {
+          if (overVideo && e.pointerType === "touch") setChromeVisible(false);
+        }}
+      >
         {children ?? <VideoPlaceholder session={session} />}
       </div>
+
+      {!chromeVisible && (
+        <Button
+          size="icon"
+          variant="outline"
+          aria-label={t("Leiste einblenden")}
+          className="absolute top-[max(0.5rem,env(safe-area-inset-top))] right-[max(0.5rem,env(safe-area-inset-right))] hidden size-11 rounded-full bg-overlay opacity-70 pointer-coarse:flex"
+          onClick={() => setChromeVisible(true)}
+        >
+          <Ellipsis size={20} />
+        </Button>
+      )}
 
       {chromeVisible && (
         <>
@@ -125,7 +155,7 @@ export function SessionView({
               role="toolbar"
               aria-label="Session"
               aria-keyshortcuts="Control+Alt+T"
-              className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 self-center rounded-xl border border-border bg-overlay p-1.5 backdrop-blur"
+              className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 self-center rounded-xl border border-border bg-overlay p-1.5 backdrop-blur pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11"
               // A click here leaves the focus where it was: typing right
               // after still goes to the host.
               onMouseDown={(e) => e.preventDefault()}
@@ -139,9 +169,8 @@ export function SessionView({
               <div className="mr-1 flex items-center gap-2 border-r border-border pr-2.5 pl-1.5">
                 <span className="size-2 rounded-full bg-success" aria-hidden />
                 <span className="font-semibold">{session.deviceName}</span>
-                <span className="text-xs text-muted-foreground">
-                  {session.path}
-                  {session.encrypted && " · E2E"}
+                <span className="text-xs text-muted-foreground max-sm:hidden">
+                  {session.encrypted && t("verschlüsselt")}
                 </span>
               </div>
               {viewOnly && <span className="px-2 text-sm">{t("Nur ansehen")}</span>}
@@ -226,16 +255,38 @@ export function SessionView({
                   {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
                 </Button>
               )}
+              {stats && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("Latenz anzeigen")}
+                  aria-pressed={showStats}
+                  onClick={() => setShowStats(!showStats)}
+                >
+                  <Activity size={16} />
+                </Button>
+              )}
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label={t("Leiste ausblenden")}
+                className="hidden pointer-coarse:inline-flex"
+                onClick={() => setChromeVisible(false)}
+              >
+                <ChevronUp size={16} />
+              </Button>
               <Divider />
               <Button size="sm" variant="destructive" onClick={onDisconnect}>
                 {t("Trennen")}
               </Button>
             </div>
 
-            {stats && <LatencyOverlay stats={stats} className="pointer-events-auto self-end" />}
+            {stats && showStats && (
+              <LatencyOverlay stats={stats} className="pointer-events-auto self-end" />
+            )}
           </div>
 
-          <div className="absolute bottom-4 left-4 hidden items-center gap-2 sm:flex rounded-lg border border-border bg-overlay px-2.5 py-1.5 text-xs text-muted-foreground">
+          <div className="absolute bottom-4 left-4 hidden items-center gap-2 sm:pointer-fine:flex rounded-lg border border-border bg-overlay px-2.5 py-1.5 text-xs text-muted-foreground">
             <Kbd>{t("Strg")}</Kbd>
             <Kbd>Alt</Kbd>
             <Kbd>F</Kbd>
@@ -249,6 +300,9 @@ export function SessionView({
     </div>
   );
 }
+
+/** Whether this device is used with fingers. */
+const fingers = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
 
 function Divider() {
   return <span className="mx-1 h-5 w-px bg-border" aria-hidden />;
@@ -264,7 +318,7 @@ function Kbd({ children }: { children: ReactNode }) {
 
 function VideoPlaceholder({ session }: { session: SessionInfo }) {
   return (
-    <div className="flex aspect-video w-[78%] max-w-[980px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#3f3f46] text-muted-foreground">
+    <div className="flex aspect-video w-[78%] max-w-[980px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input text-muted-foreground">
       <MonitorPlay size={40} strokeWidth={1.5} aria-hidden />
       <span>
         {t("Videostream von „{name}“", { name: session.deviceName })} – {session.width} ×{" "}

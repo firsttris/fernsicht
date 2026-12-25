@@ -6,6 +6,7 @@ import {
   Label,
   Logo,
   PinField,
+  ThemeButton,
   type SessionMode,
   cn,
   deviceIdDigits,
@@ -50,6 +51,7 @@ function Page({ children }: { children: ReactNode }) {
           <span className="font-semibold">Fernsicht</span>
           <Badge>Web</Badge>
         </div>
+        <ThemeButton />
       </header>
       <main className="flex grow items-center justify-center px-4 py-8">{children}</main>
     </div>
@@ -89,7 +91,7 @@ function ModeChoice({ mode, onChange }: { mode: SessionMode; onChange: (m: Sessi
 }
 
 const formClass =
-  "flex w-full max-w-[400px] flex-col gap-[22px] rounded-xl border border-border p-7";
+  "flex w-full max-w-[400px] flex-col gap-[22px] rounded-xl border border-border bg-card p-7";
 
 /** Served by a host: its PIN starts a WebRTC session, or none if the host
  * remembers this browser. */

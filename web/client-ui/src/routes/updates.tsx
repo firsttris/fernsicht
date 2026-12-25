@@ -1,4 +1,4 @@
-import { Button } from "@fernsicht/ui";
+import { Button, Switch } from "@fernsicht/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -18,7 +18,10 @@ export function UpdateHint() {
   const { data } = useQuery({ ...updateQuery, enabled: inApp() && looksByItself() });
   if (!data || !isNewer(data)) return null;
   return (
-    <div role="status" className="mt-4 flex flex-col gap-2 rounded-lg border border-border p-3.5">
+    <div
+      role="status"
+      className="mt-4 flex flex-col gap-2 rounded-lg border border-border bg-card p-3.5"
+    >
       <span className="text-xs text-muted-foreground">
         {t("Version {version} ist da.", { version: data.latest })}
       </span>
@@ -46,7 +49,7 @@ export function UpdateSettings() {
         {t("Nach neuer Version suchen")}
       </Button>
       {update.isError && (
-        <p role="alert" className="m-0 text-xs text-muted-foreground">
+        <p role="alert" className="m-0 text-xs text-danger">
           {t("GitHub antwortet nicht.")}
         </p>
       )}
@@ -55,15 +58,13 @@ export function UpdateSettings() {
           {t("Das ist die neueste Version.")}
         </p>
       )}
-      <label className="flex cursor-pointer items-center gap-2">
-        <input
-          type="checkbox"
+      <label className="flex cursor-pointer items-center gap-3">
+        <Switch
           checked={auto}
           onChange={(e) => {
             setLooksByItself(e.target.checked);
             setAuto(e.target.checked);
           }}
-          className="m-0 size-4 accent-foreground"
         />
         {t("Bei jedem Start nachsehen")}
       </label>

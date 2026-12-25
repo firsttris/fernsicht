@@ -1,9 +1,22 @@
-import { Button, type Language, Segmented, chooseLanguage, languageChoice } from "@fernsicht/ui";
+import {
+  Button,
+  type Language,
+  Segmented,
+  Switch,
+  Tabs,
+  type Theme,
+  chooseLanguage,
+  chooseTheme,
+  languageChoice,
+  useTheme,
+} from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import {
   DEFAULT_SETTINGS,
+  type HostStatus,
   type StreamSettings,
   type VideoCodec,
   actions,
@@ -28,11 +41,11 @@ type SizeKey = (typeof SIZES)[number]["value"];
 const FPS = ["30", "60", "120", "144"] as const;
 const BITRATES = [
   { value: "0" },
-  { value: "10", label: "10 Mbit/s" },
-  { value: "20", label: "20 Mbit/s" },
-  { value: "35", label: "35 Mbit/s" },
-  { value: "50", label: "50 Mbit/s" },
-  { value: "80", label: "80 Mbit/s" },
+  { value: "10", label: "10" },
+  { value: "20", label: "20" },
+  { value: "35", label: "35" },
+  { value: "50", label: "50" },
+  { value: "80", label: "80" },
 ] as const;
 
 const CODECS: { value: VideoCodec; label?: string }[] = [
@@ -45,22 +58,57 @@ const CODECS: { value: VideoCodec; label?: string }[] = [
 const sizeKey = (s: StreamSettings): SizeKey =>
   SIZES.find((x) => x.size[0] === s.width && x.size[1] === s.height)?.value ?? "host";
 
-/** How sessions look. Applies to the next session. */
+const TABS = ["picture", "app", "host"] as const;
+type SettingsTab = (typeof TABS)[number];
+
+/** `?tab=…`; without one the first. */
+export const settingsSearch = (search: Record<string, unknown>): { tab?: SettingsTab } => {
+  const tab = TABS.find((x) => x === search.tab);
+  return tab ? { tab } : {};
+};
+
+/** Settings by subject: sessions, the app, and the host on this computer
+ * where one runs. */
 export function SettingsPage() {
+  const { tab: wanted = "picture" } = useSearch({ from: "/app/settings" });
+  const navigate = useNavigate();
+  const { data: machine } = useQuery({ ...thisMachineQuery, enabled: inApp() });
+  const host = (inApp() && machine?.host) || null;
+  const tab = wanted === "host" && !host ? "picture" : wanted;
+  return (
+    <>
+      <h1 className="m-0 text-2xl font-semibold tracking-tight">{t("Einstellungen")}</h1>
+      <Tabs<SettingsTab>
+        label={t("Einstellungen")}
+        value={tab}
+        onChange={(v) => void navigate({ to: "/settings", search: { tab: v }, replace: true })}
+        tabs={[
+          { value: "picture", label: t("Bild und Verbindung") },
+          { value: "app", label: t("App") },
+          ...(host ? [{ value: "host" as const, label: t("Dieser Rechner") }] : []),
+        ]}
+      >
+        {tab === "picture" && <PictureSettings />}
+        {tab === "app" && <AppSettings />}
+        {tab === "host" && host && <HostSettings host={host} />}
+      </Tabs>
+    </>
+  );
+}
+
+/** How sessions look. Applies to the next session. */
+function PictureSettings() {
   const [s, setS] = useState(loadSettings);
   const update = (next: StreamSettings) => {
     setS(next);
     saveSettings(next);
   };
+  const changed = JSON.stringify(s) !== JSON.stringify(DEFAULT_SETTINGS);
 
   return (
     <>
-      <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-semibold tracking-tight">{t("Einstellungen")}</h1>
-        <span className="text-muted-foreground">{t("Gilt für die nächste Sitzung.")}</span>
-      </div>
-
-      <section className="flex max-w-[640px] flex-col gap-6">
+      <p className="m-0 text-muted-foreground">{t("Gilt für die nächste Sitzung.")}</p>
+      <section className="flex max-w-[900px] flex-col divide-y divide-border rounded-xl border border-border bg-card">
         <Setting
           title={t("Auflösung")}
           hint={t("„Wie der Host“ streamt den Bildschirm des Hosts in seiner eigenen Größe.")}
@@ -92,7 +140,7 @@ export function SettingsPage() {
           />
         </Setting>
         <Setting
-          title={t("Bitrate")}
+          title={t("Bitrate in Mbit/s")}
           hint={t(
             "Obergrenze. Der Host senkt sie selbst, wenn das Netz nicht mitkommt (WLAN), und hebt sie danach wieder an.",
           )}
@@ -141,27 +189,45 @@ export function SettingsPage() {
             ]}
           />
         </Setting>
-        <div>
-          <button
-            type="button"
-            className="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-            onClick={() => update(DEFAULT_SETTINGS)}
-          >
-            {t("Zurücksetzen")}
-          </button>
-        </div>
       </section>
-      <AppSettings />
-      {inApp() && <HostSettings />}
+      <div>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!changed}
+          onClick={() => update(DEFAULT_SETTINGS)}
+        >
+          {t("Auf Standard zurücksetzen")}
+        </Button>
+      </div>
     </>
   );
 }
 
-/** The app itself: what it speaks (its own choice, or as the system), and
+function ThemeSetting() {
+  const { choice } = useTheme();
+  return (
+    <Segmented<Theme | "system">
+      label={t("Design")}
+      value={choice ?? "system"}
+      onChange={(v) => chooseTheme(v === "system" ? null : v)}
+      options={[
+        { value: "system", label: t("Wie das System") },
+        { value: "light", label: t("Hell") },
+        { value: "dark", label: t("Dunkel") },
+      ]}
+    />
+  );
+}
+
+/** The app itself: how it looks, what it speaks (its own choice, or as the system), and
  * new versions. */
 function AppSettings() {
   return (
-    <section className="flex max-w-[640px] flex-col gap-6 border-t border-border pt-6">
+    <section className="flex max-w-[900px] flex-col divide-y divide-border rounded-xl border border-border bg-card">
+      <Setting title={t("Design")} hint={t("Hell oder dunkel. Das Videofenster bleibt dunkel.")}>
+        <ThemeSetting />
+      </Setting>
       <Setting
         title={t("Sprache")}
         hint={t("Gilt auch für das Videofenster, dort ab der nächsten Sitzung.")}
@@ -191,10 +257,9 @@ function AppSettings() {
   );
 }
 
-/** Settings of the host on this computer, when one runs. */
-function HostSettings() {
+/** Settings of the host on this computer. */
+function HostSettings({ host }: { host: HostStatus }) {
   const queryClient = useQueryClient();
-  const { data } = useQuery(thisMachineQuery);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["this-machine"] });
   const boost = useMutation({ mutationFn: actions.setGpuBoost, onSuccess: refresh });
   const unpair = useMutation({ mutationFn: actions.unpairFromHost, onSuccess: refresh });
@@ -202,12 +267,9 @@ function HostSettings() {
     mutationFn: (d: { key: string; viewOnly: boolean }) => actions.setViewOnly(d.key, d.viewOnly),
     onSuccess: refresh,
   });
-  const host = data?.host;
-  if (!host) return null;
   const failed = unpair.error ?? watch.error;
   return (
-    <section className="flex max-w-[640px] flex-col gap-6 border-t border-border pt-6">
-      <h2 className="m-0 text-lg font-semibold tracking-tight">{t("Dieser Rechner als Host")}</h2>
+    <section className="flex max-w-[900px] flex-col divide-y divide-border rounded-xl border border-border bg-card">
       {host.viewer && (
         <Setting
           title={t("Im Browser öffnen")}
@@ -232,19 +294,15 @@ function HostSettings() {
           "Zwischen zwei Bildern taktet die Grafikkarte herunter, und das nächste Bild braucht zum Kodieren länger. Während eine Sitzung läuft, hält der Host sie deshalb auf vollem Takt und stellt danach alles zurück. Kostet nur in Sitzungen mehr Strom. Gilt für AMD und Intel.",
         )}
       >
-        <label className="flex cursor-pointer items-center gap-2">
-          <input
-            type="checkbox"
-            checked={host.gpu_boost ?? true}
-            disabled={boost.isPending}
-            onChange={(e) => boost.mutate(e.target.checked)}
-            className="m-0 size-4 accent-foreground"
-          />
-          {t("Hochtakten")}
-        </label>
+        <Switch
+          aria-label={t("Hochtakten")}
+          checked={host.gpu_boost ?? true}
+          disabled={boost.isPending}
+          onChange={(e) => boost.mutate(e.target.checked)}
+        />
       </Setting>
       {boost.isError && (
-        <p role="alert" className="m-0 text-xs text-muted-foreground">
+        <p role="alert" className="m-0 px-5 py-3 text-xs text-danger">
           {errorText(boost.error)}
         </p>
       )}
@@ -257,40 +315,21 @@ function HostSettings() {
         {host.paired.length === 0 ? (
           <p className="m-0 text-muted-foreground">{t("Noch keine.")}</p>
         ) : (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          <ul className="m-0 flex w-full list-none flex-col divide-y divide-border p-0">
             {host.paired.map((d) => (
-              <li key={d.key} className="flex items-center justify-between gap-3">
-                <span className="flex flex-col">
-                  <span className="font-medium">{d.name}</span>
-                  <span className="font-mono text-xs text-muted-foreground">{d.key}</span>
-                  <label className="mt-1 flex cursor-pointer items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={d.view_only}
-                      disabled={watch.isPending}
-                      aria-label={t("{name} darf nur zusehen", { name: d.name })}
-                      onChange={(e) => watch.mutate({ key: d.key, viewOnly: e.target.checked })}
-                      className="m-0 size-3.5 accent-foreground"
-                    />
-                    {t("Darf nur zusehen")}
-                  </label>
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={unpair.isPending}
-                  aria-label={t("{name} entfernen", { name: d.name })}
-                  onClick={() => unpair.mutate(d.key)}
-                >
-                  {t("Entfernen")}
-                </Button>
-              </li>
+              <PairedDevice
+                key={d.key}
+                device={d}
+                busy={unpair.isPending || watch.isPending}
+                onWatch={(viewOnly) => watch.mutate({ key: d.key, viewOnly })}
+                onRemove={() => unpair.mutate(d.key)}
+              />
             ))}
           </ul>
         )}
       </Setting>
       {failed && (
-        <p role="alert" className="m-0 text-xs text-muted-foreground">
+        <p role="alert" className="m-0 px-5 py-3 text-xs text-danger">
           {errorText(failed)}
         </p>
       )}
@@ -298,6 +337,61 @@ function HostSettings() {
   );
 }
 
+/** One that may connect here. Removing it asks once: its session ends. */
+function PairedDevice({
+  device: d,
+  busy,
+  onWatch,
+  onRemove,
+}: {
+  device: HostStatus["paired"][number];
+  busy: boolean;
+  onWatch: (viewOnly: boolean) => void;
+  onRemove: () => void;
+}) {
+  const [sure, setSure] = useState(false);
+  return (
+    <li className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{d.name}</span>
+          <span className="truncate font-mono text-xs text-muted-foreground">{d.key}</span>
+        </span>
+        {sure ? (
+          <span className="flex shrink-0 gap-2">
+            <Button size="sm" variant="outline" onClick={() => setSure(false)}>
+              {t("Abbrechen")}
+            </Button>
+            <Button size="sm" variant="destructive" disabled={busy} onClick={onRemove}>
+              {t("Entfernen")}
+            </Button>
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            aria-label={t("{name} entfernen", { name: d.name })}
+            onClick={() => setSure(true)}
+          >
+            {t("Entfernen")}
+          </Button>
+        )}
+      </div>
+      <label className="flex cursor-pointer items-center justify-between gap-3 text-[13px]">
+        {t("Darf nur zusehen")}
+        <Switch
+          checked={d.view_only}
+          disabled={busy}
+          aria-label={t("{name} darf nur zusehen", { name: d.name })}
+          onChange={(e) => onWatch(e.target.checked)}
+        />
+      </label>
+    </li>
+  );
+}
+
+/** A row: what it is and does on the left, the choice on the right. */
 function Setting({
   title,
   hint,
@@ -308,10 +402,12 @@ function Setting({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2">
-      <h2 className="m-0 text-sm font-semibold">{title}</h2>
-      <span className="text-xs leading-normal text-muted-foreground">{hint}</span>
-      <div className="flex flex-wrap">{children}</div>
+    <div className="grid gap-x-8 gap-y-3 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="m-0 text-sm font-semibold">{title}</h2>
+        <span className="text-xs leading-normal text-muted-foreground">{hint}</span>
+      </div>
+      <div className="flex flex-wrap items-start lg:justify-end">{children}</div>
     </div>
   );
 }

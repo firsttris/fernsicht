@@ -299,11 +299,13 @@ describe("Desktop-App", () => {
     backend.devices = [zentrale()];
     const { user } = await renderApp("/devices");
     const card = (await screen.findByText("zentrale")).closest("article")!;
-    await user.click(within(card).getByRole("button", { name: "Gerät vergessen" }));
+    await user.click(within(card).getByRole("button", { name: "Mehr zu zentrale" }));
+    await user.click(within(card).getByRole("menuitem", { name: "Gerät vergessen" }));
     expect(within(card).getByText("zentrale vergessen?")).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Nein" }));
     expect(called("forget")).toEqual([]);
-    await user.click(within(card).getByRole("button", { name: "Gerät vergessen" }));
+    await user.click(within(card).getByRole("button", { name: "Mehr zu zentrale" }));
+    await user.click(within(card).getByRole("menuitem", { name: "Gerät vergessen" }));
     await user.click(within(card).getByRole("button", { name: "Vergessen" }));
     expect(called("forget")).toEqual([["forget", { id: "k1" }]]);
     expect(await screen.findByText(/Kein Fernsicht-Host im Netzwerk gefunden/)).toBeInTheDocument();
@@ -311,8 +313,8 @@ describe("Desktop-App", () => {
 
   it("lets a paired device only watch", async () => {
     backend.thisMachine = { name: "bazzite", host: host(), service: service() };
-    const { user } = await renderApp("/settings");
-    const box = await screen.findByRole("checkbox", { name: "zentrale darf nur zusehen" });
+    const { user } = await renderApp("/settings?tab=host");
+    const box = await screen.findByRole("switch", { name: "zentrale darf nur zusehen" });
     expect(box).not.toBeChecked();
     await user.click(box);
     expect(called("set_view_only")).toEqual([["set_view_only", { device: "bbbb", on: true }]]);
@@ -337,7 +339,7 @@ describe("Desktop-App", () => {
   it("asks GitHub for a new version only when told to", async () => {
     const github = vi.fn(async () => Response.json({ tag_name: "v0.1.10" }));
     vi.stubGlobal("fetch", github);
-    const { user } = await renderApp("/settings");
+    const { user } = await renderApp("/settings?tab=app");
     expect(await screen.findByText("Diese Version: 0.1.9")).toBeInTheDocument();
     expect(github).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Nach neuer Version suchen" }));
@@ -361,7 +363,7 @@ describe("Desktop-App", () => {
       "fetch",
       vi.fn(async () => new Response("", { status: 403 })),
     );
-    const { user } = await renderApp("/settings");
+    const { user } = await renderApp("/settings?tab=app");
     await user.click(await screen.findByRole("button", { name: "Nach neuer Version suchen" }));
     expect(await screen.findByText("GitHub antwortet nicht.")).toBeInTheDocument();
   });
@@ -371,7 +373,7 @@ describe("Desktop-App", () => {
     const { user } = await renderApp("/settings");
     await user.click(await screen.findByRole("radio", { name: "1080p" }));
     await user.click(screen.getByRole("radio", { name: "120 fps" }));
-    await user.click(screen.getByRole("radio", { name: "20 Mbit/s" }));
+    await user.click(screen.getByRole("radio", { name: "20" }));
     await user.click(screen.getByRole("radio", { name: "HEVC" }));
     await user.click(screen.getByRole("radio", { name: "Flüssig" }));
     await user.click(screen.getByRole("link", { name: "Geräte" }));
@@ -462,6 +464,18 @@ describe("Desktop-App", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Bitte neu koppeln");
     await user.click(screen.getByRole("button", { name: "Zurück zu den Geräten" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/devices"));
+  });
+
+  it("shows its version in the navigation", async () => {
+    await renderApp("/devices");
+    expect(await screen.findByText("Version 0.1.9")).toBeInTheDocument();
+  });
+
+  it("offers a sleeping computer only the way to wake it", async () => {
+    backend.devices = [zentrale({ online: false, wakeable: true })];
+    await renderApp("/devices");
+    await screen.findByRole("button", { name: "Aufwecken" });
+    expect(screen.queryByRole("button", { name: "Desktop" })).not.toBeInTheDocument();
   });
 
   it("shows this computer without a host", async () => {
@@ -557,20 +571,22 @@ describe("Desktop-App", () => {
 
   it("switches the host's GPU boost in the settings", async () => {
     backend.thisMachine = { name: "zentrale", host: host({ gpu_boost: true }) };
-    const { user } = await renderApp("/settings");
-    const box = await screen.findByRole("checkbox", { name: "Hochtakten" });
+    const { user } = await renderApp("/settings?tab=host");
+    const box = await screen.findByRole("switch", { name: "Hochtakten" });
     expect(box).toBeChecked();
     await user.click(box);
     expect(called("set_gpu_boost")).toEqual([["set_gpu_boost", { on: false }]]);
     await waitFor(() =>
-      expect(screen.getByRole("checkbox", { name: "Hochtakten" })).not.toBeChecked(),
+      expect(screen.getByRole("switch", { name: "Hochtakten" })).not.toBeChecked(),
     );
   });
 
   it("removes a device paired with this computer", async () => {
     backend.thisMachine = { name: "zentrale", host: host() };
-    const { user } = await renderApp("/settings");
+    const { user } = await renderApp("/settings?tab=host");
     await user.click(await screen.findByRole("button", { name: "zentrale entfernen" }));
+    expect(called("unpair_from_host")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Entfernen" }));
     expect(called("unpair_from_host")).toEqual([["unpair_from_host", { device: "bbbb" }]]);
     expect(await screen.findByText("Noch keine.")).toBeInTheDocument();
   });
@@ -578,7 +594,7 @@ describe("Desktop-App", () => {
   it("shows no host settings without a host", async () => {
     await renderApp("/settings");
     await screen.findByRole("radio", { name: "Wie der Host" });
-    expect(screen.queryByText("Dieser Rechner als Host")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Dieser Rechner" })).not.toBeInTheDocument();
   });
 
   it("explains a failed pairing request on this computer", async () => {

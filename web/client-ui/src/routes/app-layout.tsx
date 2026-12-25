@@ -1,4 +1,4 @@
-import { Button, Logo, formatDeviceId } from "@fernsicht/ui";
+import { Button, Logo, ThemeButton, formatDeviceId } from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Check, Copy, Monitor, Settings } from "lucide-react";
@@ -9,8 +9,10 @@ import {
   type HostStatus,
   actions,
   errorText,
+  inApp,
   thisMachineQuery,
 } from "../lib/api";
+import { versionQuery } from "../lib/updates";
 import { t } from "../strings";
 import { UpdateHint } from "./updates";
 
@@ -21,10 +23,10 @@ const NAV = [
 
 export function AppLayout() {
   return (
-    <div className="flex min-h-dvh flex-wrap bg-background">
+    <div className="flex min-h-dvh bg-background max-sm:flex-col">
       <nav
         aria-label={t("Hauptnavigation")}
-        className="flex max-w-[260px] min-w-[220px] flex-[1_1_240px] flex-col gap-1 border-r border-border px-3 py-4 max-md:max-w-none max-md:border-r-0 max-md:border-b"
+        className="flex w-60 shrink-0 flex-col gap-1 border-r border-border bg-sidebar px-3 py-4 sm:sticky sm:top-0 sm:h-dvh sm:overflow-y-auto max-sm:w-full max-sm:border-r-0 max-sm:border-b"
       >
         <div className="flex items-center gap-2.5 px-2 pt-2 pb-5">
           <Logo />
@@ -44,10 +46,22 @@ export function AppLayout() {
         <div className="grow" />
         <UpdateHint />
         <ThisMachineCard />
+        <Version />
       </nav>
-      <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 px-8 py-7 max-md:px-4">
+      <main className="flex min-w-0 grow flex-col gap-6 px-8 py-7 max-md:px-5">
         <Outlet />
       </main>
+    </div>
+  );
+}
+
+/** The app's version and the switch between dark and light. */
+function Version() {
+  const { data: version } = useQuery({ ...versionQuery, enabled: inApp() });
+  return (
+    <div className="mt-2 flex items-center justify-between pl-2 text-xs text-muted-foreground">
+      <span>{version && t("Version {version}", { version })}</span>
+      <ThemeButton />
     </div>
   );
 }
@@ -72,7 +86,7 @@ function ThisMachineCard() {
   };
 
   return (
-    <div className="mt-4 flex flex-col gap-2 rounded-lg border border-border p-3.5">
+    <div className="mt-4 flex flex-col gap-2 rounded-lg border border-border bg-card p-3.5">
       <span className="text-xs text-muted-foreground">{t("Dieser Rechner")}</span>
       <span className="font-mono text-lg font-medium tracking-wider">{formatDeviceId(id)}</span>
       <div className="flex items-center justify-between">
@@ -131,7 +145,7 @@ function LocalHostCard({
   const showPin = pin && left > 0 && host?.pairing != null;
 
   return (
-    <div className="mt-4 flex flex-col gap-2 rounded-lg border border-border p-3.5">
+    <div className="mt-4 flex flex-col gap-2 rounded-lg border border-border bg-card p-3.5">
       <span className="text-xs text-muted-foreground">{t("Dieser Rechner")}</span>
       <span className="text-base font-medium">{name}</span>
       {host ? (
@@ -168,7 +182,7 @@ function LocalHostCard({
             </Button>
           )}
           {open.isError && (
-            <span role="alert" className="text-xs text-muted-foreground">
+            <span role="alert" className="text-xs text-danger">
               {errorText(open.error)}
             </span>
           )}
@@ -253,7 +267,7 @@ function ShareControls({ service }: { service: HostService }) {
           </button>
         ))}
       {error && (
-        <span role="alert" className="text-xs text-muted-foreground">
+        <span role="alert" className="text-xs text-danger">
           {errorText(error)}
         </span>
       )}

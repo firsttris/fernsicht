@@ -11,7 +11,7 @@ import {
 import { AppLayout } from "./routes/app-layout";
 import { DevicesPage } from "./routes/devices";
 import { SessionPage } from "./routes/session";
-import { SettingsPage } from "./routes/settings";
+import { SettingsPage, settingsSearch } from "./routes/settings";
 
 const rootRoute = createRootRoute({ component: Outlet });
 
@@ -38,6 +38,7 @@ const devicesRoute = createRoute({
 const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
+  validateSearch: settingsSearch,
   component: SettingsPage,
 });
 

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { VIEWER, expectAccessible, expectNoHorizontalScroll } from "./helpers";
+import { VIEWER, expectAccessible, expectNoHorizontalScroll, openLatency } from "./helpers";
 
 test.describe("Web-Viewer", () => {
   test("connect from a shared link in gaming mode", async ({ page }) => {
@@ -17,7 +17,7 @@ test.describe("Web-Viewer", () => {
 
     await expect(page).toHaveURL(/\/session\/214776390\?mode=gaming$/);
     await expect(page.getByText("zentrale", { exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Latenz" })).toBeVisible();
+    await openLatency(page);
   });
 
   test("disconnect returns to the form with the id kept", async ({ page }) => {
@@ -56,6 +56,10 @@ test.describe("Web-Viewer", () => {
     const view = page.viewportSize()!;
     expect(bar!.y + bar!.height).toBeLessThanOrEqual(view.height);
     await expect(page.getByRole("button", { name: "Trennen" })).toBeInViewport();
+    // So does the whole picture.
+    const picture = await page.getByText(/Videostream von/).boundingBox();
+    expect(picture!.y + picture!.height).toBeLessThanOrEqual(view.height);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(view.height);
   });
 });
 

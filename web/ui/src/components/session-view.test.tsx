@@ -11,7 +11,7 @@ function setup(props: Partial<SessionViewProps> = {}) {
   const onDisconnect = vi.fn();
   render(
     <SessionView
-      session={{ deviceName: "zentrale", width: 2560, height: 1440, path: "P2P", encrypted: true }}
+      session={{ deviceName: "zentrale", width: 2560, height: 1440, encrypted: true }}
       stats={demoStats(1)}
       mode="desktop"
       onModeChange={onModeChange}
@@ -26,16 +26,28 @@ describe("SessionView", () => {
   it("shows the device, connection path and a placeholder video", () => {
     setup();
     expect(screen.getByText("zentrale")).toBeInTheDocument();
-    expect(screen.getByText("P2P · E2E")).toBeInTheDocument();
+    expect(screen.getByText("verschlüsselt")).toBeInTheDocument();
     expect(screen.getByText("Videostream von „zentrale“ – 2560 × 1440")).toBeInTheDocument();
   });
 
-  it("omits E2E for unencrypted relay sessions", () => {
+  it("does not call an unencrypted session encrypted", () => {
     setup({
-      session: { deviceName: "x", width: 1, height: 1, path: "Relay", encrypted: false },
+      session: { deviceName: "x", width: 1, height: 1, encrypted: false },
     });
-    expect(screen.getByText("Relay")).toBeInTheDocument();
-    expect(screen.queryByText(/E2E/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/verschlüsselt/)).not.toBeInTheDocument();
+  });
+
+  it("puts the toolbar away by a button and by a finger on the picture, and brings it back", async () => {
+    const { user } = setup({ overVideo: true });
+    await user.click(screen.getByRole("button", { name: "Leiste ausblenden" }));
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Leiste einblenden" }));
+    expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    const picture = screen.getByText(/Videostream von/);
+    fireEvent.pointerDown(picture, { pointerType: "mouse" });
+    expect(screen.getByRole("toolbar")).toBeInTheDocument();
+    fireEvent.pointerDown(picture, { pointerType: "touch" });
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
   });
 
   it("marks the active mode and reports changes", async () => {

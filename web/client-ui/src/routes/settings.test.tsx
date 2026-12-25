@@ -24,7 +24,7 @@ describe("Einstellungen", () => {
     const { user } = await renderApp("/settings");
     await user.click(await screen.findByRole("radio", { name: "720p" }));
     await user.click(screen.getByRole("radio", { name: "144 fps" }));
-    await user.click(screen.getByRole("radio", { name: "50 Mbit/s" }));
+    await user.click(screen.getByRole("radio", { name: "50" }));
     await user.click(group("Videoformat").getByRole("radio", { name: "H.264" }));
     await user.click(screen.getByRole("radio", { name: "Flüssig" }));
     expect(loadSettings()).toEqual({
@@ -37,19 +37,42 @@ describe("Einstellungen", () => {
     });
     await user.click(screen.getByRole("radio", { name: "Wie der Host" }));
     expect(loadSettings()).toMatchObject({ width: 0, height: 0 });
-    await user.click(screen.getByRole("button", { name: "Zurücksetzen" }));
+    await user.click(screen.getByRole("button", { name: "Auf Standard zurücksetzen" }));
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
     expect(screen.getByRole("radio", { name: "60 fps" })).toBeChecked();
   });
 
+  it("switches between its tabs, with the keyboard too", async () => {
+    const { router, user } = await renderApp("/settings");
+    await user.click(await screen.findByRole("tab", { name: "App" }));
+    expect(await screen.findByRole("radiogroup", { name: "Design" })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ tab: "app" });
+    await user.keyboard("{ArrowLeft}");
+    expect(await screen.findByRole("radiogroup", { name: "Auflösung" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Bild und Verbindung" })).toHaveFocus();
+  });
+
+  it("changes between light and dark, here and in the navigation", async () => {
+    const { user } = await renderApp("/settings?tab=app");
+    await user.click(await screen.findByRole("radio", { name: "Hell" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    await user.click(screen.getByRole("button", { name: "Dunkles Design" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(screen.getByRole("radio", { name: "Dunkel" })).toBeChecked();
+  });
+
   it("speaks English when chosen, and keeps it", async () => {
-    const { user } = await renderApp("/settings");
+    const { user } = await renderApp("/settings?tab=app");
     await user.click(await screen.findByRole("radio", { name: "English" }));
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Devices" })).toBeInTheDocument();
     expect(document.documentElement.lang).toBe("en");
     expect(localStorage.getItem("fernsicht.language")).toBe("en");
-    await user.click(screen.getByRole("radio", { name: "As the system" }));
+    await user.click(
+      within(screen.getByRole("radiogroup", { name: "Language" })).getByRole("radio", {
+        name: "As the system",
+      }),
+    );
     expect(await screen.findByRole("heading", { name: "Einstellungen" })).toBeInTheDocument();
     expect(localStorage.getItem("fernsicht.language")).toBeNull();
   });

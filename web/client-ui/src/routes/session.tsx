@@ -33,8 +33,8 @@ export function SessionPage() {
     void navigate({ to: ".", search: { mode: gaming ? "gaming" : "desktop" }, replace: true });
   }, [gaming, navigate]);
 
-  const takeOver = useMutation({
-    mutationFn: () => actions.connect(deviceId, mode === "gaming", true),
+  const connect = useMutation({
+    mutationFn: (takeOver: boolean) => actions.connect(deviceId, mode === "gaming", takeOver),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["session", deviceId] }),
   });
 
@@ -42,10 +42,23 @@ export function SessionPage() {
     return (
       <SessionEnded
         title={t("{name} ist in Benutzung", { name })}
-        reason={errorText(takeOver.error ?? session.error)}
+        reason={errorText(connect.error ?? session.error)}
         action={t("Übernehmen")}
-        onAction={() => takeOver.mutate()}
-        pending={takeOver.isPending}
+        onAction={() => connect.mutate(true)}
+        pending={connect.isPending}
+        back={t("Zurück zu den Geräten")}
+        onBack={back}
+      />
+    );
+  }
+  if (app && session?.error && !session.active) {
+    return (
+      <SessionEnded
+        title={t("Sitzung mit {name} beendet", { name })}
+        reason={errorText(connect.error ?? session.error)}
+        action={t("Erneut verbinden")}
+        onAction={() => connect.mutate(false)}
+        pending={connect.isPending}
         back={t("Zurück zu den Geräten")}
         onBack={back}
       />
@@ -55,7 +68,6 @@ export function SessionPage() {
     return (
       <SessionEnded
         title={t("Sitzung mit {name} beendet", { name })}
-        reason={session.error ? errorText(session.error) : undefined}
         action={t("Zurück zu den Geräten")}
         onAction={back}
       />
@@ -68,7 +80,6 @@ export function SessionPage() {
         deviceName: name,
         width: 2560,
         height: 1440,
-        path: "P2P",
         encrypted: true,
       }}
       stats={session?.stats ?? undefined}

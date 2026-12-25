@@ -68,8 +68,6 @@ export interface SessionInfo {
   deviceName: string;
   width: number;
   height: number;
-  /** "P2P" or "Relay". */
-  path: "P2P" | "Relay";
   encrypted: boolean;
 }
 

@@ -3,7 +3,8 @@
 The Fernsicht app lists the computers in your network, pairs with them and starts sessions. The
 picture opens in its own window (Vulkan); the app shows the session's controls and the latency
 overlay next to it. The interface is German on a German system and English everywhere else, or what
-you choose under Settings → Language. The labels below are the German ones with their meaning.
+you choose under Settings → App. It is dark or light as the system is; the button next to the version
+at the bottom of the sidebar switches it. The labels below are the German ones with their meaning.
 
 Install it as described in the [installation guide](installation.md). On a computer you also want
 to control, the app sets up the host service as well (“Diesen Rechner freigeben”).
@@ -20,7 +21,7 @@ ones first:
 - Search by name or address (“Name oder Adresse suchen …”), filter with “Alle” or “Online” (all,
   online).
 - **Desktop** and **Gaming** start a session in that mode.
-- “Gerät vergessen” (forget device) removes a paired host here; it has to be paired again.
+- “Gerät vergessen” (forget device), in the menu at the top right of a paired device, removes a paired host here; it has to be paired again.
 - **“Aufwecken”** (wake up) on a paired host that is off or asleep switches it on: [Wake-on-LAN](#wake-on-lan).
 - The list refreshes every 5 seconds. The computer's own host is not listed: it is “Dieser Rechner”
   (this computer) at the bottom of the sidebar.
@@ -221,17 +222,21 @@ host service has; a host without it makes an Xbox pad as before (its log says so
 
 ![Settings](screenshot-settings.png)
 
-“Einstellungen” (settings) apply to the next session:
+“Einstellungen” (settings) has three tabs. “Bild und Verbindung” (picture and connection) applies to
+the next session:
 
 | Setting | |
 |---|---|
 | “Auflösung” (resolution) | “Wie der Host” (as the host: its screen's own size), 1440p, 1080p, 720p |
 | “Bildrate” (frame rate) | 30, 60, 120, 144 fps |
-| “Bitrate” | “Automatisch” (chosen by the host for the size: about 20 Mbit/s for 1080p60, 36 for 1440p60) or 10–80 Mbit/s. An upper bound: the host lowers it by itself on congestion |
+| “Bitrate” | “Automatisch” (chosen by the host for the size: about 20 Mbit/s for 1080p60, 36 for 1440p60) or 10–80 (Mbit/s). An upper bound: the host lowers it by itself on congestion |
 | “Videoformat” (video format) | “Automatisch” (the best both computers do in hardware: AV1, then HEVC, then H.264), AV1, HEVC, H.264 ([codecs](video.md#codecs)) |
 | “Nach Verlusten” (after losses) | “Scharf” (sharp: the host sends a keyframe, the picture waits one round trip and is sharp again) or “Flüssig” (smooth: the picture goes on and mends itself within half a second; NVIDIA hosts only, others stay sharp) ([intra refresh](video.md#conversion-and-encoding)) |
 
-Below them, “Sprache” (language) sets what the app speaks: “Wie das System” (as the system), Deutsch or
+“Auf Standard zurücksetzen” (reset to defaults) puts these back.
+
+The tab “App”: “Design” (theme) is “Wie das System” (as the system), “Hell” (light) or “Dunkel” (dark);
+the video window's toolbar stays dark. “Sprache” (language) sets what the app speaks: “Wie das System” (as the system), Deutsch or
 English. It changes at once; the video window follows with the next session. The command-line client
 takes `--language de|en`, else the system's language (`LC_ALL`, `LC_MESSAGES`, `LANG`). A browser session
 speaks the browser's language.
@@ -242,9 +247,8 @@ Start nachsehen” (look at every start) does it by itself and is off until you 
 only request the app makes outside your network, and it says nothing about you or your devices. Nothing is
 installed by itself.
 
-With a host on this computer there is one more section, “Dieser Rechner als Host” (this computer as
-host): “Grafikkarte während Sitzungen hochtakten” (raise the GPU's clocks during sessions). Between
+With a host on this computer there is a third tab, “Dieser Rechner” (this computer): “Grafikkarte während Sitzungen hochtakten” (raise the GPU's clocks during sessions). Between
 two frames a GPU clocks down and the next frame takes longer to encode; while a session runs the
 host keeps it at full clocks and restores everything afterwards (AMD and Intel). Below it, “Gekoppelte Geräte” (paired devices) lists the devices and
-[remembered browsers](web-viewer.md#how-it-works) that may connect to this computer; with “Darf nur zusehen” (may only watch) a device gets picture and sound but no mouse, keyboard, controllers, clipboard or files ([details](security.md)); “Entfernen” (remove) forgets one, ends its session if it has one, and it has to be
+[remembered browsers](web-viewer.md#how-it-works) that may connect to this computer; with “Darf nur zusehen” (may only watch) a device gets picture and sound but no mouse, keyboard, controllers, clipboard or files ([details](security.md)); “Entfernen” (remove) asks once, forgets the device, ends its session if it has one, and it has to be
 paired again.

@@ -1070,6 +1070,28 @@ the kernel's hid-playstation loads (not CI's kernel), a test reads it back throu
 motion and touchpad devices and rumbles it by a game's `EVIOCSFF`. Not done: the adaptive triggers,
 lightbar and player LEDs (the output report carries them; nothing on the client plays them yet).
 
+## F. Second review (2026-12-25)
+
+A second reading of version 0.1.9: latency path, host, client, web viewer and interface. Read, not
+measured; the gains are estimates. Security findings are not listed before their fix.
+
+| ID | Finding | Where | Status |
+|---|---|---|---|
+| F1 | A second mouse button pressed while one is held arrives as `pointermove` and is not sent: no shot while aiming, and a button can stay down on the host | `web/viewer/src/routes/live.tsx` (`onMove`, `onButton`) | open |
+| F2 | Input made while the host is away is queued and typed into it after the reconnect | `apps/client/src/input.rs` (`push`, `lost`) | open |
+| F3 | A pad's model is announced once, before the window has the focus, and the focus filter drops it: PlayStation pads arrive as Xbox pads, without gyro and touchpad | `apps/client/src/input.rs`, `window.rs` | open |
+| F4 | VAAPI's CBR asks for filler data (Mesa: `fill_data_enable`), so small changes may go out at a full frame's size | `crates/codec/src/vaapi.rs` (`open_codec`) | open |
+| F5 | Without vblank (NVIDIA) capture samples by a free timer: half a frame of age on average, which the overlay does not show | `crates/capture/src/kms.rs` (`wait_for_frame`) | open |
+| F6 | A frame waiting for its retransmission is dropped when the next one completes, and a keyframe is asked for instead | `crates/net/src/reassembly.rs` (`complete`) | open |
+| F7 | The first change on a still screen waits for the session's frame grid instead of the next vblank; sessions default to 60 fps whatever the monitor does | `crates/capture/src/kms.rs`, `web/client-ui/src/lib/api.ts` | open |
+| F8 | The delivery rate counts frames up to 64 KiB only: at 1440p60 and the default bitrate most are larger | `crates/net/src/delivery.rs` (`sample`) | open |
+| F9 | File transfers back off only above 8 ms of queue, after the video's own control has begun to | `crates/files/src/pace.rs` | open |
+| F10 | FEC comes on top of the bitrate and grows with loss on a full link | `crates/net/src/fec.rs`, `rate.rs` | open |
+| F11 | Without a usable decoder the window stays black and every frame tries again | `apps/client/src/present.rs` (`present_loop`) | open |
+| F12 | Sound is gone for the session after one output error | `apps/client/src/audio.rs` (`audio_loop`) | open |
+| F13 | One failed `/api/info` replaces the connect form with the demo | `web/viewer/src/lib/host.ts` (`fetchHostInfo`) | open |
+| F14 | The interface: one long settings page, uneven device cards, no version, dark only; on a phone the toolbar and the latency panel could not be put away, and in landscape the picture was cut off | `web/client-ui`, `web/ui` | fixed: tabs, cards with the same rows and buttons, version and theme switch in the sidebar, a light theme; the toolbar goes away by its button or a finger on the picture, the latency panel has a button and starts closed on touch screens, no minimum height; errors in their own colour, removing a device asks first, "Erneut verbinden" after a failed session |
+
 ## E. Clean code and consistency
 
 | ID | Finding | Where | Status |
