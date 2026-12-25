@@ -1,4 +1,4 @@
-import { Button, Segmented } from "@fernsicht/ui";
+import { IconButton, Segmented } from "@fernsicht/ui";
 import { Check, Copy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { encode } from "uqr";
@@ -64,15 +64,14 @@ export function ViewerAddress({ viewer }: { viewer: NonNullable<HostStatus["view
       <QrCode text={url} />
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs break-all">{url}</span>
-        <Button
+        <IconButton
           variant="outline"
-          size="icon"
           className="size-7"
-          aria-label={t(copied ? "Kopiert" : "Adresse kopieren")}
+          label={t(copied ? "Kopiert" : "Adresse kopieren")}
           onClick={copy}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
-        </Button>
+        </IconButton>
       </div>
     </div>
   );

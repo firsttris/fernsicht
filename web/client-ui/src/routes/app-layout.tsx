@@ -1,4 +1,4 @@
-import { Button, Logo, ThemeButton, formatDeviceId } from "@fernsicht/ui";
+import { Button, IconButton, Logo, ThemeButton, formatDeviceId } from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Check, Copy, Monitor, Settings } from "lucide-react";
@@ -91,15 +91,14 @@ function ThisMachineCard() {
       <span className="font-mono text-lg font-medium tracking-wider">{formatDeviceId(id)}</span>
       <div className="flex items-center justify-between">
         <span className="font-mono text-muted-foreground">Code: {data.code}</span>
-        <Button
+        <IconButton
           variant="outline"
-          size="icon"
           className="size-7"
-          aria-label={t(copied ? "Kopiert" : "ID und Code kopieren")}
+          label={t(copied ? "Kopiert" : "ID und Code kopieren")}
           onClick={copy}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
-        </Button>
+        </IconButton>
       </div>
     </div>
   );

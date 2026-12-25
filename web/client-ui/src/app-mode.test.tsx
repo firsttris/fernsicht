@@ -261,7 +261,7 @@ describe("Desktop-App", () => {
     ]);
     expect(await screen.findByText(/läuft in einem eigenen Fenster/)).toBeInTheDocument();
     // The session's controls reach the client.
-    await user.click(screen.getByRole("button", { name: "Ton ausschalten" }));
+    await user.click(screen.getByRole("button", { name: "Stummschalten" }));
     expect(called("set_muted")).toEqual([["set_muted", { muted: true }]]);
     await user.click(screen.getByRole("button", { name: "Desktop" }));
     expect(called("set_mode")).toEqual([["set_mode", { gaming: false }]]);
@@ -461,7 +461,10 @@ describe("Desktop-App", () => {
     expect(await screen.findByRole("region", { name: "Latenz" })).toBeInTheDocument();
     // Switched in the video window's toolbar.
     await waitFor(() => expect(router.state.location.search).toEqual({ mode: "gaming" }));
-    expect(screen.getByRole("button", { name: "Ton einschalten" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stummschalten" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(screen.getByText("H.264")).toBeInTheDocument();
     backend.session = { ...backend.session, away: true };
     expect(await screen.findByRole("status", {}, { timeout: 3000 })).toHaveTextContent(

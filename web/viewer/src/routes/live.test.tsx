@@ -537,9 +537,9 @@ describe("Web-Viewer am Host", () => {
     const { user } = await connected();
     const picture = screen.getByLabelText<HTMLVideoElement>("Bildschirm von zentrale");
     expect(picture.muted).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Ton ausschalten" }));
+    await user.click(screen.getByRole("button", { name: "Stummschalten" }));
     expect(picture.muted).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Ton einschalten" }));
+    await user.click(screen.getByRole("button", { name: "Stummschalten" }));
     expect(picture.muted).toBe(false);
   });
 

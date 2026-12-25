@@ -1,6 +1,6 @@
 export { Badge } from "./components/badge";
 export { DeviceIdField, PinField } from "./components/fields";
-export { Button, type ButtonProps, buttonVariants } from "./components/button";
+export { Button, type ButtonProps, IconButton, buttonVariants } from "./components/button";
 export { Input, Label } from "./components/input";
 export { LatencyOverlay } from "./components/latency-overlay";
 export { Logo } from "./components/logo";

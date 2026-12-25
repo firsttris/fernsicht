@@ -17,7 +17,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import { t } from "../strings";
 import type { HostMonitors, SessionInfo, SessionMode, SessionStats } from "../types";
-import { Button } from "./button";
+import { Button, IconButton } from "./button";
 import { LatencyOverlay } from "./latency-overlay";
 import { MenuButton } from "./menu-button";
 import { SendKeysMenu } from "./send-keys";
@@ -140,15 +140,14 @@ export function SessionView({
       </div>
 
       {!chromeVisible && (
-        <Button
-          size="icon"
+        <IconButton
           variant="outline"
-          aria-label={t("Leiste einblenden")}
+          label={t("Leiste einblenden")}
           className="absolute top-[max(0.5rem,env(safe-area-inset-top))] right-[max(0.5rem,env(safe-area-inset-right))] hidden size-11 rounded-full bg-overlay opacity-70 pointer-coarse:flex"
           onClick={() => setChromeVisible(true)}
         >
           <Ellipsis size={20} />
-        </Button>
+        </IconButton>
       )}
 
       {chromeVisible && (
@@ -194,38 +193,26 @@ export function SessionView({
               ))}
               <Divider />
               {onShowKeyboard && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("Bildschirmtastatur")}
-                  onClick={onShowKeyboard}
-                >
+                <IconButton label={t("Bildschirmtastatur")} onClick={onShowKeyboard}>
                   <Keyboard size={16} />
-                </Button>
+                </IconButton>
               )}
               {onSendKeys && <SendKeysMenu onSend={onSendKeys} />}
               {touchMode && onTouchModeChange && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("Touchpad-Modus")}
+                <IconButton
+                  label={t("Touchpad-Modus")}
                   aria-pressed={touchMode === "trackpad"}
                   onClick={() =>
                     onTouchModeChange(touchMode === "trackpad" ? "direct" : "trackpad")
                   }
                 >
                   <MousePointer2 size={16} />
-                </Button>
+                </IconButton>
               )}
               {zoomed && onResetZoom && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("Zoom zurücksetzen")}
-                  onClick={onResetZoom}
-                >
+                <IconButton label={t("Zoom zurücksetzen")} onClick={onResetZoom}>
                   <ZoomOut size={16} />
-                </Button>
+                </IconButton>
               )}
               {monitors && monitors.list.length > 1 && onSelectMonitor && (
                 <MenuButton
@@ -238,10 +225,8 @@ export function SessionView({
                   }))}
                 />
               )}
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={t(muted ? "Ton einschalten" : "Ton ausschalten")}
+              <IconButton
+                label={t("Stummschalten")}
                 aria-pressed={muted}
                 onClick={() => {
                   onMuteChange?.(!muted);
@@ -249,38 +234,32 @@ export function SessionView({
                 }}
               >
                 {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-              </Button>
+              </IconButton>
               {onFullscreenChange && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t(fullscreen ? "Vollbild verlassen" : "Vollbild")}
+                <IconButton
+                  label={t(fullscreen ? "Vollbild verlassen" : "Vollbild")}
                   aria-pressed={fullscreen}
                   onClick={() => onFullscreenChange(!fullscreen)}
                 >
                   {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
-                </Button>
+                </IconButton>
               )}
               {stats && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t("Latenz anzeigen")}
+                <IconButton
+                  label={t("Latenz anzeigen")}
                   aria-pressed={showStats}
                   onClick={() => setShowStats(!showStats)}
                 >
                   <Activity size={16} />
-                </Button>
+                </IconButton>
               )}
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={t("Leiste ausblenden")}
+              <IconButton
+                label={t("Leiste ausblenden")}
                 className="hidden pointer-coarse:inline-flex"
                 onClick={() => setChromeVisible(false)}
               >
                 <ChevronUp size={16} />
-              </Button>
+              </IconButton>
               <Divider />
               <Button size="sm" variant="destructive" onClick={onDisconnect}>
                 {t("Trennen")}
