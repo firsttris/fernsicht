@@ -34,6 +34,7 @@ fn host(sec: &Arc<HostSecurity>, recorder: &Recorder, root: Option<std::path::Pa
 #[derive(Default, Debug)]
 struct Seen {
     video_frames: usize,
+    at_once: usize,
     audio_frames: usize,
     cursor: usize,
     stats: Option<Value>,
@@ -60,7 +61,10 @@ fn a_browser_gets_picture_sound_and_pointer_and_types() {
     );
 
     // The browser's offer: picture and sound to receive, one data channel.
-    let mut rtc = RtcConfig::new().build(Instant::now());
+    // (Chrome's offer has the playout delay, under a number of its own.)
+    let mut rtc = RtcConfig::new()
+        .set_extension(6, str0m::rtp::Extension::PlayoutDelay)
+        .build(Instant::now());
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let local = socket.local_addr().unwrap();
     rtc.add_local_candidate(Candidate::host(local, "udp").unwrap());
@@ -156,7 +160,16 @@ fn a_browser_gets_picture_sound_and_pointer_and_types() {
                 Output::Event(e) => match e {
                     Event::MediaData(m) => match m.params.spec().codec {
                         str0m::format::Codec::Opus => seen.audio_frames += 1,
-                        _ => seen.video_frames += 1,
+                        _ => {
+                            seen.video_frames += 1;
+                            // Each picture asks to be shown at once.
+                            let zero = |t: Option<str0m::media::MediaTime>| {
+                                t.is_some_and(|t| t.numer() == 0)
+                            };
+                            seen.at_once += usize::from(
+                                zero(m.ext_vals.play_delay_min) && zero(m.ext_vals.play_delay_max),
+                            );
+                        }
                     },
                     Event::ChannelOpen(..) if !sent_input => {
                         let mut c = rtc.channel(channel).unwrap();
@@ -202,6 +215,7 @@ fn a_browser_gets_picture_sound_and_pointer_and_types() {
         rtc.handle_input(input).unwrap();
     }
     let stats = seen.stats.unwrap();
+    assert_eq!(seen.at_once, seen.video_frames);
     assert!(stats["fps"].as_f64().unwrap() > 10.0, "{stats}");
     assert_eq!(stats["codec"], "Synthetic");
     assert_eq!(

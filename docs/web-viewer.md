@@ -36,6 +36,11 @@ network. The host serves the page itself.
   it, never more than the session started with. It drops at once when the
   path narrows (Wi-Fi, a phone on mobile data) and climbs back after 5 s
   in steps of at most 1.5×, as each change costs the encoder a keyframe.
+  Single large pictures leave faster than that, at up to 2.5× the session's
+  bitrate, once the path has shown that it carries it.
+- **Latency:** each picture tells the browser to show it as soon as it is
+  decoded (the playout-delay RTP extension, 0 to 0 ms); without it, Chrome
+  smooths jitter with a render time of its own and waits for the sound.
 - **Input:** In **Desktop** mode the mouse controls the host directly, and
   the host's pointer image is the browser's own pointer (it moves at once,
   without the round trip) as soon as the host knows its tip. In

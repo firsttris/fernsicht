@@ -42,7 +42,8 @@ measurement is missing ([latency-baseline.md](latency-baseline.md)).
 | 7 | **Delay-based congestion control** (like WebRTC) | Reacts to growing transit time before packets are lost. Better over Wi-Fi | Medium | **Done:** queue delay and ECN marks lower the bitrate before loss; pacing at the measured delivery rate |
 | 8 | **4:4:4 color for the desktop** | Crisp text (today, color is transmitted at half resolution) | Medium | Open, only with NVENC (H.264/HEVC). AMD and Intel do not encode 4:4:4 |
 | 9 | **Bitrate adaptation in the web viewer** (WebRTC bandwidth estimation, TWCC) | The browser gets no more than the network can carry | Medium | **Done:** str0m's estimate from the browser's TWCC feedback sets the bitrate (`apps/host-agent/src/web/rate.rs`) |
-| 10 | **Cable instead of Wi-Fi** | Less latency and variation. Not a software matter | – | Recommendation |
+| 10 | **Show at once in the web viewer** (playout-delay extension 0 to 0; pacing up to 2.5×) | Chrome shows a picture a good 30 ms earlier; large pictures arrive faster | Small | **Done** (2026-12-25), see [below](#10-the-browser-shows-at-once) |
+| 11 | **Cable instead of Wi-Fi** | Less latency and variation. Not a software matter | – | Recommendation |
 
 ## The individual items
 
@@ -152,6 +153,26 @@ queue on the way (their transit time grows above the lowest of the last
 ([`crates/net/src/rate.rs`](https://github.com/firsttris/fernsicht/blob/main/crates/net/src/rate.rs)).
 It paces at the rate the client measures the path deliver, so that a
 keyframe does not fill the slowest link's queue either.
+
+### 10 · The browser shows at once
+
+Measured with a real Chromium (headless, software decoding) on the host's machine, 1280×720 at 60 fps,
+an AV1 file in place of the encoder, 8 s each, with sound; from the capture time to
+`requestVideoFrameCallback`'s `presentationTime`, counted from the quickest frame's arrival:
+
+| | Median | 95 % | 99 % | Shown per second |
+|---|---|---|---|---|
+| `jitterBufferTarget = 0` alone (before) | 36–40 ms | 36–40 ms | 37–40 ms | 60 |
+| with the playout delay 0 to 0 | **5.4 ms** | 9.5 ms | 11.3 ms | 60 |
+
+A maximum above 0 also switches Chrome to its low-latency renderer, but adds a wait in whole frames:
+0 to 10 ms gave 18.6 ms, 0 to 50 ms 16.4 ms.
+
+The pacing, with a stream whose keyframes are far too large on purpose (630 kB at a session bitrate of
+9 Mbit/s): the slowest 5 % of the pictures took 108–144 ms to arrive at 1.1× the bitrate and 74–78 ms at
+2.5×, the slowest 1 % 181–231 ms and 100 ms. The rate goes up only after str0m's probes; starting high
+kept the bitrate from coming down on a 3 Mbit/s path
+(`a_narrow_path_lowers_the_browsers_bitrate` in `tests/e2e/tests/web.rs`).
 
 ## What cannot be made faster
 

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use fernsicht_proto::{Codec, CodecSet};
 use str0m::change::{SdpAnswer, SdpOffer};
+use str0m::rtp::Extension;
 use str0m::{Candidate, Rtc, RtcConfig};
 
 /// How often str0m reports statistics (the round trip among them).
@@ -61,6 +62,9 @@ pub(crate) fn accept(offer: SdpOffer, local_ip: IpAddr) -> anyhow::Result<(WebSe
         .clear_codecs()
         .enable_opus(true, false)
         .enable_av1(true)
+        // Lets a picture say that it wants to be shown at once (`rtc.rs`).
+        // The number is ours to choose; the browser's offer replaces it.
+        .set_extension(5, Extension::PlayoutDelay)
         // The browser's congestion feedback (TWCC) becomes an estimate of
         // what the path carries; the session sets where it starts.
         .enable_bwe(Some(str0m::bwe::Bitrate::mbps(10)))
