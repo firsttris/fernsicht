@@ -5,6 +5,7 @@
 //! VAAPI's constant bitrate asks for it unless told not to (Mesa,
 //! `frontends/va/picture_*_enc.c`: `fill_data_enable =
 //! !disable_bit_stuffing`), and FFmpeg does not tell it (`vaapi_encode.c`).
+//! Mesa's Vulkan encoder on AMD does the same, unasked.
 
 use fernsicht_proto::Codec;
 

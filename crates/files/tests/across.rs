@@ -72,7 +72,15 @@ fn link(name: &str, lose: u32, takes: bool) -> Link {
         }
     };
     let told = sent.clone();
-    let outbox = Arc::new(Outbox::start(1, there, move |p| told.lock().unwrap().push(p)).unwrap());
+    let outbox = Arc::new(
+        Outbox::start(
+            1,
+            there,
+            move |p| told.lock().unwrap().push(p),
+            || f64::INFINITY,
+        )
+        .unwrap(),
+    );
     assert!(out.set(outbox.clone()).is_ok());
     Link {
         out: outbox,

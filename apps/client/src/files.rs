@@ -118,7 +118,8 @@ impl FileShare {
     /// A session runs: files go to its host from now on.
     pub(crate) fn connect(self: &Arc<Self>, link: FileLink) {
         let session_id = link.session_id;
-        let outbox = Outbox::start(session_id, move |p| link.send(p), self.teller(false))
+        let outbox = // The picture goes the other way: the pace alone decides.
+            Outbox::start(session_id, move |p| link.send(p), self.teller(false), || f64::INFINITY)
             .map_err(|e| log::warn!("files: {e}"))
             .ok();
         *self.outbox.lock().unwrap_or_else(PoisonError::into_inner) = outbox;

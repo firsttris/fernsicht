@@ -4,6 +4,7 @@
 
 use std::fs::File;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use fernsicht_files::inbox::{Inbox, refuse};
@@ -14,6 +15,7 @@ use fernsicht_proto::Packet;
 
 use crate::link::Link;
 use crate::session::Session;
+use crate::shared::Shared;
 
 /// The session's receiver, unless this host takes no files.
 pub(crate) fn open(to: &Folder, link: &Link, session_id: u32) -> Option<Inbox> {
@@ -66,9 +68,21 @@ impl Outgoing {
     }
 
     /// The session's sender, until what is returned is dropped.
-    pub(crate) fn connect(self: &Arc<Self>, link: &Link, session_id: u32) -> Connected {
+    pub(crate) fn connect(
+        self: &Arc<Self>,
+        link: &Link,
+        session_id: u32,
+        shared: &Arc<Shared>,
+    ) -> Connected {
+        let shared = shared.clone();
+        let most = move || {
+            room(
+                shared.delivery_kbps.load(Ordering::Relaxed),
+                shared.target_kbps.load(Ordering::Relaxed),
+            )
+        };
         let tell = |p: Progress| note("to", &p);
-        let outbox = Outbox::start(session_id, sender(link), tell)
+        let outbox = Outbox::start(session_id, sender(link), tell, most)
             .map_err(|e| log::warn!("files: {e}"))
             .ok();
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = outbox.map(|o| (session_id, o));
@@ -81,6 +95,20 @@ impl Outgoing {
             outbox.heard(ack);
         }
     }
+}
+
+/// Bytes per second a file may take beside a picture of `video_kbps` on a
+/// path that delivers `delivery_kbps` (0: not measured, no limit): what is
+/// left of the part of it that is safe to use. The picture comes with its
+/// recovery shards, 30 % at most as a rule; a fifth of the path stays for the
+/// file, however wrong the measurement is.
+fn room(delivery_kbps: u32, video_kbps: u32) -> f64 {
+    if delivery_kbps == 0 {
+        return f64::INFINITY;
+    }
+    let path = f64::from(delivery_kbps);
+    let left = path * fernsicht_net::rate::KNOWN_GOOD - f64::from(video_kbps) * 1.3;
+    left.max(path * 0.2) * 125.0
 }
 
 /// A session files can be sent in.
@@ -110,5 +138,18 @@ pub(crate) fn on_packet(s: &Session, packet: &Packet<'_>, recv_us: u64) {
         }
         (Packet::FileCancel(c), Some(inbox)) if ours(c.session_id) => inbox.cancelled(c),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_gets_what_the_picture_leaves() {
+        assert_eq!(room(0, 20_000), f64::INFINITY);
+        // 100 Mbit/s: 85 less 26 for the picture.
+        assert_eq!(room(100_000, 20_000).round(), 59_000.0 * 125.0);
+        assert_eq!(room(20_000, 20_000), 4_000.0 * 125.0, "always some");
     }
 }

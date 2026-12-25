@@ -59,7 +59,7 @@ flip between them; the same framebuffer as before means nothing new. Once a buff
 come back after others (some X11 desktops draw into the shown buffer and never flip: there every
 frame counts), frames keep coming for half a second after the last change, so the picture settles,
 then one a second. The first change is taken at the vblank it appears at, not at the next turn of the
-session's frame rate. The pointer is its own plane
+session's frame rate; one wanted as a keyframe does not wait for its turn either. The pointer is its own plane
 and keeps moving meanwhile.
 
 A **test pattern** (a moving bar and a circling pointer) replaces the screen where there is no
@@ -110,7 +110,7 @@ display or no root, e.g. in CI.
     about 1.2 for H.264 and less than one for HEVC. H.264 and HEVC only: FFmpeg 8.1's Vulkan AV1 encoder writes
     the encoder's aligned size as the frame size (1920×1088 for 1080p on RADV, `vulkan_encode_av1.c`),
     and AV1 has no cropping, so a client asking for AV1 gets HEVC from it. Not chosen by `--encoder auto` yet; intra refresh is
-    NVENC's only.
+    NVENC's only. Filler data is taken off as with VAAPI (Mesa pads here, too).
 
     Tuning: the lowest-latency mode the driver takes (ultra-low latency, else low latency; NVIDIA's
     driver on the GTX 1080 refuses the first for the whole profile). IDR frames come on request, and

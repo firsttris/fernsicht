@@ -45,7 +45,7 @@ impl HostStats {
 pub(crate) struct Shared {
     pub(crate) stats: Arc<HostStats>,
     pub(crate) running: AtomicBool,
-    pub(crate) keyframe_requested: AtomicBool,
+    pub(crate) keyframe_requested: Arc<AtomicBool>,
     /// The last keyframe encoded: requests it answers are skipped.
     pub(crate) last_keyframe: Mutex<Option<Sent>>,
     /// One frame at the session's rate.

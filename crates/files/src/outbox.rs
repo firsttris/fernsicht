@@ -38,11 +38,13 @@ pub struct Outbox {
 }
 
 impl Outbox {
-    /// `send` sends a packet to the other side; `tell` hears how it goes.
+    /// `send` sends a packet to the other side; `tell` hears how it goes;
+    /// `most` says how many bytes per second it may be now.
     pub fn start(
         session_id: u32,
         send: impl Fn(&[u8]) + Send + 'static,
         tell: impl Fn(Progress) + Send + 'static,
+        most: impl Fn() -> f64 + Send + 'static,
     ) -> std::io::Result<Self> {
         let (files, waiting) = unbounded::<Waiting>();
         let (acks, heard) = bounded(1024);
@@ -57,6 +59,7 @@ impl Outbox {
                         id,
                         send: &send,
                         tell: &tell,
+                        most: &most,
                         heard: &heard,
                     };
                     send_file(&line, &path, file);
@@ -84,6 +87,7 @@ struct Line<'a> {
     id: u32,
     send: &'a dyn Fn(&[u8]),
     tell: &'a dyn Fn(Progress),
+    most: &'a dyn Fn() -> f64,
     heard: &'a Receiver<FileAck>,
 }
 
@@ -153,7 +157,8 @@ fn carry(line: &Line<'_>, file: &File, progress: &mut Progress) -> Result<(), Wh
     let mut data = [0u8; FILE_CHUNK];
     let mut buf = [0u8; MAX_DATAGRAM];
     loop {
-        while let Some(index) = s.due(now_us()) {
+        let most = (line.most)();
+        while let Some(index) = s.due(now_us(), most) {
             let len = piece_len(size, index).unwrap_or(0);
             let at = u64::from(index) * FILE_CHUNK as u64;
             (file.read_exact_at(&mut data[..len], at)).map_err(|_| Why::Changed)?;

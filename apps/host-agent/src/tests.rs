@@ -76,7 +76,7 @@ pub(crate) fn shared() -> Shared {
     Shared {
         stats: Arc::default(),
         running: AtomicBool::new(true),
-        keyframe_requested: AtomicBool::new(false),
+        keyframe_requested: Arc::new(AtomicBool::new(false)),
         last_keyframe: Mutex::new(None),
         frame: Duration::from_micros(16_667),
         cursor_requested: AtomicBool::new(false),
