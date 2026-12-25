@@ -45,7 +45,8 @@ network. The host serves the page itself.
   smooths jitter with a render time of its own and waits for the sound.
 - **Input:** In **Desktop** mode the mouse controls the host directly, and
   the host's pointer image is the browser's own pointer (it moves at once,
-  without the round trip) as soon as the host knows its tip. In
+  without the round trip) as soon as the host knows its tip; one above
+  128 px, which browsers refuse, is drawn over the picture. In
   **Gaming** mode a click into the video captures the mouse pointer, and
   Esc releases it; where the browser can, the movement is raw, without the
   desktop's acceleration (`unadjustedMovement`). Buttons can be held together (aim with the right
