@@ -10,7 +10,7 @@ use std::io;
 use std::net::{SocketAddr, UdpSocket};
 use std::os::windows::io::AsRawSocket;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use socket2::Socket;
 use windows_sys::Win32::Networking::WinSock as ws;
@@ -147,19 +147,27 @@ pub fn recv_segments(socket: &UdpSocket, buf: &mut [u8]) -> io::Result<Received>
 }
 
 /// [`recv_segments`], but waits `wait` at most (`WouldBlock` then). Windows
-/// polls in whole milliseconds, so it may be one longer.
+/// polls in whole milliseconds, so it may be one longer. It counts them in
+/// ticks of its clock and may wake within the last one, a little early:
+/// what is left is waited for as well.
 pub fn recv_within(socket: &UdpSocket, buf: &mut [u8], wait: Duration) -> io::Result<Received> {
+    // Two readings of the clock (some 20 ns each) per call beside the system call.
+    let began = Instant::now();
     let mut fd = ws::WSAPOLLFD {
         fd: raw(socket),
         events: ws::POLLRDNORM,
         revents: 0,
     };
-    let ms = wait.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32;
-    // SAFETY: one WSAPOLLFD, alive for the call.
-    match unsafe { ws::WSAPoll(&mut fd, 1, ms) } {
-        0 => Err(io::ErrorKind::WouldBlock.into()),
-        n if n < 0 => Err(io::Error::last_os_error()),
-        _ => recv_segments(socket, buf),
+    loop {
+        let left = wait.saturating_sub(began.elapsed());
+        let ms = left.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32;
+        // SAFETY: one WSAPOLLFD, alive for the call.
+        match unsafe { ws::WSAPoll(&mut fd, 1, ms) } {
+            0 if began.elapsed() < wait => {}
+            0 => return Err(io::ErrorKind::WouldBlock.into()),
+            n if n < 0 => return Err(io::Error::last_os_error()),
+            _ => return recv_segments(socket, buf),
+        }
     }
 }
 
