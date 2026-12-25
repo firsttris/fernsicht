@@ -37,6 +37,8 @@ export class FakePeerConnection extends EventTarget {
   /** Data channels by label, in the order they were made. */
   channels = new Map<string, FakeChannel>();
   remote: RTCSessionDescriptionInit | undefined;
+  /** Where the microphone goes in, and what went. */
+  voice = { replaceTrack: vi.fn((_: object | null) => Promise.resolve()) };
   closed = false;
   /** The state new connections start in. */
   static initial: RTCPeerConnectionState = "connected";
@@ -50,7 +52,7 @@ export class FakePeerConnection extends EventTarget {
   }
   addTransceiver(kind: string, init?: RTCRtpTransceiverInit) {
     this.transceivers.push([kind, init?.direction]);
-    return {};
+    return kind === "audio" ? { sender: this.voice } : {};
   }
   getReceivers() {
     return [{}, Object.freeze({})];

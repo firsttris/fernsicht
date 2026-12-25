@@ -93,13 +93,27 @@ network. The host serves the page itself.
   clipboard) in the toolbar does the first half; browsers offer that only on [secure pages](#https).
 - **Copy on the host:** what is copied there lands in this device's clipboard. Browsers may allow that
   only right after a click or a key, then it happens with the next one. Pictures need a secure page.
-- **Files to the host:** drop them on the picture or choose “Dateien senden” (send files) in the
+- **Files to the host:** drop them, or whole folders, on the picture or choose “Dateien senden” (send files) in the
   toolbar; they go to the download folder of the user at the host's desktop.
 - **Files from the host:** `fernsicht-host-agent send bericht.pdf` on the host; the browser saves it as
-  a download. It is kept in memory until it is whole.
+  a download, those of a folder one by one (`Photos - 2024 - a.jpg`). It is kept in memory until it is whole.
 
 A browser that may only watch shares no clipboard and sends no files. Which desktops share their
 clipboard, and how to switch it off on the host: [clipboard](app.md#clipboard), [files](app.md#files).
+
+## Microphone
+
+“Mikrofon” (microphone) in the toolbar lets programs on the host hear this device: they find it as
+“Fernsicht Microphone” ([how](app.md#microphone)). It is off until you press it, and the browser asks
+first. Browsers allow it only on [secure pages](#https). They take the host's sound out of what they
+hear, so it works without headphones, too. There is no button where the host takes none
+(`--no-microphone`, or a browser that may only watch).
+
+## Gamepads
+
+Controllers that the browser knows as “standard” are Xbox controllers on the host, up to four. When a
+game there rumbles, the controller here does, where the browser can (Chrome, Edge, Safari), for five
+seconds at most at a time.
 
 ## HTTPS
 

@@ -141,7 +141,7 @@ function NativeWindowNotice({
       ) : (
         <span>
           {t(
-            "Dateien auf dieses oder das andere Fenster ziehen: Sie gehen in den Download-Ordner von „{name}“.",
+            "Dateien und Ordner auf dieses oder das andere Fenster ziehen: Sie gehen in den Download-Ordner von „{name}“.",
             { name },
           )}
         </span>

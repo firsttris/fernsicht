@@ -876,7 +876,7 @@ fn intra_refresh_is_agreed_only_with_nvenc() {
 }
 
 #[test]
-fn rumble_goes_to_the_native_client_only() {
+fn rumble_goes_to_the_client_and_to_a_browser() {
     use crate::input::{rumble_out, rumble_packet};
     let r = fernsicht_input::Rumble {
         pad: 2,
@@ -887,8 +887,14 @@ fn rumble_goes_to_the_native_client_only() {
     let p = rumble_packet(7, r);
     assert_eq!((p.session_id, p.pad, p.low, p.high), (7, 2, 0xffff, 1));
     assert_eq!(p.duration_ms, u16::MAX, "long rumble clipped, not wrapped");
-    let (tx, _rx) = crossbeam_channel::bounded(1);
-    assert!(rumble_out(&crate::link::Link::Web(tx), 7).is_none());
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let out = rumble_out(&crate::link::Link::Web(tx), 7);
+    // The second finds no room and waits for nobody.
+    out(r);
+    out(r);
+    assert!(
+        matches!(rx.try_iter().next(), Some(crate::web::WebOut::Text(t)) if t.contains("rumble"))
+    );
 }
 
 /// The other GPU has no encoder for the session (another codec, say): the

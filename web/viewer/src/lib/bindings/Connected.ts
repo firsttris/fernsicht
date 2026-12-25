@@ -7,4 +7,8 @@ export type Connected = { answer: RTCSessionDescriptionInit, width: number, heig
 /**
  * This browser may only watch.
  */
-viewOnly: boolean, };
+viewOnly: boolean, 
+/**
+ * The host takes this browser's microphone.
+ */
+microphone: boolean, };

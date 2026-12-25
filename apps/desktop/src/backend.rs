@@ -539,7 +539,7 @@ impl Backend {
         Ok(())
     }
 
-    /// Sends files, one after the other: to the host of the running session,
+    /// Sends files and folders, one after the other: to the host of the running session,
     /// else to the device connected with this computer's host. The names of
     /// those that do not go; one that cannot holds up no other.
     pub fn send_files(&self, paths: &[PathBuf]) -> Vec<String> {
@@ -558,15 +558,12 @@ impl Backend {
     }
 
     fn send_file(&self, path: &Path, to_host: bool) -> anyhow::Result<()> {
-        // Looked at before: opening a pipe waits for its other end.
-        anyhow::ensure!(path.is_file(), "not a file");
         if to_host {
+            anyhow::ensure!(path.is_file() || path.is_dir(), "not a file");
             let path = path.to_str().context("a file name that is not UTF-8")?;
             return self.command(&send_command(path));
         }
-        let file = std::fs::File::open(path)?;
-        let request = Request::Send { path: path.into() };
-        control::request_with(&self.control_path(), &request, Some(&file)).map(drop)
+        control::send_path(&self.control_path(), path).map(drop)
     }
 
     /// Ends the session (the client's window closes).

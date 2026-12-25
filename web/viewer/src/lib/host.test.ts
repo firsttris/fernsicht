@@ -77,7 +77,7 @@ describe("host API", () => {
     const pc = FakePeerConnection.last!;
     expect(pc.transceivers).toEqual([
       ["video", "recvonly"],
-      ["audio", "recvonly"],
+      ["audio", "sendrecv"],
     ]);
     expect([...pc.channels.keys()]).toEqual(["fernsicht", "moves", "clipboard", "files"]);
     expect(pc.channel.binaryType).toBe("arraybuffer");

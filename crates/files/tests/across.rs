@@ -134,9 +134,9 @@ fn files_arrive_whole_one_after_the_other_despite_losses() {
     let l = link("loss", 30, true);
     let (big, empty) = (bytes(1_500_001), Vec::new());
     let path = put(&l, "groß.bin", &big);
-    l.out.add(path.clone(), None);
-    l.out.add(put(&l, "leer", &empty), None);
-    l.out.add(path, None);
+    l.out.add(path.clone());
+    l.out.add(put(&l, "leer", &empty));
+    l.out.add(path);
     let done = |n: &str| (n.to_owned(), State::Done);
     assert_eq!(
         wait_for_ends(&l.sent, 3),
@@ -155,10 +155,11 @@ fn files_arrive_whole_one_after_the_other_despite_losses() {
 #[test]
 fn what_cannot_be_sent_is_said() {
     let l = link("refused", 0, false);
-    l.out.add(put(&l, "a", b"x"), None);
-    l.out.add(l.dir.join("from"), None);
-    l.out.add("/dev/null".into(), None);
-    l.out.add(l.dir.join("nothing"), None);
+    l.out.add(put(&l, "a", b"x"));
+    std::fs::create_dir(l.dir.join("empty")).unwrap();
+    l.out.add(l.dir.join("empty"));
+    l.out.add("/dev/null".into());
+    l.out.add(l.dir.join("nothing"));
     let why: Vec<State> = wait_for_ends(&l.sent, 4).into_iter().map(|e| e.1).collect();
     let unreadable = State::Failed(Why::Unreadable);
     assert_eq!(
@@ -175,6 +176,41 @@ fn what_cannot_be_sent_is_said() {
 }
 
 #[test]
+fn a_folder_arrives_with_its_folders() {
+    let l = link("folder", 30, true);
+    std::fs::create_dir_all(l.dir.join("from/Fotos/März")).unwrap();
+    put(&l, "Fotos/a.jpg", b"a");
+    put(&l, "Fotos/März/b.jpg", &bytes(100_000));
+    l.out.add(l.dir.join("from/Fotos"));
+    let done = |n: &str| (n.to_owned(), State::Done);
+    let all = [done("Fotos/März/b.jpg"), done("Fotos/a.jpg")];
+    assert_eq!(wait_for_ends(&l.sent, 2), all);
+    assert_eq!(wait_for_ends(&l.received, 2), all);
+    let to = l.dir.join("to/Fotos");
+    assert_eq!(files_in(&to), ["März", "a.jpg"]);
+    assert_eq!(
+        std::fs::read(to.join("März/b.jpg")).unwrap(),
+        bytes(100_000)
+    );
+    std::fs::remove_dir_all(&l.dir).unwrap();
+}
+
+#[test]
+fn a_refused_folder_is_refused_once() {
+    let l = link("refused-folder", 0, false);
+    std::fs::create_dir_all(l.dir.join("from/many")).unwrap();
+    for n in ["many/a", "many/b", "many/c"] {
+        put(&l, n, b"x");
+    }
+    l.out.add(l.dir.join("from/many"));
+    l.out.add(put(&l, "last", b"x"));
+    let refused = |n: &str| (n.to_owned(), State::Failed(Why::Refused));
+    let ends = wait_for_ends(&l.sent, 2);
+    assert_eq!(ends, [refused("many/a"), refused("last")]);
+    std::fs::remove_dir_all(&l.dir).unwrap();
+}
+
+#[test]
 fn a_file_cut_off_leaves_nothing_behind() {
     let l = link("cut", 0, true);
     let Link {
@@ -187,7 +223,7 @@ fn a_file_cut_off_leaves_nothing_behind() {
     // Larger than what goes in the moment before the session ends.
     let f = std::fs::File::create(&path).unwrap();
     f.set_len(20_000_000_000).unwrap();
-    out.add(path, None);
+    out.add(path);
     let until = Instant::now() + Duration::from_secs(20);
     while received.lock().unwrap().is_empty() {
         assert!(Instant::now() < until);

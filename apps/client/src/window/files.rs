@@ -51,8 +51,8 @@ pub(super) fn text(f: &FileProgress, host: &str, language: Language) -> Vec<Stri
             )];
         }
         FileStep::Unreadable => pick(
-            "Das ist keine lesbare Datei (Ordner bitte vorher packen)",
-            "This is not a readable file (pack folders first)",
+            "Das ist nicht lesbar oder leer",
+            "This cannot be read, or is empty",
         ),
         FileStep::Changed => pick(
             "Die Datei wurde währenddessen kürzer",

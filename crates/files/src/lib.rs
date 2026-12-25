@@ -5,6 +5,7 @@
 //! - [`sending`]: which piece goes next, and again if it got lost.
 //! - [`arrived`]: which pieces are there, and what to tell the sender.
 //! - [`place`]: under which name and where a file is kept.
+//! - [`tree`]: the files in a folder.
 //! - [`pictures`]: the clipboard's pictures, sent the same way.
 //! - [`outbox`] and [`inbox`]: the threads that read, send, receive and
 //!   write, away from the threads that carry picture and input.
@@ -16,6 +17,7 @@ pub mod pace;
 pub mod pictures;
 pub mod place;
 pub mod sending;
+pub mod tree;
 
 /// Pieces that may be on their way at once: 4 MiB, 60 MB/s over a round
 /// trip of 70 ms.
@@ -54,7 +56,7 @@ pub enum State {
 /// Why a file did not get across.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// Not a regular file, or not readable.
+    /// Not a regular file, not readable, or a folder without files.
     Unreadable,
     /// It got shorter while it was sent.
     Changed,

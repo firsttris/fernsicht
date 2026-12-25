@@ -191,26 +191,28 @@ It is off until you switch it on, with “Mikrofon” in the window's toolbar, o
 settings. Only while it is on does Fernsicht open the microphone, and the desktop shows it as in use.
 On the host it is a microphone called “Fernsicht Microphone”, from the first sound to the end of the
 session; choose it in the program, unless the host has no other. That takes PipeWire on the host. Use
-headphones: the host's sound from your speakers would go back. A view-only session and the web viewer
-have none; `--no-microphone` on the host refuses it.
+headphones: the host's sound from your speakers would go back. A view-only session has none;
+`--no-microphone` on the host refuses it. The [web viewer](web-viewer.md#microphone) has the button, too.
 
 ### Files
 
-Drag files from the file manager onto the video window or the app's session page: they go to the
+Drag files and folders from the file manager onto the video window or the app's session page: they go to the
 download folder of the user at the host's desktop, one after the other. The window and the page show
-how far each is and where it went, or why it did not. Folders have to be packed first. A file that is
-there already is not replaced; the new one is called “name (1)”. Files give way to the picture and the input, so
+how far each is and where it went, or why it did not. A folder arrives with its
+folders in it, without links and empty folders; a host up to 0.1.10 puts all its files into the download
+folder itself. A file that is there already is not replaced; the new one is called “name (1)”, also in
+a folder that is there already. Files give way to the picture and the input, so
 a large one takes longer while much moves on the screen ([how](protocol.md#files)).
 
-The other way, from the host to the connected device: drag the file onto the app on the host's own
-desktop, or there run
+The other way, from the host to the connected device: drag files or folders onto the app on the host's
+own desktop, or there run
 
 ```bash
-fernsicht-host-agent send report.pdf
+fernsicht-host-agent send report.pdf Photos
 ```
 
-It arrives in the device's download folder. Only devices that may control the host can send it files;
-browsers can neither send nor get them. A host's download folder outside `/home` needs a
+It arrives in the device's download folder. Only devices that may control the host can send it files.
+In the browser it works a little differently ([web viewer](web-viewer.md#clipboard-and-files)). A host's download folder outside `/home` needs a
 `ReadWritePaths=` in the service's unit. `--no-files` (client and host) turns receiving off.
 
 ### Gamepads

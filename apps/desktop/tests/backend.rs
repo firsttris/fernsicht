@@ -181,11 +181,12 @@ fn find_pair_connect_and_forget() {
     // The client takes none here (`--no-files`): it is asked, and says no.
     let note = dir.join("notiz.txt");
     std::fs::write(&note, "hallo").unwrap();
-    let sent = app.send_files(&[dir.join("fehlt.txt"), note, dir.clone()]);
-    assert_eq!(
-        sent,
-        ["fehlt.txt", &dir.file_name().unwrap().to_string_lossy()]
-    );
+    std::fs::create_dir(dir.join("leer")).unwrap();
+    std::fs::create_dir(dir.join("Ordner")).unwrap();
+    std::fs::write(dir.join("Ordner/a.txt"), "a").unwrap();
+    let refused =
+        app.send_files(&["fehlt.txt", "notiz.txt", "leer", "Ordner"].map(|n| dir.join(n)));
+    assert_eq!(refused, ["fehlt.txt", "leer"]);
     let stats = remote.session().stats.unwrap();
     assert!(stats.overlay.glass_to_glass_us.avg > 0, "{stats:?}");
     assert!(app.this_machine().host.unwrap().session.is_some());

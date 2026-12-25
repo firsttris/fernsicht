@@ -14,6 +14,7 @@ import type { ToBrowser } from "./bindings/ToBrowser";
 import type { WebError } from "./bindings/WebError";
 import { type Remembered, browserName, isRemembered, prove, saveRemembered } from "./browser";
 import { chooseCodecs } from "./codecs";
+import { shortPackets } from "./voice";
 
 export type { FromBrowser, ToBrowser };
 
@@ -104,7 +105,7 @@ export function connectErrorText(code: ConnectErrorCode): string {
 /** The host's answer to a connect, if it is one. */
 function connected(v: unknown): Connected | null {
   if (!isObject(v) || !isObject(v.answer)) return null;
-  const { answer, width, height, fps, viewOnly } = v;
+  const { answer, width, height, fps, viewOnly, microphone } = v;
   const ok = answer.type === "answer" && typeof answer.sdp === "string";
   return ok && isNumber(width) && isNumber(height) && isNumber(fps)
     ? {
@@ -113,6 +114,8 @@ function connected(v: unknown): Connected | null {
         height,
         fps,
         viewOnly: viewOnly === true,
+        // Hosts before it do not say so.
+        microphone: microphone === true,
       }
     : null;
 }
@@ -146,6 +149,11 @@ export function parseToBrowser(data: unknown): ToBrowser | null {
     );
     return ok ? (v as Extract<ToBrowser, { type: "monitors" }>) : null;
   }
+  if (v.type === "rumble") {
+    const { pad, low, high, ms } = v;
+    if (![pad, low, high, ms].every(isNumber)) return null;
+    return v as Extract<ToBrowser, { type: "rumble" }>;
+  }
   if (v.type === "remembered" && isRemembered(v)) {
     return { type: "remembered", id: v.id, secret: v.secret };
   }
@@ -165,6 +173,8 @@ export interface LiveSession {
   height: number;
   /** The host takes no input from this browser. */
   viewOnly: boolean;
+  /** Where the microphone goes in; `null` where the host takes none. */
+  voice: RTCRtpSender | null;
   /**
    * Sends an input message (`FromBrowser`, generated from the host's type)
    * on the reliable, ordered channel.
@@ -287,7 +297,8 @@ export async function connect(
   const pc = new RTCPeerConnection();
   const stream = new MediaStream();
   const video = pc.addTransceiver("video", { direction: "recvonly" });
-  pc.addTransceiver("audio", { direction: "recvonly" });
+  // Both ways from the start: the microphone then needs no new offer.
+  const audio = pc.addTransceiver("audio", { direction: "sendrecv" });
   // As little buffering as the browser allows: this is remote control,
   // not a film.
   for (const r of pc.getReceivers()) setLowLatency(r);
@@ -331,7 +342,7 @@ export async function connect(
       return { error: isConnectErrorCode(code) ? code : "failed" };
     }
     if ("pin" in login && login.remember) askToBeRemembered(channel);
-    await pc.setRemoteDescription(answer.answer);
+    await pc.setRemoteDescription({ ...answer.answer, sdp: shortPackets(answer.answer.sdp) });
     // Positions carry a number from one counter on both channels: the host
     // drops one older than the last it applied (unordered delivery).
     let seq = 0;
@@ -360,6 +371,7 @@ export async function connect(
       width: answer.width,
       height: answer.height,
       viewOnly: answer.viewOnly,
+      voice: answer.microphone ? audio.sender : null,
       send,
       move,
       close: () => {

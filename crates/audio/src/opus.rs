@@ -12,6 +12,9 @@ const OPUS_SET_BITRATE_REQUEST: c_int = 4002;
 const OPUS_SET_VBR_REQUEST: c_int = 4006;
 const OPUS_SET_COMPLEXITY_REQUEST: c_int = 4010;
 
+/// Samples per channel in the longest packet Opus knows (120 ms).
+pub const MAX_SAMPLES: usize = 5760;
+
 /// Largest encoded frame accepted on the wire.
 pub const MAX_PACKET: usize = 400;
 
@@ -157,25 +160,32 @@ impl Decoder {
         data: Option<&[u8]>,
         pcm: &mut [i16; FRAME_SAMPLES * CHANNELS],
     ) -> Result<(), String> {
+        match self.decode_into(data, pcm)? {
+            FRAME_SAMPLES => Ok(()),
+            n => Err(format!("a packet of {n} samples")),
+        }
+    }
+
+    /// Decodes a packet of any length; returns its samples per channel.
+    /// `None` conceals as many as `pcm` has room for, a multiple of 2.5 ms.
+    pub fn decode_into(&mut self, data: Option<&[u8]>, pcm: &mut [i16]) -> Result<usize, String> {
         let (ptr, len) = match data {
             Some(d) if !d.is_empty() => (d.as_ptr(), d.len().min(i32::MAX as usize) as i32),
             _ => (std::ptr::null(), 0),
         };
-        // SAFETY: pcm holds a full frame.
+        let room = pcm.len() / CHANNELS;
+        // SAFETY: pcm has room for that many samples of both channels.
         let n = unsafe {
             (self.lib.decode)(
                 self.st,
                 ptr,
                 len,
                 pcm.as_mut_ptr(),
-                FRAME_SAMPLES as c_int,
+                room.min(MAX_SAMPLES) as c_int,
                 0,
             )
         };
-        if n != FRAME_SAMPLES as c_int {
-            return Err(format!("opus_decode failed ({n})"));
-        }
-        Ok(())
+        usize::try_from(n).map_err(|_| format!("opus_decode failed ({n})"))
     }
 }
 

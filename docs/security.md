@@ -84,7 +84,8 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
   counts, without control or direction characters and leading dots; nothing that exists is replaced
   (“a (1).pdf”), and a file cut off is deleted. The root service writes them as the desktop's user: the
   writing thread takes on their file-system user and group (`setfsuid`) and with that loses root's way
-  around permissions, so a link in the user's folder leads nowhere they could not write themselves. The
+  around permissions, so a link in the user's folder leads nowhere they could not write themselves; the folders of a file that
+  comes in one are never links. The
   other way, the host reads a file as whoever asked for it on the control socket, and the client writes
   it to its own user's download folder. A paired host can thus put files there without a question, as
   a paired device can on the host; they are for the user alone (`0600`) and never opened or executable. `--no-files`

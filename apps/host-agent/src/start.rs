@@ -8,7 +8,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded};
-use fernsicht_audio::stream::AudioPacket;
 use fernsicht_capture::{Frame, FrameSource};
 use fernsicht_codec::EncodedFrame;
 use fernsicht_codec::Encoder;
@@ -21,7 +20,7 @@ use fernsicht_proto::{Codec, CodecSet, Hello, HelloAck};
 use fernsicht_secure::session::{Responder, Transport};
 
 use crate::HostAgent;
-use crate::audio::{audio_loop, make_audio, microphone_loop};
+use crate::audio::{audio_loop, make_audio, microphone_loop, voice_loop};
 use crate::backends::{
     default_bitrate_kbps, encoder_on, fit, frame_rate, make_encoder, make_source,
 };
@@ -131,11 +130,8 @@ impl HostAgent {
         let web = web.map(|setup| (setup, crate::web::out_channel()));
         let web_tx = web.as_ref().map(|(_, (tx, _))| tx);
         let link = link_for(&self.socket, peer, params.session_id, crypto, web_tx);
-        if let (Some(input), Some(out)) = (
-            input.as_mut(),
-            crate::input::rumble_out(&link, params.session_id),
-        ) {
-            input.on_rumble(out);
+        if let Some(input) = input.as_mut() {
+            input.on_rumble(crate::input::rumble_out(&link, params.session_id));
         }
         let frame_slot = Arc::new(Slot::new());
         let pipe = Pipe {
@@ -158,7 +154,7 @@ impl HostAgent {
             self.spawn_threads(&pipe, (source, encoder, bounds), codec, web, &mut input)?;
 
         let microphone = (input.is_some() && !is_web)
-            .then(|| spawn_microphone(&self.cfg.microphone))
+            .then(|| spawn_microphone(&self.cfg.microphone, microphone_loop))
             .flatten()
             .map(|(tx, thread)| {
                 threads.push(thread);
@@ -253,14 +249,25 @@ impl HostAgent {
                 controls: input.is_some(),
             };
             let transfers = crate::web::Transfers::new(&share, &shared);
+            let voice = share
+                .controls
+                .then(|| spawn_microphone(&self.cfg.microphone, voice_loop))
+                .flatten()
+                .map(|(tx, thread)| {
+                    threads.add(thread);
+                    tx
+                });
             threads.add(crate::web::spawn(
                 setup,
                 codec,
                 shared,
                 rx,
-                input.take(),
                 self.cfg.security.clone(),
-                transfers,
+                crate::web::Takers {
+                    input: input.take(),
+                    transfers,
+                    voice,
+                },
             )?);
         }
         Ok(threads.done())
@@ -523,13 +530,16 @@ fn spawn_audio(pipe: &Pipe<'_>, kind: AudioKind) -> std::io::Result<Option<JoinH
 
 /// Takes the client's voice, where this host does; without a thread for it
 /// the session goes on.
-fn spawn_microphone(kind: &MicrophoneKind) -> Option<(Sender<AudioPacket>, JoinHandle<()>)> {
+fn spawn_microphone<P: Send + 'static>(
+    kind: &MicrophoneKind,
+    play: fn(&Receiver<P>, &MicrophoneKind),
+) -> Option<(Sender<P>, JoinHandle<()>)> {
     if matches!(kind, MicrophoneKind::Off) {
         return None;
     }
     let (tx, rx) = bounded(64);
     let kind = kind.clone();
-    spawn_hot("microphone", move || microphone_loop(&rx, &kind))
+    spawn_hot("microphone", move || play(&rx, &kind))
         .map_err(|e| log::warn!("microphone: {e}"))
         .ok()
         .map(|thread| (tx, thread))

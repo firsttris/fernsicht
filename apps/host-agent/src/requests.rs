@@ -135,6 +135,9 @@ impl HostAgent {
                 let accepted = crate::web::WebAccepted {
                     answer,
                     params: s.params,
+                    microphone: !view_only
+                        && !matches!(self.cfg.input, crate::InputKind::Off)
+                        && !matches!(self.cfg.microphone, crate::MicrophoneKind::Off),
                 };
                 // The browser's request timed out meanwhile: it never gets
                 // the answer and never connects.

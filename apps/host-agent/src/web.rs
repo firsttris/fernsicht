@@ -33,7 +33,7 @@ mod server;
 mod transfers;
 
 pub(crate) use offer::{WebSetup, accept, local_ip_towards};
-pub(crate) use rtc::spawn;
+pub(crate) use rtc::{Takers, spawn};
 pub(crate) use server::{check_pin, serve};
 pub(crate) use transfers::{Share, Transfers};
 
@@ -103,6 +103,8 @@ pub(crate) enum Login {
 pub(crate) struct WebAccepted {
     pub answer: SdpAnswer,
     pub params: SessionParams,
+    /// The host takes the browser's microphone.
+    pub microphone: bool,
 }
 
 /// Why a browser is turned away; the viewer shows it in words. On the wire
@@ -167,6 +169,14 @@ pub(crate) enum ToBrowser {
     },
     /// The host remembers this browser: what it proves itself with.
     Remembered { id: String, secret: String },
+    /// A game rumbles this browser's gamepad: the large and the small motor
+    /// (0..65535), for so long; both 0 stop it.
+    Rumble {
+        pad: u8,
+        low: u16,
+        high: u16,
+        ms: u32,
+    },
 }
 
 /// One of the host's monitors, for the browser.
@@ -264,6 +274,16 @@ pub(crate) fn remembered_message(b: &Browser) -> String {
     })
 }
 
+/// A rumble for the browser's gamepad.
+pub(crate) fn rumble_message(r: fernsicht_input::Rumble) -> WebOut {
+    WebOut::Text(text(&ToBrowser::Rumble {
+        pad: r.pad,
+        low: r.low,
+        high: r.high,
+        ms: r.ms,
+    }))
+}
+
 fn text(m: &ToBrowser) -> String {
     serde_json::to_string(m).expect("plain data")
 }
@@ -288,6 +308,23 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&text(&stats)).unwrap(),
             json!({"type": "stats", "captureUs": 900, "encodeUs": 2_100, "fps": 60.0,
                    "bitrateBps": 20_000_000, "width": 1920, "height": 1080, "codec": "H.264"})
+        );
+    }
+
+    #[test]
+    fn rumble_goes_to_the_browser_as_json() {
+        let r = fernsicht_input::Rumble {
+            pad: 1,
+            low: 65_535,
+            high: 0,
+            ms: 250,
+        };
+        let WebOut::Text(sent) = rumble_message(r) else {
+            panic!("not text");
+        };
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&sent).unwrap(),
+            json!({"type": "rumble", "pad": 1, "low": 65_535, "high": 0, "ms": 250})
         );
     }
 

@@ -117,6 +117,38 @@ it("sends dropped files and says how they went", async () => {
   expect(await screen.findByText(/„b.txt“ kam nicht an. Der Host konnte/)).toBeInTheDocument();
 });
 
+it("sends a dropped folder's files with their way there, until the host refuses", async () => {
+  const { pc, screenEl, done } = await connected();
+  const file = (fullPath: string) => ({
+    isDirectory: false,
+    name: fullPath.split("/").at(-1),
+    fullPath,
+    file: (ok: (f: File) => void) => ok(new File(["x"], "x")),
+  });
+  // Browsers hand a folder out in parts, the last one empty.
+  const folder = (fullPath: string, ...parts: object[][]) => ({
+    isDirectory: true,
+    name: fullPath.split("/").at(-1),
+    fullPath,
+    createReader: () => ({ readEntries: (ok: (e: object[]) => void) => ok(parts.shift() ?? []) }),
+  });
+  const photos = folder(
+    "/Fotos",
+    [file("/Fotos/b.jpg")],
+    [folder("/Fotos/2024", [file("/Fotos/2024/a.jpg")]), file("/Fotos/c.jpg")],
+  );
+  fireEvent.drop(screenEl, {
+    dataTransfer: { files: [], items: [{ webkitGetAsEntry: () => photos }] },
+  });
+  const names = () => pc.lane("files").sent.map((m) => m.name);
+  await waitFor(() => expect(names()).toEqual(["Fotos/2024/a.jpg"]));
+  done("files");
+  await waitFor(() => expect(names()).toEqual(["Fotos/2024/a.jpg", "Fotos/b.jpg"]));
+  done("files", "refused");
+  expect(await screen.findByText(/nimmt von diesem Browser keine Dateien/)).toBeInTheDocument();
+  expect(names()).toHaveLength(2);
+});
+
 it("saves a file from the host", async () => {
   const { pc } = await connected();
   const createObjectURL = vi.fn(() => "blob:x");

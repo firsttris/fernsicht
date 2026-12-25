@@ -93,18 +93,19 @@ pub(crate) fn rumble_packet(session_id: u32, r: Rumble) -> fernsicht_proto::Rumb
     }
 }
 
-/// Where the session's pads rumble to: the native client (browsers get
-/// none: the web viewer has no use for the packet yet).
-pub(crate) fn rumble_out(link: &crate::link::Link, session_id: u32) -> Option<RumbleOut> {
-    if matches!(link, crate::link::Link::Web(_)) {
-        return None;
+/// Where the session's pads rumble to: the client's own.
+pub(crate) fn rumble_out(link: &crate::link::Link, session_id: u32) -> RumbleOut {
+    if let crate::link::Link::Web(out) = link {
+        let out = out.clone();
+        // Full: the picture is behind, and a rumble would come too late.
+        return Arc::new(move |r| drop(out.try_send(crate::web::rumble_message(r))));
     }
     let link = link.clone();
-    Some(Arc::new(move |r| {
+    Arc::new(move |r| {
         let mut buf = [0u8; fernsicht_proto::Rumble::LEN];
         let n = rumble_packet(session_id, r).encode(&mut buf);
         if let Err(e) = link.send(&buf[..n]) {
             log::debug!("rumble: {e}");
         }
-    }))
+    })
 }

@@ -16,6 +16,7 @@ use fernsicht_proto::{
 };
 
 use crate::sending::{Sending, arrived_bytes};
+use crate::tree::{Found, files_at};
 use crate::{Progress, State, Why, piece_len, pieces, place};
 
 /// An offer goes again after this long, and this often in all: a host from
@@ -29,9 +30,11 @@ const TELL_EVERY_US: u64 = 200_000;
 /// The receiver says nothing for this long: it is gone.
 const GIVE_UP_US: u64 = 15_000_000;
 
-/// A file to send: its path, and the file itself where it is open already.
+/// What to send: a file or a folder, and the file itself with its name
+/// where it is open already.
 struct Waiting {
     path: PathBuf,
+    name: Option<String>,
     file: Option<File>,
     /// Sent only while it is the newest: the turn it was added in.
     only: Option<u32>,
@@ -73,13 +76,14 @@ impl Outbox {
         std::thread::Builder::new()
             .name("files-out".into())
             .spawn(move || {
-                for (id, next) in (first..).zip(waiting) {
+                let mut id = first;
+                for next in waiting {
                     let only = next.only;
                     let replaced = || only.is_some_and(|t| t != now.load(Ordering::Relaxed));
                     if replaced() {
                         continue;
                     }
-                    let line = Line {
+                    let mut line = Line {
                         session_id,
                         id,
                         send: &send,
@@ -89,20 +93,38 @@ impl Outbox {
                         picture: only.is_some(),
                         replaced: &replaced,
                     };
-                    send_file(&line, &next.path, next.file);
+                    send_all(&mut line, next);
+                    id = line.id;
                 }
             })?;
         Ok(Self { files, acks, turn })
     }
 
-    /// Sends the file at `path` after those before it; `file` is it where
-    /// someone opened it already.
-    pub fn add(&self, path: PathBuf, file: Option<File>) {
+    /// Sends the file at `path`, or all those in the folder there, after
+    /// those before it.
+    pub fn add(&self, path: PathBuf) {
         let _ = self.files.send(Waiting {
             path,
-            file,
+            name: None,
+            file: None,
             only: None,
         });
+    }
+
+    /// The same for a file someone opened at `path` already, to arrive as
+    /// `name`.
+    pub fn add_open(&self, path: PathBuf, name: String, file: File) {
+        let _ = self.files.send(Waiting {
+            path,
+            name: Some(name),
+            file: Some(file),
+            only: None,
+        });
+    }
+
+    /// How many wait for those before them.
+    pub fn waiting(&self) -> usize {
+        self.files.len()
     }
 
     /// Sends a picture for the clipboard in place of all before it.
@@ -110,6 +132,7 @@ impl Outbox {
         let turn = self.turn.fetch_add(1, Ordering::Relaxed) + 1;
         let _ = self.files.send(Waiting {
             path: "clipboard.png".into(),
+            name: None,
             file: Some(file),
             only: Some(turn),
         });
@@ -141,11 +164,50 @@ struct Line<'a> {
     replaced: &'a dyn Fn() -> bool,
 }
 
-fn send_file(line: &Line<'_>, path: &Path, file: Option<File>) {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+/// Sends the file or the folder's files, each with a number of its own.
+/// `line.id` is the next one's afterwards.
+fn send_all(line: &mut Line<'_>, next: Waiting) {
+    if next.file.is_some() || !next.path.is_dir() {
+        let name = next
+            .name
+            .or_else(|| Some(next.path.file_name()?.to_string_lossy().into_owned()));
+        let _ = send_file(line, &next.path, name.unwrap_or_default(), next.file);
+        line.id += 1;
+        return;
+    }
+    let unreadable = |name: String| {
+        (line.tell)(Progress {
+            name,
+            size: 0,
+            done: 0,
+            state: State::Failed(Why::Unreadable),
+        });
+    };
+    let mut any = false;
+    for found in files_at(&next.path) {
+        any = true;
+        match found {
+            Ok(Found { path, name }) => {
+                let sent = send_file(line, &path, name, None);
+                line.id += 1;
+                // The others would fare no better.
+                if let Err(Why::Refused | Why::NoAnswer | Why::Cancelled) = sent {
+                    return;
+                }
+            }
+            Err((folder, e)) => {
+                log::warn!("files: {} cannot be read: {e}", folder.path.display());
+                unreadable(folder.name);
+            }
+        }
+    }
+    if !any {
+        let name = next.path.file_name().unwrap_or(next.path.as_os_str());
+        unreadable(name.to_string_lossy().into_owned());
+    }
+}
+
+fn send_file(line: &Line<'_>, path: &Path, name: String, file: Option<File>) -> Result<(), Why> {
     let mut progress = Progress {
         name,
         size: 0,
@@ -174,6 +236,7 @@ fn send_file(line: &Line<'_>, path: &Path, file: Option<File>) {
         }
     };
     (line.tell)(progress);
+    result
 }
 
 /// A regular file (a pipe would block, a folder has no bytes) and its size.
@@ -263,7 +326,7 @@ fn carry(line: &Line<'_>, file: &File, progress: &mut Progress) -> Result<(), Wh
 
 fn send_offer(line: &Line<'_>, p: &Progress) {
     let mut buf = [0u8; MAX_DATAGRAM];
-    let name = place::harmless(&p.name);
+    let name = place::harmless_path(&p.name);
     let n = FileOffer {
         session_id: line.session_id,
         id: line.id,

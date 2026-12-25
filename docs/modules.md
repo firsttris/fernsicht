@@ -46,7 +46,7 @@ flowchart BT
 | `input` | Input events, the duplicate filter, `uinput` devices on the host (mouse, keyboard, Xbox 360 pads with rumble), DualSense pads through `uhid` (gyro, touchpad), gamepads on the client (SDL3, else evdev) |
 | `clipboard` | The clipboard: a Wayland desktop's through data control (`ext-data-control-v1`, else wlroots' `zwlr-data-control`), text and pictures, and a text across the link in acknowledged pieces (pictures go as files) |
 | `files` | Files between client and host: their pace (by queue delay), the pieces lost, where they go and under which name, and the threads that read, send, receive and write |
-| `audio` | Capture (the output or the microphone), a virtual microphone and playback through PipeWire's PulseAudio interface, Opus (48 kHz stereo, 5 ms frames, low delay), the client's jitter buffer, a test tone; libopus and libpulse are loaded at runtime |
+| `audio` | Capture (the output or the microphone), a virtual microphone and playback through PipeWire's PulseAudio interface, Opus (48 kHz stereo, 5 ms frames, low delay), the client's jitter buffer, a browser's voice, a test tone; libopus and libpulse are loaded at runtime |
 | `secure` | Device keys (X25519), the list of paired devices, pairing with SPAKE2, Noise IK sessions, the replay window, remembered browsers ([security](security.md)) |
 
 ## Apps

@@ -205,6 +205,9 @@ picture or the input (`crates/files`):
   and gives way before the video's own bitrate control sees a queue. From the host, whose picture goes
   the same way, it is also never faster than what the measured path leaves beside the picture (a
   fifth of the path at least).
+- A folder goes as its files, one after the other; each name has its way there (`Photos/2024/a.jpg`, up
+  to 1000 bytes). The receiver makes each part harmless and goes only down from the download folder,
+  through no link. A version that knows no folders keeps the last part.
 - Its packets are marked CS1, which Wi-Fi sends after everything else (WMM background).
 - Reading, sending and writing have threads of their own; the thread that reads the socket only hands
   pieces over, and drops them (they come again) when the disk cannot follow.

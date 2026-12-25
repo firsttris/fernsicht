@@ -2,11 +2,12 @@
 
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use fernsicht_files::place::{self, Folder, Unfinished};
+
+use crate::files::Open;
 
 use super::{Message, PIECE, Transfer, TransferEnd, TransferKind};
 
@@ -76,13 +77,13 @@ fn write_files(rx: &Receiver<ToDisk>, to: &Folder, ended: &Sender<TransferEnd>) 
 
 /// Reads the files for the browser one after the other, no faster than
 /// `most` says. Ends with the session.
-pub(super) fn read_files(
-    rx: &Receiver<(PathBuf, File)>,
-    tx: &Sender<Message>,
-    most: &dyn Fn() -> f64,
-) {
-    for (path, file) in rx {
-        if let Err(e) = read_file(&path, file, tx, most) {
+pub(super) fn read_files(rx: &Receiver<Open>, tx: &Sender<Message>, most: &dyn Fn() -> f64) {
+    for Open { path, name, file } in rx {
+        let sent = read_file(&name, file, tx, most);
+        if sent.is_ok() {
+            log::info!("files: {} sent to the browser", path.display());
+        }
+        if let Err(e) = sent {
             log::warn!("files: {} did not get across: {e}", path.display());
             if tx.send(Message::Text(Transfer::Cancel)).is_err() {
                 return;
@@ -92,7 +93,7 @@ pub(super) fn read_files(
 }
 
 fn read_file(
-    path: &Path,
+    name: &str,
     file: File,
     tx: &Sender<Message>,
     most: &dyn Fn() -> f64,
@@ -103,10 +104,9 @@ fn read_file(
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
     let size = about.len();
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
     tx.send(Message::Text(Transfer::Begin {
         kind: TransferKind::File,
-        name: name.into_owned(),
+        name: name.to_owned(),
         size,
     }))
     .map_err(gone)?;
@@ -121,7 +121,6 @@ fn read_file(
         due = due.max(Instant::now()) + pause(piece.len(), most());
         tx.send(Message::Piece(piece)).map_err(gone)?;
     }
-    log::info!("files: {} sent to the browser", path.display());
     Ok(())
 }
 
@@ -139,7 +138,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("fs-web-out-{}", std::process::id()));
         std::fs::write(&path, vec![7; PIECE + 1]).unwrap();
         let (tx, rx) = unbounded();
-        read_file(&path, File::open(&path).unwrap(), &tx, &|| f64::INFINITY).unwrap();
+        read_file("a", File::open(&path).unwrap(), &tx, &|| f64::INFINITY).unwrap();
         let sizes: Vec<u64> = (rx.try_iter())
             .map(|m| match m {
                 Message::Text(Transfer::Begin { size, .. }) => size,
