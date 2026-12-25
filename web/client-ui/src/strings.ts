@@ -47,8 +47,21 @@ const ENGLISH = {
   "Suche Rechner im Netzwerk …": "Looking for computers in the network …",
   "Lade Geräte …": "Loading devices …",
   "Geräte konnten nicht geladen werden.": "The devices could not be loaded.",
-  "Kein Fernsicht-Host im Netzwerk gefunden. Läuft er auf dem anderen Rechner?":
-    "No Fernsicht host found in the network. Is it running on the other computer?",
+  "Kein Fernsicht-Host im Netzwerk gefunden": "No Fernsicht host found in the network",
+  "Fernsicht auf dem Rechner starten, den du steuern willst, und ihn freigeben.":
+    "Start Fernsicht on the computer you want to control and share it.",
+  "Dort unter „Dieser Rechner“ auf „Gerät koppeln“ klicken: Er zeigt eine PIN.":
+    "There, click “Pair device” under “This computer”: it shows a PIN.",
+  "Er erscheint dann hier. Hier auf „Koppeln“ klicken und die PIN eingeben.":
+    "It then appears here. Click “Pair” here and enter the PIN.",
+  "Erscheint er nicht, lässt vielleicht seine Firewall UDP-Port 47800 nicht durch.":
+    "If it does not appear, its firewall may be blocking UDP port 47800.",
+  "Per Adresse hinzufügen": "Add by address",
+  "Mehr zu {name}": "More about {name}",
+  System: "System",
+  Grafik: "Graphics",
+  Zugang: "Access",
+  Gekoppelt: "Paired",
   "Keine Geräte gefunden.": "No devices found.",
   "Nicht gekoppelt": "Not paired",
   "Kopplung offen": "Pairing open",
@@ -73,6 +86,7 @@ const ENGLISH = {
   // Session
   "{name} ist in Benutzung": "{name} is in use",
   Übernehmen: "Take over",
+  "Erneut verbinden": "Connect again",
   "Zurück zu den Geräten": "Back to the devices",
   "Sitzung mit {name} beendet": "Session with {name} ended",
   "Verbindung zu „{name}“ unterbrochen.": "Connection to “{name}” lost.",
@@ -104,6 +118,13 @@ const ENGLISH = {
 
   // Settings
   "Gilt für die nächste Sitzung.": "Applies to the next session.",
+  "Bild und Verbindung": "Picture and connection",
+  App: "App",
+  Design: "Theme",
+  "Hell oder dunkel. Das Videofenster bleibt dunkel.":
+    "Light or dark. The video window stays dark.",
+  Hell: "Light",
+  Dunkel: "Dark",
   Sprache: "Language",
   "Gilt auch für das Videofenster, dort ab der nächsten Sitzung.":
     "Also for the video window, there from the next session on.",
@@ -117,6 +138,7 @@ const ENGLISH = {
   "Höher fühlt sich direkter an und braucht mehr Bitrate.":
     "Higher feels more direct and needs more bitrate.",
   Bitrate: "Bitrate",
+  "Bitrate in Mbit/s": "Bitrate in Mbit/s",
   "Obergrenze. Der Host senkt sie selbst, wenn das Netz nicht mitkommt (WLAN), und hebt sie danach wieder an.":
     "Upper limit. The host lowers it by itself when the network cannot keep up (Wi-Fi) and raises it again afterwards.",
   Videoformat: "Video format",
@@ -127,8 +149,7 @@ const ENGLISH = {
     "When packets get lost over Wi-Fi, the picture normally waits a moment for a fresh full frame and is sharp again at once. “Smooth” lets it go on; smeared parts heal in about half a second, and the bitrate does not jump. Works with hosts that have NVIDIA graphics.",
   Scharf: "Sharp",
   Flüssig: "Smooth",
-  Zurücksetzen: "Reset",
-  "Dieser Rechner als Host": "This computer as host",
+  "Auf Standard zurücksetzen": "Reset to defaults",
   "Grafikkarte während Sitzungen hochtakten": "Raise the graphics card's clocks during sessions",
   "Zwischen zwei Bildern taktet die Grafikkarte herunter, und das nächste Bild braucht zum Kodieren länger. Während eine Sitzung läuft, hält der Host sie deshalb auf vollem Takt und stellt danach alles zurück. Kostet nur in Sitzungen mehr Strom. Gilt für AMD und Intel.":
     "Between two frames the graphics card clocks down, and the next frame takes longer to encode. While a session runs, the host therefore keeps it at full clocks and restores everything afterwards. Costs more power only during sessions. For AMD and Intel.",
@@ -160,6 +181,7 @@ const ENGLISH = {
   "Neue Versionen": "New versions",
   "Fragt GitHub nach der neuesten Version, sonst nichts und niemanden. Von selbst nur, wenn du es unten einschaltest.":
     "Asks GitHub for the newest version, nothing and nobody else. By itself only if you switch that on below.",
+  "Version {version}": "Version {version}",
   "Diese Version: {version}": "This version: {version}",
   "Nach neuer Version suchen": "Look for a new version",
   "Das ist die neueste Version.": "This is the newest version.",

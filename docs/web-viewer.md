@@ -124,6 +124,9 @@ The browser keeps what it remembers per address: one remembered over
 | Short tap with two fingers | right click | right click |
 | Spread or pinch two fingers | zoom into the picture | zoom into the picture |
 
+- **The toolbar** goes away with a finger on the picture or the arrow in it; the round button at the
+  top right brings it back. The latency panel starts closed on touch screens; the pulse line in the
+  toolbar opens it.
 - **Zoom** happens only on the phone; the host does not notice. While
   zoomed in, two fingers move the visible area; the magnifier in the
   toolbar resets it.

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { CLIENT, expectAccessible, expectNoHorizontalScroll } from "./helpers";
+import { CLIENT, expectAccessible, expectNoHorizontalScroll, openLatency } from "./helpers";
 
 test.describe("Client-UI", () => {
   test("device list: search, filter, connect", async ({ page }) => {
@@ -46,8 +46,7 @@ test.describe("Client-UI", () => {
 
   test("session: live overlay, keyboard toggle, disconnect", async ({ page }) => {
     await page.goto(`${CLIENT}/session/214776390`);
-    const overlay = page.getByRole("region", { name: "Latenz" });
-    await expect(overlay).toBeVisible();
+    const overlay = await openLatency(page);
     for (const label of ["Capture", "Encode", "Netz", "Decode", "Anzeige", "Verlust (FEC)"]) {
       await expect(overlay.getByText(label)).toBeVisible();
     }
@@ -96,6 +95,18 @@ test.describe("Client-UI", () => {
       await expectNoHorizontalScroll(page);
     });
   }
+
+  test("the light theme is accessible and stays after a reload", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    for (const path of ["/devices", "/settings?tab=app", "/session/214776390"]) {
+      await page.goto(`${CLIENT}/devices`);
+      const toLight = page.getByRole("button", { name: "Helles Design" });
+      if (await toLight.isVisible()) await toLight.click();
+      await page.goto(`${CLIENT}${path}`);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+      await expectAccessible(page);
+    }
+  });
 
   test("connect dialog is accessible", async ({ page }) => {
     await page.goto(`${CLIENT}/devices`);

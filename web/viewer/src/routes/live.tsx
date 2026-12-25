@@ -132,11 +132,11 @@ export function LiveSessionPage({
 
   return (
     <SessionView
+      overVideo
       session={{
         deviceName: session.hostName,
         width: size.width,
         height: size.height,
-        path: "P2P",
         encrypted: true,
       }}
       stats={stats}

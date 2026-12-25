@@ -22,3 +22,12 @@ export async function expectNoHorizontalScroll(page: Page) {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 }
+
+/** The latency panel, opened where it starts closed (touch screens). */
+export async function openLatency(page: Page) {
+  const button = page.getByRole("button", { name: "Latenz anzeigen" });
+  if ((await button.getAttribute("aria-pressed")) === "false") await button.click();
+  const panel = page.getByRole("region", { name: "Latenz" });
+  await expect(panel).toBeVisible();
+  return panel;
+}

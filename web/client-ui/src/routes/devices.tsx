@@ -1,10 +1,12 @@
 import {
   Badge,
   Button,
+  type ButtonProps,
   type Device,
   DeviceIdField,
   Input,
   Label,
+  MenuButton,
   PinField,
   Segmented,
   type SessionMode,
@@ -16,8 +18,8 @@ import {
 } from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Monitor } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { ArrowRight, EllipsisVertical, Gamepad2, Monitor, Power } from "lucide-react";
+import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 
 import { actions, devicesQuery, errorText, inApp } from "../lib/api";
 import { rich, t } from "../strings";
@@ -80,28 +82,30 @@ export function DevicesPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="search" className="sr-only">
-          {t("Geräte durchsuchen")}
-        </label>
-        <Input
-          id="search"
-          type="search"
-          placeholder={t(app ? "Name oder Adresse suchen …" : "ID oder Name suchen …")}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="max-w-[360px] flex-[1_1_280px]"
-        />
-        <Segmented<Filter>
-          label={t("Filter")}
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "all", label: t("Alle") },
-            { value: "online", label: t("Online") },
-          ]}
-        />
-      </div>
+      {devices && devices.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="search" className="sr-only">
+            {t("Geräte durchsuchen")}
+          </label>
+          <Input
+            id="search"
+            type="search"
+            placeholder={t(app ? "Name oder Adresse suchen …" : "ID oder Name suchen …")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="max-w-[360px] flex-[1_1_280px]"
+          />
+          <Segmented<Filter>
+            label={t("Filter")}
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: t("Alle") },
+              { value: "online", label: t("Online") },
+            ]}
+          />
+        </div>
+      )}
 
       {isPending && (
         <p className="text-muted-foreground">
@@ -111,17 +115,12 @@ export function DevicesPage() {
       {isError && (
         <p className="text-muted-foreground">{t("Geräte konnten nicht geladen werden.")}</p>
       )}
-      {devices && visible.length === 0 && (
-        <p className="text-muted-foreground">
-          {t(
-            app && devices.length === 0
-              ? "Kein Fernsicht-Host im Netzwerk gefunden. Läuft er auf dem anderen Rechner?"
-              : "Keine Geräte gefunden.",
-          )}
-        </p>
+      {app && devices?.length === 0 && <NoDevices onAdd={() => openPairing("")} />}
+      {devices && visible.length === 0 && !(app && devices.length === 0) && (
+        <p className="text-muted-foreground">{t("Keine Geräte gefunden.")}</p>
       )}
 
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
         {visible.map((d) => (
           <DeviceCard key={d.id} device={d} onPair={() => openPairing(d.address ?? "")} />
         ))}
@@ -136,47 +135,111 @@ export function DevicesPage() {
 /** "192.168.178.87:47800" without the default port. */
 const hostOnly = (address: string) => address.replace(/:47800$/, "");
 
+/** Nothing found yet: how the first computer gets here. */
+function NoDevices({ onAdd }: { onAdd: () => void }) {
+  return (
+    <section className="flex max-w-[640px] flex-col gap-4 rounded-xl border border-border bg-card p-6">
+      <h2 className="m-0 text-base font-semibold">
+        {t("Kein Fernsicht-Host im Netzwerk gefunden")}
+      </h2>
+      <ol className="m-0 flex list-decimal flex-col gap-2 pl-5 text-muted-foreground">
+        <li>{t("Fernsicht auf dem Rechner starten, den du steuern willst, und ihn freigeben.")}</li>
+        <li>{t("Dort unter „Dieser Rechner“ auf „Gerät koppeln“ klicken: Er zeigt eine PIN.")}</li>
+        <li>{t("Er erscheint dann hier. Hier auf „Koppeln“ klicken und die PIN eingeben.")}</li>
+      </ol>
+      <p className="m-0 text-xs text-muted-foreground">
+        {t("Erscheint er nicht, lässt vielleicht seine Firewall UDP-Port 47800 nicht durch.")}
+      </p>
+      <div>
+        <Button variant="outline" onClick={onAdd}>
+          {t("Per Adresse hinzufügen")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** Every card has the same rows and the same line of buttons at the bottom,
+ * so that they line up across the list. */
 function DeviceCard({ device: d, onPair }: { device: Device; onPair: () => void }) {
   const app = inApp();
-  const unpaired = d.paired === false;
+  const [forgetting, setForgetting] = useState(false);
   return (
-    <article className="flex flex-col gap-4 rounded-[10px] border border-border p-[18px]">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-subtle-foreground">
-            <Monitor size={18} aria-hidden />
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <h2 className="m-0 text-sm font-semibold">{d.name}</h2>
-            <span className="font-mono text-xs text-muted-foreground">
-              {d.address ? hostOnly(d.address) : formatDeviceId(d.id)}
-            </span>
-          </div>
+    <article className="flex flex-col rounded-xl border border-border bg-card">
+      <div className="flex items-center gap-3 p-4">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-subtle-foreground">
+          <Monitor size={18} aria-hidden />
+        </div>
+        <div className="flex min-w-0 grow flex-col gap-0.5">
+          <h2 className="m-0 truncate text-sm font-semibold">{d.name}</h2>
+          <span className="truncate font-mono text-xs text-muted-foreground">
+            {d.address ? hostOnly(d.address) : formatDeviceId(d.id)}
+          </span>
         </div>
         <Badge variant={d.online ? "online" : "offline"}>
           {t(d.online ? "Online" : "Offline")}
         </Badge>
+        {app && d.paired && (
+          <MenuButton
+            label={t("Mehr zu {name}", { name: d.name })}
+            icon={<EllipsisVertical size={16} />}
+            align="end"
+            items={[{ label: t("Gerät vergessen"), onSelect: () => setForgetting(true) }]}
+          />
+        )}
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {d.os && <Badge>{d.os}</Badge>}
-        {d.gpu && <Badge>{d.gpu}</Badge>}
-        {unpaired && <Badge>{t("Nicht gekoppelt")}</Badge>}
-        {unpaired && d.pairing && <Badge variant="online">{t("Kopplung offen")}</Badge>}
-        {d.remote && <Badge>{t("Über Tailscale")}</Badge>}
-        {d.busy && <Badge>{t("In Benutzung")}</Badge>}
+      <dl className="m-0 grid grow grid-cols-[auto_minmax(0,1fr)] content-start gap-x-4 gap-y-1.5 border-t border-border px-4 py-3 text-xs">
+        <Fact name={t("System")}>{d.os || "–"}</Fact>
+        <Fact name={t("Grafik")}>{d.gpu || "–"}</Fact>
+        {d.paired !== undefined && (
+          <Fact name={t("Zugang")}>
+            {access(d).map((text, i) => (
+              <Fragment key={text}>
+                {i > 0 && " · "}
+                <span>{t(text)}</span>
+              </Fragment>
+            ))}
+          </Fact>
+        )}
+      </dl>
+      <div className="flex flex-col gap-2 border-t border-border p-3">
+        {forgetting ? (
+          <ForgetDevice device={d} onKeep={() => setForgetting(false)} />
+        ) : d.paired === false ? (
+          <Button size="sm" onClick={onPair}>
+            {t("Koppeln")}
+          </Button>
+        ) : !app ? (
+          <LinkButtons device={d} />
+        ) : !d.online && d.wakeable ? (
+          <WakeButton device={d} />
+        ) : (
+          <ConnectButtons device={d} />
+        )}
       </div>
-      {unpaired ? (
-        <Button size="sm" onClick={onPair}>
-          {t("Koppeln")}
-        </Button>
-      ) : app ? (
-        <ConnectButtons device={d} />
-      ) : (
-        <LinkButtons device={d} />
-      )}
     </article>
   );
 }
+
+/** How this computer gets at a host, and what is in the way. */
+const access = (d: Device) =>
+  [
+    d.paired ? ("Gekoppelt" as const) : ("Nicht gekoppelt" as const),
+    !d.paired && d.pairing && ("Kopplung offen" as const),
+    d.remote && ("Über Tailscale" as const),
+    d.busy && ("In Benutzung" as const),
+  ].filter((x) => typeof x === "string");
+
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{name}</dt>
+      <dd className="m-0 truncate text-right">{children}</dd>
+    </>
+  );
+}
+
+const MODE_ICONS = { desktop: Monitor, gaming: Gamepad2 } as const;
 
 /** Desktop app: start the session in the native window, then show it. */
 function ConnectButtons({ device: d }: { device: Device }) {
@@ -188,30 +251,47 @@ function ConnectButtons({ device: d }: { device: Device }) {
       navigate({ to: "/session/$deviceId", params: { deviceId: d.id }, search: { mode } }),
   });
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex gap-2">
-        {sessionModes().map(({ mode, label }, i) => (
-          <Button
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        {sessionModes().map(({ mode, label }) => (
+          <ModeButton
             key={mode}
-            size="sm"
-            variant={i === 0 ? "default" : "outline"}
-            className="flex-1"
+            mode={mode}
+            device={d}
             disabled={!d.online || connect.isPending}
-            title={d.online ? undefined : t("{name} ist offline", { name: d.name })}
             onClick={() => connect.mutate({ mode })}
           >
             {label}
-          </Button>
+          </ModeButton>
         ))}
       </div>
       {connect.isError && (
-        <p role="alert" className="m-0 text-xs text-muted-foreground">
+        <p role="alert" className="m-0 text-xs text-danger">
           {errorText(connect.error)}
         </p>
       )}
-      {d.wakeable && <WakeButton device={d} />}
-      <ForgetButton device={d} />
-    </div>
+    </>
+  );
+}
+
+/** Starts a session in one mode. */
+function ModeButton({
+  mode,
+  device: d,
+  children,
+  ...props
+}: { mode: SessionMode; device: Device } & Omit<ButtonProps, "size" | "variant" | "title">) {
+  const Icon = MODE_ICONS[mode];
+  return (
+    <Button
+      size="sm"
+      variant={mode === "desktop" && d.online ? "default" : "outline"}
+      title={d.online ? undefined : t("{name} ist offline", { name: d.name })}
+      {...props}
+    >
+      <Icon size={14} aria-hidden />
+      {children}
+    </Button>
   );
 }
 
@@ -221,85 +301,77 @@ function WakeButton({ device: d }: { device: Device }) {
   return (
     <>
       <Button size="sm" variant="outline" disabled={wake.isPending} onClick={() => wake.mutate()}>
+        <Power size={14} aria-hidden />
         {t("Aufwecken")}
       </Button>
-      {(wake.isSuccess || wake.isError) && (
+      {wake.isError && (
+        <p role="alert" className="m-0 text-xs text-danger">
+          {errorText(wake.error)}
+        </p>
+      )}
+      {wake.isSuccess && (
         <p role="status" className="m-0 text-xs text-muted-foreground">
-          {wake.isError
-            ? errorText(wake.error)
-            : t(
-                "Weckruf gesendet. Bis der Rechner da ist, kann es eine Minute dauern. Wake-on-LAN muss dort eingeschaltet sein.",
-              )}
+          {t(
+            "Weckruf gesendet. Bis der Rechner da ist, kann es eine Minute dauern. Wake-on-LAN muss dort eingeschaltet sein.",
+          )}
         </p>
       )}
     </>
   );
 }
 
+/** The demo's: links to its sessions. */
 function LinkButtons({ device: d }: { device: Device }) {
   return (
-    <div className="flex gap-2">
-      {sessionModes().map(({ mode, label }, i) =>
-        d.online ? (
-          <Button
-            key={mode}
-            asChild
-            size="sm"
-            variant={i === 0 ? "default" : "outline"}
-            className="flex-1"
-          >
+    <div className="grid grid-cols-2 gap-2">
+      {sessionModes().map(({ mode, label }) => {
+        const Icon = MODE_ICONS[mode];
+        return d.online ? (
+          <Button key={mode} asChild size="sm" variant={mode === "desktop" ? "default" : "outline"}>
             <Link to="/session/$deviceId" params={{ deviceId: d.id }} search={{ mode }}>
+              <Icon size={14} aria-hidden />
               {label}
             </Link>
           </Button>
         ) : (
-          <Button
-            key={mode}
-            size="sm"
-            variant={i === 0 ? "default" : "outline"}
-            className="flex-1"
-            disabled
-            title={t("{name} ist offline", { name: d.name })}
-          >
+          <ModeButton key={mode} mode={mode} device={d} disabled>
             {label}
-          </Button>
-        ),
-      )}
+          </ModeButton>
+        );
+      })}
     </div>
   );
 }
 
-/** Forgets a paired host here (it has to be paired again). Asks once. */
-function ForgetButton({ device: d }: { device: Device }) {
+/** Forgets a paired host here (it has to be paired again), once sure. */
+function ForgetDevice({ device: d, onKeep }: { device: Device; onKeep: () => void }) {
   const queryClient = useQueryClient();
-  const [sure, setSure] = useState(false);
   const forget = useMutation({
     mutationFn: () => actions.forget(d.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["devices"] }),
   });
   return (
-    <div className="flex items-center justify-end gap-2 text-xs">
-      {forget.isError && <span role="alert">{errorText(forget.error)}</span>}
-      {sure ? (
-        <>
-          <span className="text-muted-foreground">{t("{name} vergessen?", { name: d.name })}</span>
-          <Button size="sm" variant="outline" onClick={() => setSure(false)}>
-            {t("Nein")}
-          </Button>
-          <Button size="sm" variant="destructive" onClick={() => forget.mutate()}>
-            {t("Vergessen")}
-          </Button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          onClick={() => setSure(true)}
+    <>
+      <span className="text-xs">{t("{name} vergessen?", { name: d.name })}</span>
+      <div className="grid grid-cols-2 gap-2">
+        <Button size="sm" variant="outline" onClick={onKeep}>
+          {t("Nein")}
+        </Button>
+        <Button
+          size="sm"
+          variant="destructive"
+          disabled={forget.isPending}
+          onClick={() => forget.mutate()}
         >
-          {t("Gerät vergessen")}
-        </button>
+          {t("Vergessen")}
+        </Button>
+      </div>
+      {forget.isError && (
+        <p role="alert" className="m-0 text-xs text-danger">
+          {errorText(forget.error)}
+        </p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -328,7 +400,7 @@ function PairDialog({ ref, address }: { ref: React.Ref<HTMLDialogElement>; addre
     <dialog
       ref={ref}
       aria-labelledby="pair-title"
-      className="m-auto w-full max-w-[400px] rounded-xl border border-border bg-background p-7 text-foreground backdrop:bg-black/60"
+      className="m-auto w-full max-w-[400px] rounded-xl border border-border bg-card p-7 text-foreground backdrop:bg-black/60"
       onClose={() => pair.reset()}
     >
       <form
@@ -362,7 +434,7 @@ function PairDialog({ ref, address }: { ref: React.Ref<HTMLDialogElement>; addre
         </div>
         <PinField id="pair-pin" value={pin} onChange={setPin} />
         {pair.isError && (
-          <p role="alert" className="m-0 text-muted-foreground">
+          <p role="alert" className="m-0 text-danger">
             {errorText(pair.error)}
           </p>
         )}
@@ -393,7 +465,7 @@ function ConnectDialog({ ref }: { ref: React.Ref<HTMLDialogElement> }) {
     <dialog
       ref={ref}
       aria-labelledby="connect-title"
-      className="m-auto w-full max-w-[400px] rounded-xl border border-border bg-background p-7 text-foreground backdrop:bg-black/60"
+      className="m-auto w-full max-w-[400px] rounded-xl border border-border bg-card p-7 text-foreground backdrop:bg-black/60"
     >
       <form
         method="dialog"

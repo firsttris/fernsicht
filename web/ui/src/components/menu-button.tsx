@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { cn } from "../lib/utils";
 import { Button } from "./button";
 
 export interface MenuItem {
@@ -14,10 +15,13 @@ export function MenuButton({
   label,
   icon,
   items,
+  align = "center",
 }: {
   label: string;
   icon: ReactNode;
   items: MenuItem[];
+  /** Where the menu is under its button. */
+  align?: "center" | "end";
 }) {
   const [open, setOpen] = useState(false);
   // Opened from the keyboard: the focus goes into the menu (WAI-ARIA menu
@@ -102,7 +106,10 @@ export function MenuButton({
               close(false);
             }
           }}
-          className="absolute top-full left-1/2 z-10 mt-2 flex min-w-44 -translate-x-1/2 flex-col rounded-lg border border-border bg-overlay p-1 backdrop-blur"
+          className={cn(
+            "absolute top-full z-10 mt-2 flex min-w-44 flex-col rounded-lg border border-border bg-overlay p-1 shadow-lg backdrop-blur",
+            align === "end" ? "right-0" : "left-1/2 -translate-x-1/2",
+          )}
         >
           {items.map((item) => (
             <button

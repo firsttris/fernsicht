@@ -1,61 +1,149 @@
 /*
- * Fernsicht theme: shadcn/ui "zinc" in dark, Geist + Geist Mono.
- * Import after tailwindcss in each app.
+ * Fernsicht theme: shadcn/ui "zinc", dark and light, Geist + Geist Mono.
+ * Import after tailwindcss in each app. lib/theme.ts sets data-theme on the
+ * page; an element with its own (the session over a video) keeps that one.
  */
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-@theme {
+@theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
 
-  --color-background: #09090b;
-  --color-foreground: #fafafa;
-  --color-card: #09090b;
-  --color-muted: #18181b;
-  --color-muted-foreground: #a1a1aa;
-  --color-subtle-foreground: #d4d4d8;
-  --color-border: #27272a;
-  --color-input: #27272a;
-  --color-ring: #52525b;
-  --color-primary: #fafafa;
-  --color-primary-foreground: #18181b;
-  --color-secondary: #27272a;
-  --color-secondary-foreground: #fafafa;
-  --color-destructive: #7f1d1d;
-  --color-destructive-foreground: #fef2f2;
-  --color-success: #4ade80;
-  --color-success-muted: #052e16;
-  --color-success-border: #14532d;
-  --color-overlay: rgb(9 9 11 / 0.88);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-sidebar: var(--sidebar);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-raised: var(--raised);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-success-muted: var(--success-muted);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-overlay: var(--overlay);
+  --color-stage: var(--stage);
+  --color-stage-capture: var(--stage-capture);
+  --color-stage-encode: var(--stage-encode);
+  --color-stage-network: var(--stage-network);
+  --color-stage-decode: var(--stage-decode);
+  --color-stage-present: var(--stage-present);
+}
 
-  /* Latency stage colors (overlay bar) */
-  --color-stage-capture: #60a5fa;
-  --color-stage-encode: #a78bfa;
-  --color-stage-network: #fbbf24;
-  --color-stage-decode: #34d399;
-  --color-stage-present: #a1a1aa;
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #09090b;
+  --foreground: #fafafa;
+  --card: #0f0f12;
+  --sidebar: #0c0c0e;
+  --muted: #18181b;
+  --muted-foreground: #a1a1aa;
+  --subtle-foreground: #d4d4d8;
+  --border: #27272a;
+  --input: #63636b;
+  --ring: #a1a1aa;
+  --primary: #fafafa;
+  --primary-foreground: #18181b;
+  --secondary: #27272a;
+  --secondary-foreground: #fafafa;
+  --raised: #303036;
+  --destructive: #7f1d1d;
+  --destructive-foreground: #fef2f2;
+  --danger: #f87171;
+  --success: #4ade80;
+  --success-muted: #052e16;
+  --success-border: #14532d;
+  --warning: #fbbf24;
+  --overlay: rgb(9 9 11 / 0.88);
+  --stage: #111113;
+  --stage-capture: #60a5fa;
+  --stage-encode: #a78bfa;
+  --stage-network: #fbbf24;
+  --stage-decode: #34d399;
+  --stage-present: #a1a1aa;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --background: #fafafa;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --sidebar: #f4f4f5;
+  --muted: #f0f0f2;
+  --muted-foreground: #5b5b64;
+  --subtle-foreground: #3f3f46;
+  --border: #e0e0e4;
+  --input: #8a8a93;
+  --ring: #52525b;
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --secondary: #e4e4e7;
+  --secondary-foreground: #18181b;
+  --raised: #ffffff;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --danger: #b91c1c;
+  --success: #166534;
+  --success-muted: #dcfce7;
+  --success-border: #86efac;
+  --warning: #92400e;
+  --overlay: rgb(255 255 255 / 0.92);
+  --stage: #f4f4f5;
+  --stage-capture: #2563eb;
+  --stage-encode: #7c3aed;
+  --stage-network: #d97706;
+  --stage-decode: #059669;
+  --stage-present: #71717a;
 }
 
 @layer base {
-  html {
-    color-scheme: dark;
-  }
   body {
     margin: 0;
-    background: var(--color-background);
-    color: var(--color-foreground);
-    font-family: var(--font-sans);
+    background: var(--background);
+    color: var(--foreground);
+    font-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
     font-size: 14px;
     -webkit-font-smoothing: antialiased;
   }
   *,
   ::before,
   ::after {
-    border-color: var(--color-border);
+    border-color: var(--border);
   }
   :focus-visible {
-    outline: 2px solid var(--color-ring);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+}
+
+@layer components {
+  progress {
+    appearance: none;
+    height: 6px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 9999px;
+    background: var(--muted);
+  }
+  progress::-webkit-progress-bar {
+    background: var(--muted);
+  }
+  progress::-webkit-progress-value {
+    background: var(--primary);
+  }
+  progress::-moz-progress-bar {
+    background: var(--primary);
   }
 }

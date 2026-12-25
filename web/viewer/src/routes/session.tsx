@@ -51,7 +51,8 @@ function DemoSession({
 
   return (
     <SessionView
-      session={{ deviceName: name, width: 2560, height: 1440, path: "P2P", encrypted: true }}
+      overVideo
+      session={{ deviceName: name, width: 2560, height: 1440, encrypted: true }}
       stats={stats}
       mode={mode}
       onModeChange={onModeChange}
