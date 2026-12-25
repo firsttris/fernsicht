@@ -12,6 +12,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
+import { t } from "../strings";
 import type { HostMonitors, SessionInfo, SessionMode, SessionStats } from "../types";
 import { Button } from "./button";
 import { LatencyOverlay } from "./latency-overlay";
@@ -149,7 +150,7 @@ export function SessionView({
                   onClick={() => onModeChange(m)}
                   className={cn(mode !== m && "text-muted-foreground")}
                 >
-                  {m === "desktop" ? "Desktop" : "Gaming"}
+                  {t(m === "desktop" ? "Desktop" : "Gaming")}
                 </Button>
               ))}
               <Divider />
@@ -157,7 +158,7 @@ export function SessionView({
                 <Button
                   size="icon"
                   variant="ghost"
-                  aria-label="Bildschirmtastatur"
+                  aria-label={t("Bildschirmtastatur")}
                   onClick={onShowKeyboard}
                 >
                   <Keyboard size={16} />
@@ -168,7 +169,7 @@ export function SessionView({
                 <Button
                   size="icon"
                   variant="ghost"
-                  aria-label="Touchpad-Modus"
+                  aria-label={t("Touchpad-Modus")}
                   aria-pressed={touchMode === "trackpad"}
                   onClick={() =>
                     onTouchModeChange(touchMode === "trackpad" ? "direct" : "trackpad")
@@ -181,7 +182,7 @@ export function SessionView({
                 <Button
                   size="icon"
                   variant="ghost"
-                  aria-label="Zoom zurücksetzen"
+                  aria-label={t("Zoom zurücksetzen")}
                   onClick={onResetZoom}
                 >
                   <ZoomOut size={16} />
@@ -189,10 +190,10 @@ export function SessionView({
               )}
               {monitors && monitors.list.length > 1 && onSelectMonitor && (
                 <MenuButton
-                  label="Bildschirm wählen"
+                  label={t("Bildschirm wählen")}
                   icon={<Monitor size={16} />}
                   items={monitors.list.map((m, i) => ({
-                    label: `Bildschirm ${i + 1} · ${m.name} · ${m.width}×${m.height}`,
+                    label: `${t("Bildschirm {n}", { n: i + 1 })} · ${m.name} · ${m.width}×${m.height}`,
                     checked: i === monitors.current,
                     onSelect: () => onSelectMonitor(i),
                   }))}
@@ -201,7 +202,7 @@ export function SessionView({
               <Button
                 size="icon"
                 variant="ghost"
-                aria-label={muted ? "Ton einschalten" : "Ton ausschalten"}
+                aria-label={t(muted ? "Ton einschalten" : "Ton ausschalten")}
                 aria-pressed={muted}
                 onClick={() => {
                   onMuteChange?.(!muted);
@@ -214,7 +215,7 @@ export function SessionView({
                 <Button
                   size="icon"
                   variant="ghost"
-                  aria-label={fullscreen ? "Vollbild verlassen" : "Vollbild"}
+                  aria-label={t(fullscreen ? "Vollbild verlassen" : "Vollbild")}
                   aria-pressed={fullscreen}
                   onClick={() => onFullscreenChange(!fullscreen)}
                 >
@@ -223,7 +224,7 @@ export function SessionView({
               )}
               <Divider />
               <Button size="sm" variant="destructive" onClick={onDisconnect}>
-                Trennen
+                {t("Trennen")}
               </Button>
             </div>
 
@@ -231,13 +232,13 @@ export function SessionView({
           </div>
 
           <div className="absolute bottom-4 left-4 hidden items-center gap-2 sm:flex rounded-lg border border-border bg-overlay px-2.5 py-1.5 text-xs text-muted-foreground">
-            <Kbd>Strg</Kbd>
+            <Kbd>{t("Strg")}</Kbd>
             <Kbd>Alt</Kbd>
             <Kbd>F</Kbd>
-            Leiste ein- und ausblenden ·<Kbd>Strg</Kbd>
+            {t("Leiste ein- und ausblenden")} ·<Kbd>{t("Strg")}</Kbd>
             <Kbd>Alt</Kbd>
             <Kbd>T</Kbd>
-            Leiste per Tastatur
+            {t("Leiste per Tastatur")}
           </div>
         </>
       )}
@@ -262,7 +263,8 @@ function VideoPlaceholder({ session }: { session: SessionInfo }) {
     <div className="flex aspect-video w-[78%] max-w-[980px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#3f3f46] text-muted-foreground">
       <MonitorPlay size={40} strokeWidth={1.5} aria-hidden />
       <span>
-        Videostream von „{session.deviceName}“ – {session.width} × {session.height}
+        {t("Videostream von „{name}“", { name: session.deviceName })} – {session.width} ×{" "}
+        {session.height}
       </span>
     </div>
   );

@@ -31,7 +31,7 @@ impl App {
     /// What the toolbar shows and its buttons do.
     pub(super) fn toolbar_buttons(&self) -> Vec<(Action, fernsicht_render::hud::Button)> {
         let monitors = self.monitors.list();
-        toolbar::buttons(&toolbar::Shown {
+        let shown = toolbar::Shown {
             input: self.input.is_some(),
             gaming: self.gaming,
             muted: self.muted.load(Ordering::Relaxed),
@@ -41,7 +41,8 @@ impl App {
                 .as_ref()
                 .is_some_and(|w| w.fullscreen().is_some()),
             monitors: monitors.map_or((0, 0), |m| (m.current, m.list.len())),
-        })
+        };
+        toolbar::buttons(&shown, self.language)
     }
 
     pub(super) fn toolbar_key(&mut self, event_loop: &ActiveEventLoop, code: KeyCode) {
@@ -142,6 +143,7 @@ impl App {
             notice: self.notice(),
             window: w.inner_size(),
             scale: w.scale_factor() as f32,
+            language: self.language,
         };
         if let Some(panels) = self.shown.update(content) {
             self.hud.show(panels);
@@ -152,19 +154,34 @@ impl App {
     fn notice(&self) -> Option<Vec<String>> {
         if self.away {
             return Some(vec![
-                format!(
-                    "Verbindung zu „{}“ unterbrochen – verbinde neu …",
-                    self.title
+                self.language.pick(
+                    format!(
+                        "Verbindung zu „{}“ unterbrochen – verbinde neu …",
+                        self.title
+                    ),
+                    format!("Connection to {} lost – connecting again …", self.title),
                 ),
-                "Beenden: Fenster schließen oder die Leiste (Strg+Alt+Umschalt+T)".to_owned(),
+                self.language
+                    .pick(
+                        "Beenden: Fenster schließen oder die Leiste (Strg+Alt+Umschalt+T)",
+                        "To end it: close the window, or the toolbar (Ctrl+Alt+Shift+T)",
+                    )
+                    .to_owned(),
             ]);
         }
         self.hint_until
             .filter(|_| !self.toolbar.is_open())
             .map(|_| {
                 vec![
-                    "Leiste: Strg+Alt+Umschalt+T".to_owned(),
-                    "oder den Zeiger oben in der Mitte kurz ruhen lassen".to_owned(),
+                    self.language
+                        .pick("Leiste: Strg+Alt+Umschalt+T", "Toolbar: Ctrl+Alt+Shift+T")
+                        .to_owned(),
+                    self.language
+                        .pick(
+                            "oder den Zeiger oben in der Mitte kurz ruhen lassen",
+                            "or rest the pointer at the middle of the upper edge",
+                        )
+                        .to_owned(),
                 ]
             })
     }

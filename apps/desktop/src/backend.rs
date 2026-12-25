@@ -39,6 +39,9 @@ pub struct Device {
     pub pairing: bool,
     /// Someone is connected.
     pub busy: bool,
+    /// It is off or asleep, and its network card is known: Wake-on-LAN may
+    /// bring it back.
+    pub wakeable: bool,
     pub address: Option<String>,
 }
 
@@ -63,6 +66,17 @@ pub struct StreamSettings {
     pub smooth: bool,
     /// End another device's session with the host.
     pub take_over: bool,
+    /// What the video window speaks; the system's language if left out.
+    pub language: Option<LanguageSetting>,
+}
+
+/// A language of the interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[derive(ts_rs::TS)]
+pub enum LanguageSetting {
+    De,
+    En,
 }
 
 /// The settings page's video codec choice.
@@ -112,6 +126,13 @@ impl StreamSettings {
         }
         if self.take_over {
             a.push("--take-over".into());
+        }
+        if let Some(language) = self.language {
+            let language = match language {
+                LanguageSetting::De => "de",
+                LanguageSetting::En => "en",
+            };
+            a.extend(["--language".into(), language.into()]);
         }
         a
     }
@@ -339,8 +360,22 @@ impl Backend {
             paired: true,
             pairing: false,
             busy: false,
+            wakeable: false,
             address: peer.address,
         })
+    }
+
+    /// Asks a paired host's network card to switch the computer on. The
+    /// device list tells whether it did.
+    pub fn wake(&self, id: &str) -> anyhow::Result<()> {
+        let trusted = self.trusted()?;
+        let mac = trusted
+            .peers
+            .iter()
+            .find(|p| p.key.fingerprint() == id)
+            .and_then(|p| p.mac.as_deref())
+            .with_context(|| format!("no known network card for {id}"))?;
+        fernsicht_client::wake::wake(mac)
     }
 
     /// Forgets a paired host.
@@ -559,6 +594,7 @@ pub fn merge(trusted: &Trusted, found: &[FoundHost]) -> Vec<Device> {
                 paired: true,
                 pairing: f.is_some_and(|f| f.pairing),
                 busy: f.is_some_and(|f| f.busy),
+                wakeable: f.is_none() && p.mac.is_some(),
                 address: f.map(|f| f.addr.to_string()).or_else(|| p.address.clone()),
             }
         })
@@ -574,6 +610,7 @@ pub fn merge(trusted: &Trusted, found: &[FoundHost]) -> Vec<Device> {
                 paired: false,
                 pairing: f.pairing,
                 busy: f.busy,
+                wakeable: false,
                 address: Some(f.addr.to_string()),
             });
         }
@@ -611,6 +648,7 @@ mod tests {
             name: name.into(),
             key: PublicKey([key; 32]),
             address: Some(addr.into()),
+            mac: None,
             paired_at: 0,
         }
     }
@@ -619,7 +657,10 @@ mod tests {
     fn the_list_merges_paired_and_found() {
         let mut t = Trusted::default();
         t.add(peer("zentrale", 1, "192.168.178.87:47800"));
-        t.add(peer("buero", 2, "192.168.178.50:47800"));
+        t.add(Peer {
+            mac: Some("b4:2e:99:0a:0b:0c".into()),
+            ..peer("buero", 2, "192.168.178.50:47800")
+        });
         let list = merge(
             &t,
             &[
@@ -631,7 +672,8 @@ mod tests {
         assert_eq!(names, ["zentrale", "buero", "neu"], "paired, online first");
         assert!(list[0].online && list[0].paired && list[0].busy);
         assert_eq!(list[0].gpu, "Radeon · H.264");
-        assert!(!list[1].online && list[1].paired);
+        assert!(!list[1].online && list[1].paired && list[1].wakeable);
+        assert!(!list[0].wakeable && !list[2].wakeable);
         assert_eq!(list[1].address.as_deref(), Some("192.168.178.50:47800"));
         assert!(list[2].online && !list[2].paired && list[2].pairing);
         assert_eq!(list[2].id, PublicKey([3; 32]).fingerprint());
@@ -656,6 +698,7 @@ mod tests {
             codec: CodecSetting::Hevc,
             smooth: true,
             take_over: true,
+            language: Some(LanguageSetting::En),
         };
         assert_eq!(
             s.args(),
@@ -672,7 +715,9 @@ mod tests {
                 "hevc",
                 "--gaming",
                 "--smooth",
-                "--take-over"
+                "--take-over",
+                "--language",
+                "en"
             ]
         );
         // Half a size is no size.

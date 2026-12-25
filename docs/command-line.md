@@ -11,7 +11,7 @@ talk to a running host (for example the system service).
 fernsicht-host-agent [OPTIONS]
 fernsicht-host-agent pair      # open pairing, show the PIN for the new device
 fernsicht-host-agent status    # the host's key, paired devices, the session
-fernsicht-host-agent unpair X  # forget a paired device (its key, or a name only it has); its session ends
+fernsicht-host-agent unpair X  # forget a paired device or remembered browser (its key, or a name only it has); its session ends
 fernsicht-host-agent disconnect  # end the running session (a device's or a browser's)
 ```
 
@@ -50,6 +50,7 @@ fernsicht-client [OPTIONS] <HOST>
 fernsicht-client discover [ADDRESS…] [--wait <s>]   # look for hosts in the local network (and at these addresses), 1.5 s
 fernsicht-client pair <HOST> <PIN> [--name <NAME>]  # pair with a host that shows a PIN; NAME is how it lists this device (default: the hostname)
 fernsicht-client hosts               # list the paired hosts
+fernsicht-client wake <HOST>         # switch on a paired host (Wake-on-LAN, see the app's page for what it needs)
 fernsicht-client forget <HOST>       # forget a paired host
 ```
 
@@ -99,9 +100,9 @@ fernsicht-client zentrale --loss 0.01 --duration 10
 The overlay in the terminal:
 
 ```text
-Glass-to-Glass 2,3 ms  (p95 3,0 ms, max 4,0 ms)
-Capture 0,7 ms · Encode 0,2 ms · Netz 1,0 ms · Decode 0,3 ms · Anzeige 0,0 ms
-Codec Synthetisch · Bildrate 60 fps · Bitrate 24 Mbit/s · Verlust (FEC) 1,0 % → 0 · RTT 0,1 ms
+Glass-to-Glass 2.3 ms  (p95 3.0 ms, max 4.0 ms)
+Capture 0.7 ms · Encode 0.2 ms · Network 1.0 ms · Decode 0.3 ms · Display 0.0 ms
+Codec Synthetic · Frame rate 60 fps · Bitrate 24 Mbit/s · Loss (FEC) 1.0 % → 0 · RTT 0.1 ms
 ```
 
 If keyframes drop (`RcvbufErrors` in `/proc/net/snmp`), raise the UDP buffers' limit (the host

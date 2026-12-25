@@ -46,14 +46,14 @@ flowchart BT
 | `input` | Input events, the duplicate filter, `uinput` devices on the host (mouse, keyboard, Xbox 360 pads with rumble), DualSense pads through `uhid` (gyro, touchpad), gamepads on the client (SDL3, else evdev) |
 | `clipboard` | The clipboard: a Wayland desktop's through data control (`ext-data-control-v1`, else wlroots' `zwlr-data-control`), and a text across the link in acknowledged pieces |
 | `audio` | Capture and playback through PipeWire's PulseAudio interface, Opus (48 kHz stereo, 5 ms frames, low delay), the client's jitter buffer, a test tone; libopus and libpulse are loaded at runtime |
-| `secure` | Device keys (X25519), the list of paired devices, pairing with SPAKE2, Noise IK sessions, the replay window ([security](security.md)) |
+| `secure` | Device keys (X25519), the list of paired devices, pairing with SPAKE2, Noise IK sessions, the replay window, remembered browsers ([security](security.md)) |
 
 ## Apps
 
 | App | What it does |
 |---|---|
 | `apps/host-agent` | `fernsicht-host-agent`: the control loop (`lib.rs`, its steps in `dispatch.rs`) and its answers (`requests.rs`), starting a session (`start.rs`) and its threads (`capture.rs`, `encode.rs`, `send.rs`, `audio.rs`), the way to the client (`link.rs`: our UDP protocol or a browser's WebRTC), keys and pairing (`security.rs`), the control socket (`control.rs`), the web viewer and WebRTC (`web/`), the monitor arrangement for input mapping (`layout.rs`; KWin's and Mutter's files and the monitors' EDID in `layout/`), GPU clocks during sessions (`power.rs`), no sleep while someone watches (`awake.rs`) |
-| `apps/client` | `fernsicht-client`: the network thread (`network.rs`), decoding and presenting (`present.rs`), sound (`audio.rs`), hosts and pairing (`hosts.rs`), discovery (`discover.rs`), the pointer (`cursor.rs`), the window with its keys and system-shortcut lock (`window.rs`, `shortcuts.rs`), keeping the screen on (`awake.rs`) |
+| `apps/client` | `fernsicht-client`: the network thread (`network.rs`), decoding and presenting (`present.rs`), sound (`audio.rs`), hosts and pairing (`hosts.rs`), discovery (`discover.rs`), Wake-on-LAN (`wake.rs`), the pointer (`cursor.rs`), the window with its keys and system-shortcut lock (`window.rs`, `shortcuts.rs`), keeping the screen on (`awake.rs`) |
 | `web/client-ui` | The app's interface (React 19, TanStack Router and Query, Tailwind, shadcn-style components); demo data in a browser, the real backend in the app |
 | `apps/desktop` | The Tauri app around `client-ui`: devices, pairing, sessions through the client (`backend.rs`), sharing this computer from the AppImage (`share.rs`). Its own Cargo workspace (it needs WebKitGTK) |
 

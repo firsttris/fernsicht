@@ -6,6 +6,7 @@
 pub mod clock;
 pub mod colour;
 pub mod desktop;
+pub mod language;
 pub mod latency;
 pub mod signal;
 pub mod slot;
@@ -13,4 +14,5 @@ pub mod sysinfo;
 pub mod thread;
 
 pub use clock::now_us;
+pub use language::Language;
 pub use slot::Slot;

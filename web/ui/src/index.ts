@@ -10,13 +10,21 @@ export { KEY_COMBOS, type KeyCombo, SendKeysMenu } from "./components/send-keys"
 export { SessionEnded } from "./components/session-ended";
 export { SessionView } from "./components/session-view";
 export {
-  PAIRING_ERROR_TEXT,
-  SESSION_MODES,
   deviceIdDigits,
   isDeviceId,
   isPin,
+  sessionModes,
   sessionSearch,
 } from "./lib/session";
+export {
+  type Language,
+  LanguageRoot,
+  type PlainText,
+  chooseLanguage,
+  language,
+  languageChoice,
+  translator,
+} from "./lib/i18n";
 export { cn, formatDeviceId, formatMs, formatPercent } from "./lib/utils";
 export * from "./types";
 export { demoDevices, demoStats, demoThisMachine } from "./demo";

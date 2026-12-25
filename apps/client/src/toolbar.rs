@@ -9,6 +9,7 @@
 
 use std::time::{Duration, Instant};
 
+use fernsicht_core::Language;
 use fernsicht_render::hud::{Button, Rect};
 
 /// How long the pointer rests at the edge before the toolbar opens: a
@@ -44,7 +45,7 @@ pub struct Shown {
 }
 
 /// The buttons, from left to right.
-pub fn buttons(s: &Shown) -> Vec<(Action, Button)> {
+pub fn buttons(s: &Shown, language: Language) -> Vec<(Action, Button)> {
     let button = |action, label: &str, on, danger| {
         let label = label.to_owned();
         Some((action, Button { label, on, danger }))
@@ -56,14 +57,35 @@ pub fn buttons(s: &Shown) -> Vec<(Action, Button)> {
             .flatten(),
         (count > 1)
             .then(|| {
-                let label = format!("Bildschirm {}/{count}", current + 1);
+                let screen = language.pick("Bildschirm", "Screen");
+                let label = format!("{screen} {}/{count}", current + 1);
                 button(Action::NextMonitor, &label, false, false)
             })
             .flatten(),
-        button(Action::Sound, "Ton", !s.muted, false),
-        button(Action::Latency, "Latenz", s.latency, false),
-        button(Action::Fullscreen, "Vollbild", s.fullscreen, false),
-        button(Action::Disconnect, "Trennen", false, true),
+        button(
+            Action::Sound,
+            language.pick("Ton", "Sound"),
+            !s.muted,
+            false,
+        ),
+        button(
+            Action::Latency,
+            language.pick("Latenz", "Latency"),
+            s.latency,
+            false,
+        ),
+        button(
+            Action::Fullscreen,
+            language.pick("Vollbild", "Fullscreen"),
+            s.fullscreen,
+            false,
+        ),
+        button(
+            Action::Disconnect,
+            language.pick("Trennen", "Disconnect"),
+            false,
+            true,
+        ),
     ]
     .into_iter()
     .flatten()
@@ -275,7 +297,12 @@ mod tests {
 
     #[test]
     fn buttons_show_only_what_works() {
-        let actions = |s: &Shown| buttons(s).into_iter().map(|(a, _)| a).collect::<Vec<_>>();
+        let actions = |s: &Shown| {
+            buttons(s, Language::German)
+                .into_iter()
+                .map(|(a, _)| a)
+                .collect::<Vec<_>>()
+        };
         let watching = Shown::default();
         assert_eq!(
             actions(&watching),
@@ -293,7 +320,7 @@ mod tests {
             monitors: (1, 2),
             ..watching
         };
-        let b = buttons(&all);
+        let b = buttons(&all, Language::German);
         assert_eq!((b[0].0, b[0].1.on), (Action::Gaming, true));
         assert_eq!(b[1].1.label, "Bildschirm 2/2");
         assert!(!b[2].1.on, "muted");

@@ -91,6 +91,7 @@ pub(crate) fn shared() -> Shared {
         pointer: AtomicU64::new(crate::shared::NO_POINTER),
         input_ms: AtomicU64::new(fernsicht_core::now_us() / 1000),
         encoding_since: AtomicU64::new(0),
+        browser: std::sync::OnceLock::new(),
     }
 }
 
@@ -651,6 +652,7 @@ fn handshake_times_outlive_a_restart_and_reset_on_pairing() {
         key: client,
         name: "bazzite".into(),
         address: None,
+        mac: None,
         paired_at: 0,
     });
     assert!(open().handshake_is_new(&client, 5));

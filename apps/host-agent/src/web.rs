@@ -5,6 +5,8 @@
 //! browser ── GET /            ──► viewer page (web/viewer, built)
 //!         ── GET /api/info    ──► host name, pairing open? in use?
 //!         ── POST /api/connect {pin, offer, takeOver} ──► host loop: PIN, session ──► {answer}
+//!            (a remembered browser: GET /api/challenge, then a proof
+//!            instead of the PIN, see `fernsicht_secure::browser`)
 //!         ◄═ WebRTC (UDP) ═══ H.264 video, Opus sound, data channel:
 //!                              pointer (proto packets) and stats → browser,
 //!                              mouse and keyboard (JSON) → host
@@ -13,9 +15,10 @@
 //! Browsers reach the page over plain `http://` in the LAN, where only
 //! WebRTC of the browser media APIs works (WebCodecs and WebTransport need
 //! HTTPS). Picture, sound and input are encrypted by WebRTC (DTLS-SRTP).
-//! A browser is let in with the PIN the host shows for pairing; it is
-//! used once and not remembered. The PIN itself crosses the LAN in the
-//! clear, like the page.
+//! A browser is let in with the PIN the host shows for pairing, which
+//! works once and crosses the LAN in the clear, like the page. If its user
+//! wants, the host remembers the browser: it gets a secret over the
+//! encrypted data channel and proves it has it the next time.
 //!
 //! [`server`] answers the page's requests, [`offer`] answers a browser's
 //! offer, [`rtc`] runs the WebRTC thread and [`commands`] reads what the
@@ -38,6 +41,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, bounded};
 use fernsicht_codec::EncodedFrame;
 use fernsicht_proto::Monitor;
+use fernsicht_secure::browser::Browser;
 use serde::Serialize;
 use str0m::change::{SdpAnswer, SdpOffer};
 
@@ -75,7 +79,7 @@ const STATS_EVERY: Duration = Duration::from_secs(1);
 
 /// A browser asking for a session, from the HTTP thread to the host's loop.
 pub(crate) struct WebRequest {
-    pub pin: String,
+    pub login: Login,
     pub offer: SdpOffer,
     pub browser: SocketAddr,
     /// Our address on the browser's network: the WebRTC candidate.
@@ -83,6 +87,14 @@ pub(crate) struct WebRequest {
     /// Its user agreed to end the session that runs.
     pub take_over: bool,
     pub reply: Sender<Result<WebAccepted, WebError>>,
+}
+
+/// How a browser gets in.
+pub(crate) enum Login {
+    /// The PIN the host shows, still to be checked.
+    Pin(String),
+    /// A browser the host remembers, which proved it.
+    Known(Browser),
 }
 
 pub(crate) struct WebAccepted {
@@ -99,6 +111,8 @@ pub(crate) enum WebError {
     WrongPin,
     PairingClosed,
     TooManyAttempts,
+    /// The host does not (or no longer) know this browser.
+    UnknownBrowser,
     /// Another device's session runs, and the page did not say to end it.
     Busy,
     /// The session could not start (screen, GPU, WebRTC).
@@ -148,6 +162,8 @@ pub(crate) enum ToBrowser {
         current: u8,
         list: Vec<MonitorEntry>,
     },
+    /// The host remembers this browser: what it proves itself with.
+    Remembered { id: String, secret: String },
 }
 
 /// One of the host's monitors, for the browser.
@@ -210,6 +226,7 @@ pub(crate) fn send_loop(
 pub fn export_viewer_types(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
     use ts_rs::TS;
     server::Info::export_all(cfg)?;
+    server::Challenge::export_all(cfg)?;
     server::Connected::export_all(cfg)?;
     server::Refused::export_all(cfg)?;
     ToBrowser::export_all(cfg)?;
@@ -232,6 +249,15 @@ pub(crate) fn monitors_message(current: u8, list: &[Monitor<'_>]) -> String {
         })
         .collect();
     text(&ToBrowser::Monitors { current, list })
+}
+
+/// Tells a browser, over the encrypted data channel, how to come back
+/// without a PIN.
+pub(crate) fn remembered_message(b: &Browser) -> String {
+    text(&ToBrowser::Remembered {
+        id: b.id.clone(),
+        secret: b.secret_hex(),
+    })
 }
 
 fn text(m: &ToBrowser) -> String {

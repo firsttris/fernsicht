@@ -13,8 +13,13 @@
 //! that is building keeps the bitrate from going up into it. The
 //! thresholds stand clear of Wi-Fi's own jitter of a few milliseconds.
 //!
-//! Down is quick and up is careful (like TCP): too much bitrate costs
-//! lost frames right away, too little only some sharpness. Changes are
+//! Down is quick and up is careful: too much bitrate costs lost frames
+//! right away, too little only some sharpness. Careful is needed near the
+//! bitrate where the last congestion began, not far below it: up to
+//! [`KNOWN_GOOD`] of it the link carried the stream a moment ago, and the
+//! way back takes big steps (as TCP CUBIC, RFC 9438 section 4.1, and
+//! libwebrtc's `AimdRateControl`, which both remember where it got
+//! narrow). The measured rate of the path bounds them too. Changes are
 //! spaced out, because each one may cost the encoder a keyframe.
 
 use std::time::{Duration, Instant};
@@ -31,16 +36,21 @@ pub const SOME_LOSS: f32 = 0.15;
 const DOWN_HARD: f64 = 0.7;
 const DOWN_GENTLY: f64 = 0.85;
 const UP: f64 = 1.15;
+/// The way back to where it went well: big steps, so few keyframes.
+const UP_FAST: f64 = 1.5;
+/// Share of the bitrate where congestion began, and of the path's measured
+/// rate, that counts as safe.
+pub const KNOWN_GOOD: f64 = 0.85;
 /// Queue delay (µs) from which the bitrate goes down hard, goes down
 /// gently, and below which the link counts as clean; in between it holds.
 pub const DELAY_HEAVY_US: u32 = 50_000;
 pub const DELAY_SOME_US: u32 = 15_000;
 pub const DELAY_CLEAN_US: u32 = 5_000;
-/// Clean this long before going up.
+/// Clean this long before going up; on the way back, this long.
 pub const CLEAN_FOR: Duration = Duration::from_secs(5);
-/// Shortest time between two changes downwards / upwards.
+pub const CLEAN_FOR_FAST: Duration = Duration::from_secs(2);
+/// Shortest time between two changes downwards.
 pub const DOWN_EVERY: Duration = Duration::from_secs(1);
-pub const UP_EVERY: Duration = Duration::from_secs(5);
 
 /// What one client report says about the path.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -55,6 +65,9 @@ pub struct Signals {
     pub queue_delay_us: u32,
     /// Packets marked CE (ECN).
     pub ce_packets: u32,
+    /// The path's rate as last measured ([`crate::delivery`]), kbit/s; 0:
+    /// not known.
+    pub delivery_kbps: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -62,8 +75,28 @@ pub struct RateController {
     ceiling: u32,
     floor: u32,
     current: u32,
+    /// The bitrate at which the last congestion began.
+    edge: u32,
     last_change: Instant,
+    /// The last change went down: the congestion may still be the same one.
+    going_down: bool,
     clean_since: Option<Instant>,
+}
+
+/// The factor for the next step up, and how long the link has to be clean
+/// before it: back quickly to what is known to go well, then carefully.
+fn step_up(current: u32, edge: u32, delivery_kbps: u32) -> (f64, Duration) {
+    let path = if delivery_kbps == 0 {
+        u32::MAX
+    } else {
+        delivery_kbps
+    };
+    let safe = f64::from(edge.min(path)) * KNOWN_GOOD / f64::from(current);
+    if safe > UP {
+        (safe.min(UP_FAST), CLEAN_FOR_FAST)
+    } else {
+        (UP, CLEAN_FOR)
+    }
 }
 
 impl RateController {
@@ -75,7 +108,9 @@ impl RateController {
             ceiling,
             floor: (ceiling / 10).max(1000).min(ceiling),
             current: ceiling,
+            edge: ceiling,
             last_change: now,
+            going_down: false,
             clean_since: Some(now),
         }
     }
@@ -126,7 +161,8 @@ impl RateController {
             None
         } else {
             let clean = *self.clean_since.get_or_insert(now);
-            (now.saturating_duration_since(clean) >= CLEAN_FOR && since >= UP_EVERY).then_some(UP)
+            let (factor, wait) = step_up(self.current, self.edge, s.delivery_kbps);
+            (now.saturating_duration_since(clean) >= wait && since >= wait).then_some(factor)
         }?;
         let next = ((f64::from(self.current) * factor) as u32).clamp(self.floor, self.ceiling);
         // Not worth a new encoder for less than 5 %, except the last step to
@@ -135,6 +171,10 @@ impl RateController {
         if next == self.current || (!at_limit && next.abs_diff(self.current) * 20 < self.current) {
             return None;
         }
+        if factor < 1.0 && !self.going_down {
+            self.edge = self.current;
+        }
+        self.going_down = factor < 1.0;
         self.current = next;
         self.last_change = now;
         if factor > 1.0 {
@@ -195,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn heavy_loss_goes_down_fast_and_recovers_slowly() {
+    fn heavy_loss_goes_down_fast_and_recovers_in_few_steps() {
         let mut t = Instant::now();
         let mut c = link(20_000, t);
         // 30 % loss for 3 s: down about once a second, to the floor at most.
@@ -205,11 +245,12 @@ mod tests {
         assert!(c.0.current() < 10_000);
         assert!(c.1.estimate() > HEAVY_LOSS);
         let low = c.0.current();
-        // Clean again: nothing for 5 s, then up in steps 5 s apart.
-        assert!(feed(&mut c, &mut t, 49, 0.0).is_empty());
-        let up = feed(&mut c, &mut t, 300, 0.0);
+        // Clean again: nothing until the smoothed loss is gone and 2 s
+        // passed, then up in a few big steps to where it went well.
+        assert!(feed(&mut c, &mut t, 20, 0.0).is_empty());
+        let up = feed(&mut c, &mut t, 100, 0.0);
         assert!(!up.is_empty() && up[0] > low, "{up:?}");
-        assert!(up.len() <= 6, "at most one step per 5 s: {up:?}");
+        assert!(up.len() <= 5, "each may cost a keyframe: {up:?}");
         assert_eq!(c.0.current(), *up.last().unwrap());
         // Eventually back at the ceiling, never above.
         feed(&mut c, &mut t, 3000, 0.0);
@@ -343,6 +384,82 @@ mod tests {
         // And keep it from going up.
         let low = c.0.current();
         assert!(queued(&mut c, &mut t, 600, 0, 1).iter().all(|&k| k <= low));
+    }
+
+    /// A link of `capacity(second)` kbit/s with a queue of up to 300 ms,
+    /// reports every 100 ms; a change costs a keyframe, three
+    /// frames' worth more. Returns the bitrate and the queue's delay (ms), per report.
+    fn through(ceiling: u32, seconds: u32, capacity: impl Fn(u32) -> u32) -> Vec<(u32, f64)> {
+        let mut t = Instant::now();
+        let mut c = link(ceiling, t);
+        let (mut queue_kbit, mut changed) = (0.0, false);
+        (0..seconds * 10)
+            .map(|i| {
+                t += MS;
+                let (sent, carried) = (c.0.current(), f64::from(capacity(i / 10)));
+                let frames = if changed { 9.0 } else { 6.0 };
+                let offered = f64::from(sent) / 60.0 * frames;
+                let left = (queue_kbit + offered - carried * 0.1).max(0.0);
+                queue_kbit = left.min(carried * 0.3);
+                let loss = c.1.update(((left - queue_kbit) / offered) as f32);
+                let delay_ms = queue_kbit / carried * 1000.0;
+                let signals = Signals {
+                    loss,
+                    frames_lost: u32::from(left > queue_kbit),
+                    queue_delay_us: (delay_ms * 1000.0) as u32,
+                    delivery_kbps: carried as u32,
+                    ..Signals::default()
+                };
+                changed = c.0.report_signals(&signals, t).is_some();
+                (sent, delay_ms)
+            })
+            .collect()
+    }
+
+    /// The share of the reports with a queue of more than `ms`.
+    fn queued_share(run: &[(u32, f64)], ms: f64) -> f64 {
+        run.iter().filter(|(_, d)| *d > ms).count() as f64 / run.len() as f64
+    }
+
+    #[test]
+    fn after_a_short_congestion_the_bitrate_is_back_within_seconds() {
+        // 100 Mbit/s of Wi-Fi, 4 Mbit/s for four seconds (a microwave).
+        let run = through(20_000, 60, |s| {
+            if (10..14).contains(&s) {
+                4_000
+            } else {
+                100_000
+            }
+        });
+        let low = run.iter().map(|r| r.0).min().unwrap();
+        assert!(low < 8_000, "{low}");
+        let good = run.iter().rposition(|r| r.0 < 16_000).unwrap() / 10;
+        assert!(good - 14 <= 10, "{} s", good - 14);
+        assert_eq!(run.last().unwrap().0, 20_000);
+    }
+
+    #[test]
+    fn on_a_narrow_link_the_bitrate_stays_near_what_it_carries() {
+        for capacity in [6_000, 8_000, 12_000, 16_000] {
+            let run = through(20_000, 180, |_| capacity);
+            // Without the start, when the link is new.
+            let run = &run[200..];
+            let average = run.iter().map(|r| f64::from(r.0)).sum::<f64>() / run.len() as f64;
+            let used = average / f64::from(capacity);
+            let (some, heavy) = (queued_share(run, 15.0), queued_share(run, 50.0));
+            assert!((0.7..1.0).contains(&used), "{capacity}: {used}");
+            assert!(some < 0.25 && heavy < 0.12, "{capacity}: {some} {heavy}");
+        }
+    }
+
+    #[test]
+    fn a_link_that_stays_narrower_is_not_overrun_by_the_way_back_up() {
+        // From 50 to 9 Mbit/s for good.
+        let run = through(20_000, 120, |s| if s < 10 { 50_000 } else { 9_000 });
+        let after = &run[150..];
+        let heavy = queued_share(after, 50.0);
+        assert!(after.iter().all(|r| r.0 < 13_000));
+        assert!(heavy < 0.12, "{heavy}");
     }
 
     #[test]

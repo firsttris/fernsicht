@@ -10,6 +10,7 @@
 //!   Then every packet is sealed with ChaCha20-Poly1305 under an explicit
 //!   counter; replays are dropped.
 
+pub mod browser;
 pub mod pairing;
 pub mod replay;
 pub mod session;
@@ -171,6 +172,9 @@ pub struct Peer {
     /// Last known address (clients remember where their hosts are).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// Its network card's address, to wake it ("b4:2e:99:0a:0b:0c").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac: Option<String>,
     /// Unix time of the pairing.
     pub paired_at: u64,
 }
@@ -294,12 +298,14 @@ mod tests {
             name: "bazzite".into(),
             key,
             address: None,
+            mac: None,
             paired_at: 1,
         });
         t.add(Peer {
             name: "bazzite (neu)".into(),
             key,
             address: Some("192.168.178.20:47800".into()),
+            mac: None,
             paired_at: 2,
         });
         assert_eq!(t.peers.len(), 1, "same key replaces");

@@ -6,13 +6,13 @@ import {
   Input,
   Label,
   PinField,
-  SESSION_MODES,
   Segmented,
   type SessionMode,
   deviceIdDigits,
   formatDeviceId,
   isDeviceId,
   isPin,
+  sessionModes,
 } from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -20,6 +20,7 @@ import { ArrowRight, Monitor } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import { actions, devicesQuery, errorText, inApp } from "../lib/api";
+import { rich, t } from "../strings";
 
 type Filter = "all" | "online";
 
@@ -54,26 +55,26 @@ export function DevicesPage() {
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold tracking-tight">Geräte</h1>
+          <h1 className="m-0 text-2xl font-semibold tracking-tight">{t("Geräte")}</h1>
           <span className="text-muted-foreground">
-            {app ? "Rechner in deinem Netzwerk" : "Deine Rechner und freigegebenen Geräte"}
+            {t(app ? "Rechner in deinem Netzwerk" : "Deine Rechner und freigegebenen Geräte")}
           </span>
         </div>
         <div className="flex gap-2">
           {app ? (
             <Button variant="outline" onClick={() => openPairing("")}>
-              Gerät hinzufügen
+              {t("Gerät hinzufügen")}
             </Button>
           ) : (
             // Outside the LAN, pairing needs the rendezvous server.
-            <Button variant="outline" disabled title="Pairing kommt mit dem Rendezvous-Server">
-              Gerät hinzufügen
+            <Button variant="outline" disabled title={t("Pairing kommt mit dem Rendezvous-Server")}>
+              {t("Gerät hinzufügen")}
             </Button>
           )}
           {!app && (
             <Button onClick={() => connectDialog.current?.showModal()}>
               <ArrowRight size={14} strokeWidth={2.2} />
-              Verbinden
+              {t("Verbinden")}
             </Button>
           )}
         </div>
@@ -81,38 +82,42 @@ export function DevicesPage() {
 
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="search" className="sr-only">
-          Geräte durchsuchen
+          {t("Geräte durchsuchen")}
         </label>
         <Input
           id="search"
           type="search"
-          placeholder={app ? "Name oder Adresse suchen …" : "ID oder Name suchen …"}
+          placeholder={t(app ? "Name oder Adresse suchen …" : "ID oder Name suchen …")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="max-w-[360px] flex-[1_1_280px]"
         />
         <Segmented<Filter>
-          label="Filter"
+          label={t("Filter")}
           value={filter}
           onChange={setFilter}
           options={[
-            { value: "all", label: "Alle" },
-            { value: "online", label: "Online" },
+            { value: "all", label: t("Alle") },
+            { value: "online", label: t("Online") },
           ]}
         />
       </div>
 
       {isPending && (
         <p className="text-muted-foreground">
-          {app ? "Suche Rechner im Netzwerk …" : "Lade Geräte …"}
+          {t(app ? "Suche Rechner im Netzwerk …" : "Lade Geräte …")}
         </p>
       )}
-      {isError && <p className="text-muted-foreground">Geräte konnten nicht geladen werden.</p>}
+      {isError && (
+        <p className="text-muted-foreground">{t("Geräte konnten nicht geladen werden.")}</p>
+      )}
       {devices && visible.length === 0 && (
         <p className="text-muted-foreground">
-          {app && devices.length === 0
-            ? "Kein Fernsicht-Host im Netzwerk gefunden. Läuft er auf dem anderen Rechner?"
-            : "Keine Geräte gefunden."}
+          {t(
+            app && devices.length === 0
+              ? "Kein Fernsicht-Host im Netzwerk gefunden. Läuft er auf dem anderen Rechner?"
+              : "Keine Geräte gefunden.",
+          )}
         </p>
       )}
 
@@ -148,18 +153,20 @@ function DeviceCard({ device: d, onPair }: { device: Device; onPair: () => void 
             </span>
           </div>
         </div>
-        <Badge variant={d.online ? "online" : "offline"}>{d.online ? "Online" : "Offline"}</Badge>
+        <Badge variant={d.online ? "online" : "offline"}>
+          {t(d.online ? "Online" : "Offline")}
+        </Badge>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {d.os && <Badge>{d.os}</Badge>}
         {d.gpu && <Badge>{d.gpu}</Badge>}
-        {unpaired && <Badge>Nicht gekoppelt</Badge>}
-        {unpaired && d.pairing && <Badge variant="online">Kopplung offen</Badge>}
-        {d.busy && <Badge>In Benutzung</Badge>}
+        {unpaired && <Badge>{t("Nicht gekoppelt")}</Badge>}
+        {unpaired && d.pairing && <Badge variant="online">{t("Kopplung offen")}</Badge>}
+        {d.busy && <Badge>{t("In Benutzung")}</Badge>}
       </div>
       {unpaired ? (
         <Button size="sm" onClick={onPair}>
-          Koppeln
+          {t("Koppeln")}
         </Button>
       ) : app ? (
         <ConnectButtons device={d} />
@@ -182,14 +189,14 @@ function ConnectButtons({ device: d }: { device: Device }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex gap-2">
-        {SESSION_MODES.map(({ mode, label }, i) => (
+        {sessionModes().map(({ mode, label }, i) => (
           <Button
             key={mode}
             size="sm"
             variant={i === 0 ? "default" : "outline"}
             className="flex-1"
             disabled={!d.online || connect.isPending}
-            title={d.online ? undefined : `${d.name} ist offline`}
+            title={d.online ? undefined : t("{name} ist offline", { name: d.name })}
             onClick={() => connect.mutate({ mode })}
           >
             {label}
@@ -201,15 +208,37 @@ function ConnectButtons({ device: d }: { device: Device }) {
           {errorText(connect.error)}
         </p>
       )}
+      {d.wakeable && <WakeButton device={d} />}
       <ForgetButton device={d} />
     </div>
+  );
+}
+
+/** Wake-on-LAN. The list shows the host online once it is up. */
+function WakeButton({ device: d }: { device: Device }) {
+  const wake = useMutation({ mutationFn: () => actions.wake(d.id) });
+  return (
+    <>
+      <Button size="sm" variant="outline" disabled={wake.isPending} onClick={() => wake.mutate()}>
+        {t("Aufwecken")}
+      </Button>
+      {(wake.isSuccess || wake.isError) && (
+        <p role="status" className="m-0 text-xs text-muted-foreground">
+          {wake.isError
+            ? errorText(wake.error)
+            : t(
+                "Weckruf gesendet. Bis der Rechner da ist, kann es eine Minute dauern. Wake-on-LAN muss dort eingeschaltet sein.",
+              )}
+        </p>
+      )}
+    </>
   );
 }
 
 function LinkButtons({ device: d }: { device: Device }) {
   return (
     <div className="flex gap-2">
-      {SESSION_MODES.map(({ mode, label }, i) =>
+      {sessionModes().map(({ mode, label }, i) =>
         d.online ? (
           <Button
             key={mode}
@@ -229,7 +258,7 @@ function LinkButtons({ device: d }: { device: Device }) {
             variant={i === 0 ? "default" : "outline"}
             className="flex-1"
             disabled
-            title={`${d.name} ist offline`}
+            title={t("{name} ist offline", { name: d.name })}
           >
             {label}
           </Button>
@@ -252,12 +281,12 @@ function ForgetButton({ device: d }: { device: Device }) {
       {forget.isError && <span role="alert">{errorText(forget.error)}</span>}
       {sure ? (
         <>
-          <span className="text-muted-foreground">{d.name} vergessen?</span>
+          <span className="text-muted-foreground">{t("{name} vergessen?", { name: d.name })}</span>
           <Button size="sm" variant="outline" onClick={() => setSure(false)}>
-            Nein
+            {t("Nein")}
           </Button>
           <Button size="sm" variant="destructive" onClick={() => forget.mutate()}>
-            Vergessen
+            {t("Vergessen")}
           </Button>
         </>
       ) : (
@@ -266,7 +295,7 @@ function ForgetButton({ device: d }: { device: Device }) {
           className="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
           onClick={() => setSure(true)}
         >
-          Gerät vergessen
+          {t("Gerät vergessen")}
         </button>
       )}
     </div>
@@ -311,11 +340,13 @@ function PairDialog({ ref, address }: { ref: React.Ref<HTMLDialogElement>; addre
       >
         <div className="flex flex-col gap-1.5">
           <h2 id="pair-title" className="m-0 text-xl font-semibold tracking-tight">
-            Gerät koppeln
+            {t("Gerät koppeln")}
           </h2>
           <span className="leading-normal text-muted-foreground">
-            Auf dem Host unter „Dieser Rechner“ auf „Gerät koppeln“ klicken (oder dort{" "}
-            <code>fernsicht-host-agent pair</code> ausführen) und die PIN hier eingeben.
+            {rich(
+              "Auf dem Host unter „Dieser Rechner“ auf „Gerät koppeln“ klicken (oder dort {command} ausführen) und die PIN hier eingeben.",
+              { command: <code>fernsicht-host-agent pair</code> },
+            )}
           </span>
         </div>
         <div className="flex flex-col gap-2">
@@ -340,10 +371,10 @@ function PairDialog({ ref, address }: { ref: React.Ref<HTMLDialogElement>; addre
             variant="outline"
             onClick={(e) => e.currentTarget.closest("dialog")?.close()}
           >
-            Abbrechen
+            {t("Abbrechen")}
           </Button>
           <Button type="submit" disabled={!valid || pair.isPending}>
-            {pair.isPending ? "Kopple …" : "Koppeln"}
+            {t(pair.isPending ? "Kopple …" : "Koppeln")}
           </Button>
         </div>
       </form>
@@ -380,10 +411,10 @@ function ConnectDialog({ ref }: { ref: React.Ref<HTMLDialogElement> }) {
       >
         <div className="flex flex-col gap-1.5">
           <h2 id="connect-title" className="m-0 text-xl font-semibold tracking-tight">
-            Mit einem Rechner verbinden
+            {t("Mit einem Rechner verbinden")}
           </h2>
           <span className="leading-normal text-muted-foreground">
-            Die ID steht auf dem Zielrechner unter „Dieser Rechner“.
+            {t("Die ID steht auf dem Zielrechner unter „Dieser Rechner“.")}
           </span>
         </div>
         <DeviceIdField id="connect-id" value={id} onChange={setId} />
@@ -393,10 +424,10 @@ function ConnectDialog({ ref }: { ref: React.Ref<HTMLDialogElement> }) {
             variant="outline"
             onClick={(e) => e.currentTarget.closest("dialog")?.close()}
           >
-            Abbrechen
+            {t("Abbrechen")}
           </Button>
           <Button type="submit" disabled={!valid}>
-            Verbinden
+            {t("Verbinden")}
           </Button>
         </div>
       </form>

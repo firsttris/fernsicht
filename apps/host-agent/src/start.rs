@@ -223,7 +223,14 @@ impl HostAgent {
         // it there (the host's loop only polls every 100 ms).
         if let Some((setup, (_, rx))) = web {
             let shared = pipe.shared.clone();
-            threads.add(crate::web::spawn(setup, codec, shared, rx, input.take())?);
+            threads.add(crate::web::spawn(
+                setup,
+                codec,
+                shared,
+                rx,
+                input.take(),
+                self.cfg.security.clone(),
+            )?);
         }
         Ok(threads.done())
     }
@@ -381,6 +388,7 @@ fn new_shared(stats: &Arc<HostStats>, params: &SessionParams, loss: &LossEstimat
         pointer: AtomicU64::new(crate::shared::NO_POINTER),
         input_ms: AtomicU64::new(clock::now_us() / 1000),
         encoding_since: AtomicU64::new(0),
+        browser: std::sync::OnceLock::new(),
     }
 }
 

@@ -65,7 +65,7 @@ packet header. The client measures arrival, decode and display itself and conver
 time axis with the estimated clock offset. For the offset, the probe with the smallest round-trip time
 among the last 64 counts (NTP-style: ping, pong with the host's receive and send times), carried
 forward by the clocks' measured skew. The stages
-have the same names as in the UI: Capture, Encode, “Netz” (network), Decode, “Anzeige” (display).
+have the same names as in the UI: Capture, Encode, Network (“Netz”), Decode, Display (“Anzeige”).
 
 The overlay measures up to the hand-off to the window. The monitor's scan-out is not included; the
 acceptance test for glass-to-glass is a phone's slow-motion camera filming both screens

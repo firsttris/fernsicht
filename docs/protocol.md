@@ -104,8 +104,10 @@ by property tests and a fuzz target ([testing](testing.md)).
 - **Bitrate adaptation:** the host lowers the bitrate quickly (×0.7, at most once a second) when its
   own sender falls behind, loss is heavy (over 20 %) or frames wait 50 ms in a queue; gently (×0.85, at
   most every 2 s) when frames are lost despite FEC, loss is over 15 %, a queue holds them 15 ms or
-  packets arrive marked CE; holds it while a queue of 5–15 ms builds; and raises it carefully (×1.15
-  after 5 s without any of it); never above what the client asked for. The queue thresholds stand
+  packets arrive marked CE; holds it while a queue of 5–15 ms builds; and raises it again
+  without any of it: in big steps (×1.5 after 2 s) up to 85 % of the bitrate where the congestion
+  began and of the path's measured rate, then carefully (×1.15 after 5 s); never above what the client
+  asked for. After a short disturbance the picture is sharp again within seconds. The queue thresholds stand
   clear of Wi-Fi's own jitter of a few milliseconds. Random Wi-Fi loss that FEC repairs is not congestion: it
   neither costs sharpness nor keeps the bitrate from coming back. The running encoder takes the new
   rate: NVENC reconfigures its session in place, VAAPI opens a new codec context on the same device,

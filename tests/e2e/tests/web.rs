@@ -3,11 +3,12 @@
 //! pointer, stats and input over WebRTC.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, UdpSocket};
+use std::net::{TcpStream, UdpSocket};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fernsicht_client::{Identity, Trusted};
+use fernsicht_e2e::http::{http, json_of};
 use fernsicht_e2e::{Host, exclusive};
 use fernsicht_host_agent::{AudioKind, HostConfig, HostSecurity, InputKind};
 use fernsicht_input::Recorder;
@@ -17,30 +18,6 @@ use str0m::change::SdpAnswer;
 use str0m::media::{Direction, MediaKind};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, RtcConfig};
-
-/// A minimal HTTP/1.1 request; returns status and body.
-fn http(addr: SocketAddr, method: &str, path: &str, body: Option<&Value>) -> (u16, Vec<u8>) {
-    let mut s = TcpStream::connect(addr).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-    let body = body.map(|b| b.to_string()).unwrap_or_default();
-    write!(
-        s,
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    )
-    .unwrap();
-    let mut raw = Vec::new();
-    s.read_to_end(&mut raw).unwrap();
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-    let head = String::from_utf8_lossy(&raw[..split]).into_owned();
-    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
-    (status, raw[split + 4..].to_vec())
-}
-
-fn json_of(body: &[u8]) -> Value {
-    serde_json::from_slice(body).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(body)))
-}
 
 fn host(sec: &Arc<HostSecurity>, recorder: &Recorder, root: Option<std::path::PathBuf>) -> Host {
     Host::start(HostConfig {
@@ -226,7 +203,7 @@ fn a_browser_gets_picture_sound_and_pointer_and_types() {
     }
     let stats = seen.stats.unwrap();
     assert!(stats["fps"].as_f64().unwrap() > 10.0, "{stats}");
-    assert_eq!(stats["codec"], "Synthetisch");
+    assert_eq!(stats["codec"], "Synthetic");
     assert_eq!(
         *recorder.0.lock().unwrap(),
         [

@@ -1,10 +1,11 @@
 import { Command } from "lucide-react";
 
+import { type Text, t } from "../strings";
 import { MenuButton } from "./menu-button";
 
 /** A key combination for the host, as Linux key codes (pressed in order). */
 export interface KeyCombo {
-  label: string;
+  label: Text;
   codes: number[];
 }
 
@@ -30,9 +31,9 @@ export const KEY_COMBOS: KeyCombo[] = [
 export function SendKeysMenu({ onSend }: { onSend: (codes: number[]) => void }) {
   return (
     <MenuButton
-      label="Tasten senden"
+      label={t("Tasten senden")}
       icon={<Command size={16} />}
-      items={KEY_COMBOS.map((k) => ({ label: k.label, onSelect: () => onSend(k.codes) }))}
+      items={KEY_COMBOS.map((k) => ({ label: t(k.label), onSelect: () => onSend(k.codes) }))}
     />
   );
 }

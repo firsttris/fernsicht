@@ -14,6 +14,8 @@ pub(crate) enum Command {
     Keyframe,
     /// Show another monitor (index in the list the browser got).
     Monitor(u8),
+    /// Let this browser in without a PIN from now on; its name.
+    Remember(String),
     /// The browser ends the session.
     Bye,
 }
@@ -29,6 +31,7 @@ pub(crate) enum Command {
 /// {"t":"pb","n":0,"c":304,"p":true}     gamepad n's button (BTN_SOUTH..)
 /// {"t":"pa","n":0,"a":0,"v":-32768}     gamepad n's axis (ABS_* code)
 /// {"t":"monitor","i":1}                 show monitor i
+/// {"t":"remember","name":"Firefox · Linux"}  no PIN next time
 /// {"t":"release"}  {"t":"keyframe"}  {"t":"bye"}
 /// ```
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -56,6 +59,8 @@ pub(crate) enum FromBrowser {
     PadAxis { n: u8, a: u16, v: i32 },
     #[serde(rename = "monitor")]
     Monitor { i: u8 },
+    #[serde(rename = "remember")]
+    Remember { name: String },
     #[serde(rename = "release")]
     Release,
     #[serde(rename = "keyframe")]
@@ -116,6 +121,7 @@ pub(crate) fn command(msg: FromBrowser) -> Option<Command> {
         FromBrowser::Monitor { i } => {
             return (usize::from(i) < fernsicht_proto::MAX_MONITORS).then_some(Command::Monitor(i));
         }
+        FromBrowser::Remember { name } => return Some(Command::Remember(name)),
         FromBrowser::Release => return Some(Command::ReleaseAll),
         FromBrowser::Keyframe => return Some(Command::Keyframe),
         FromBrowser::Bye => return Some(Command::Bye),
@@ -207,6 +213,11 @@ mod tests {
         assert_eq!(p(r#"{"t":"keyframe"}"#), Some(Command::Keyframe));
         assert_eq!(p(r#"{"t":"bye"}"#), Some(Command::Bye));
         assert_eq!(p(r#"{"t":"monitor","i":1}"#), Some(Command::Monitor(1)));
+        assert_eq!(
+            p(r#"{"t":"remember","name":"Firefox"}"#),
+            Some(Command::Remember("Firefox".into()))
+        );
+        assert_eq!(p(r#"{"t":"remember"}"#), None);
         assert_eq!(p(r#"{"t":"monitor","i":8}"#), None);
         assert_eq!(p(r#"{"t":"monitor"}"#), None);
         // Out of range, missing, wrong type, unknown, not JSON.

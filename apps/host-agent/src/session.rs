@@ -154,6 +154,7 @@ pub(crate) fn on_feedback(s: &mut Session, fb: &Feedback) {
         overflow,
         queue_delay_us: fb.queue_delay_us,
         ce_packets: fb.ce_packets,
+        delivery_kbps: s.shared.delivery_kbps.load(Ordering::Relaxed),
     };
     if let Some(kbps) = s.rate.report_signals(&signals, Instant::now()) {
         log::info!(
@@ -185,7 +186,7 @@ pub(crate) fn on_feedback(s: &mut Session, fb: &Feedback) {
 
 pub(crate) fn codec_label(codec: Codec) -> &'static str {
     match codec {
-        Codec::Synthetic => "Synthetisch",
+        Codec::Synthetic => "Synthetic",
         Codec::H264 => "H.264",
         Codec::Hevc => "HEVC",
         Codec::Av1 => "AV1",

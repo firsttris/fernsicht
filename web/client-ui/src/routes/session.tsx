@@ -5,6 +5,7 @@ import { AppWindow, Unplug } from "lucide-react";
 import { useEffect } from "react";
 
 import { actions, deviceQuery, errorText, inApp, sessionQuery } from "../lib/api";
+import { t } from "../strings";
 
 /**
  * Running session. In the desktop app the video itself is drawn by the
@@ -38,12 +39,12 @@ export function SessionPage() {
   if (app && session?.error?.code === "busy" && !session.active) {
     return (
       <SessionEnded
-        title={`${name} ist in Benutzung`}
+        title={t("{name} ist in Benutzung", { name })}
         reason={errorText(takeOver.error ?? session.error)}
-        action="Übernehmen"
+        action={t("Übernehmen")}
         onAction={() => takeOver.mutate()}
         pending={takeOver.isPending}
-        back="Zurück zu den Geräten"
+        back={t("Zurück zu den Geräten")}
         onBack={back}
       />
     );
@@ -51,9 +52,9 @@ export function SessionPage() {
   if (app && session && !session.active) {
     return (
       <SessionEnded
-        title={`Sitzung mit ${name} beendet`}
+        title={t("Sitzung mit {name} beendet", { name })}
         reason={session.error ? errorText(session.error) : undefined}
-        action="Zurück zu den Geräten"
+        action={t("Zurück zu den Geräten")}
         onAction={back}
       />
     );
@@ -94,20 +95,23 @@ function NativeWindowNotice({ name, away }: { name: string; away: boolean }) {
         className="flex max-w-[520px] flex-col items-center gap-3 p-6 text-center text-muted-foreground"
       >
         <Unplug size={40} strokeWidth={1.5} aria-hidden />
-        <span className="text-foreground">Verbindung zu „{name}“ unterbrochen.</span>
-        <span>Die App versucht zwei Minuten lang, sie wiederherzustellen.</span>
+        <span className="text-foreground">
+          {t("Verbindung zu „{name}“ unterbrochen.", { name })}
+        </span>
+        <span>{t("Die App versucht zwei Minuten lang, sie wiederherzustellen.")}</span>
       </div>
     );
   }
   return (
     <div className="flex max-w-[520px] flex-col items-center gap-3 p-6 text-center text-muted-foreground">
       <AppWindow size={40} strokeWidth={1.5} aria-hidden />
-      <span className="text-foreground">Das Bild von „{name}“ läuft in einem eigenen Fenster.</span>
+      <span className="text-foreground">
+        {t("Das Bild von „{name}“ läuft in einem eigenen Fenster.", { name })}
+      </span>
       <span>
-        Dort gehen Maus und Tastatur an den Host, im Vollbild auch die Super-Taste und Alt+Tab.
-        Strg+Alt+Umschalt+T öffnet dort die Leiste mit Ton, Latenz, Vollbild und Trennen, ebenso der
-        Zeiger, wenn er oben in der Mitte kurz ruht. Strg+Alt+Entf und Co. gibt es hier oben unter
-        „Tasten senden“.
+        {t(
+          "Dort gehen Maus und Tastatur an den Host, im Vollbild auch die Super-Taste und Alt+Tab. Strg+Alt+Umschalt+T öffnet dort die Leiste mit Ton, Latenz, Vollbild und Trennen, ebenso der Zeiger, wenn er oben in der Mitte kurz ruht. Strg+Alt+Entf und Co. gibt es hier oben unter „Tasten senden“.",
+        )}
       </span>
     </div>
   );

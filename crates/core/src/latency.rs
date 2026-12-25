@@ -5,9 +5,11 @@
 //! *client* clock after applying the estimated host→client offset.
 //!
 //! ```text
-//! captured ─Capture─▶ capture_ready ─Encode─▶ encoded ─Netz─▶ received
-//!          ─Decode─▶ decoded ─Anzeige─▶ presented
+//! captured ─Capture─▶ capture_ready ─Encode─▶ encoded ─Network─▶ received
+//!          ─Decode─▶ decoded ─Display─▶ presented
 //! ```
+
+use crate::Language;
 
 /// The stages shown in the overlay, in pipeline order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,14 +30,20 @@ impl Stage {
         Stage::Present,
     ];
 
-    /// German label as used in the client UI.
-    pub const fn label(self) -> &'static str {
+    /// Its name in `language`, as the app shows it.
+    pub const fn label(self, language: Language) -> &'static str {
         match self {
             Stage::Capture => "Capture",
             Stage::Encode => "Encode",
-            Stage::Network => "Netz",
+            Stage::Network => match language {
+                Language::German => "Netz",
+                Language::English => "Network",
+            },
             Stage::Decode => "Decode",
-            Stage::Present => "Anzeige",
+            Stage::Present => match language {
+                Language::German => "Anzeige",
+                Language::English => "Display",
+            },
         }
     }
 }

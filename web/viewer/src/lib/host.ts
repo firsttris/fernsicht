@@ -3,13 +3,16 @@
  * WebRTC session with the PIN it shows. Without a host (development
  * server, the demo) there is no `/api`, and the viewer shows the demo.
  */
-import { PAIRING_ERROR_TEXT, type SessionStats } from "@fernsicht/ui";
+import type { SessionStats } from "@fernsicht/ui";
 
+import { type Text, t } from "../strings";
+import type { Challenge } from "./bindings/Challenge";
 import type { Connected } from "./bindings/Connected";
 import type { FromBrowser } from "./bindings/FromBrowser";
 import type { Info } from "./bindings/Info";
 import type { ToBrowser } from "./bindings/ToBrowser";
 import type { WebError } from "./bindings/WebError";
+import { type Remembered, browserName, isRemembered, prove, saveRemembered } from "./browser";
 
 export type { FromBrowser, ToBrowser };
 
@@ -38,10 +41,14 @@ export type ConnectErrorCode = WebError | "unreachable";
 
 /** Each refusal in words; a `Record` so that a new code the host learns
  * does not typecheck until it has words here. */
-const CONNECT_ERROR_TEXT: Record<ConnectErrorCode, string> = {
-  ...PAIRING_ERROR_TEXT,
+const CONNECT_ERROR_TEXT: Record<ConnectErrorCode, Text> = {
+  "wrong-pin": "Falsche PIN.",
+  "too-many-attempts": "Zu viele falsche PINs. Am Host die Kopplung neu öffnen.",
   // A browser user has no app here that explains it.
-  "pairing-closed": `${PAIRING_ERROR_TEXT["pairing-closed"]} Dort in der Fernsicht-App „Gerät koppeln“ wählen und die neue PIN eingeben.`,
+  "pairing-closed":
+    "Am Host ist gerade keine Kopplung offen. Dort in der Fernsicht-App „Gerät koppeln“ wählen und die neue PIN eingeben.",
+  "unknown-browser":
+    "Der Host kennt diesen Browser nicht mehr. Bitte wieder mit einer PIN verbinden.",
   unreachable: "Der Host antwortet nicht.",
   busy: "Gerade hat sich ein anderes Gerät mit diesem Host verbunden. Zum Übernehmen am Host „Gerät koppeln“ wählen und die neue PIN eingeben.",
   failed: "Die Sitzung konnte nicht starten. Details stehen im Log des Hosts.",
@@ -59,7 +66,7 @@ const isConnectErrorCode = (v: unknown): v is ConnectErrorCode =>
 export type ConnectResult = { session: LiveSession } | { error: ConnectErrorCode };
 
 export function connectErrorText(code: ConnectErrorCode): string {
-  return CONNECT_ERROR_TEXT[code];
+  return t(CONNECT_ERROR_TEXT[code]);
 }
 
 /** The host's answer to a connect, if it is one. */
@@ -100,6 +107,9 @@ export function parseToBrowser(data: unknown): ToBrowser | null {
         isObject(m) && typeof m.name === "string" && isNumber(m.width) && isNumber(m.height),
     );
     return ok ? (v as Extract<ToBrowser, { type: "monitors" }>) : null;
+  }
+  if (v.type === "remembered" && isRemembered(v)) {
+    return { type: "remembered", id: v.id, secret: v.secret };
   }
   return null;
 }
@@ -168,12 +178,40 @@ export function holdSession(session: LiveSession): () => void {
   };
 }
 
+/** How the browser gets in: with the PIN the host shows (and, if wanted,
+ * without one from then on), or as one the host remembers. */
+export type Login = { pin: string; remember: boolean } | { remembered: Remembered };
+
+/** What a connect request says of who asks; `null`: no challenge came. */
+async function credentials(login: Login, takeOver: boolean, sdp: string) {
+  if ("pin" in login) return { pin: login.pin };
+  const r = await fetch("/api/challenge");
+  const v = (await r.json().catch(() => null)) as Partial<Challenge> | null;
+  return typeof v?.challenge === "string"
+    ? { browser: prove(login.remembered, v.challenge, takeOver, sdp) }
+    : null;
+}
+
+/** Asks the host to remember this browser and keeps what it answers. */
+function askToBeRemembered(channel: RTCDataChannel) {
+  const ask = () => {
+    const msg: FromBrowser = { t: "remember", name: browserName(navigator.userAgent) };
+    channel.send(JSON.stringify(msg));
+  };
+  channel.addEventListener("message", (e: MessageEvent) => {
+    const m = parseToBrowser(e.data);
+    if (m?.type === "remembered") saveRemembered(m);
+  });
+  if (channel.readyState === "open") ask();
+  else channel.addEventListener("open", ask, { once: true });
+}
+
 /**
  * Starts a session with the host serving this page. `takeOver`: the user
  * agreed to end the session that runs there.
  */
 export async function connect(
-  pin: string,
+  login: Login,
   hostName: string,
   takeOver = false,
 ): Promise<ConnectResult> {
@@ -197,10 +235,15 @@ export async function connect(
     await pc.setLocalDescription(offer);
     let r: Response;
     try {
+      const who = await credentials(login, takeOver, offer.sdp ?? "");
+      if (!who) {
+        pc.close();
+        return { error: "failed" };
+      }
       r = await fetch("/api/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin, offer: { type: offer.type, sdp: offer.sdp }, takeOver }),
+        body: JSON.stringify({ ...who, offer: { type: offer.type, sdp: offer.sdp }, takeOver }),
       });
     } catch {
       pc.close();
@@ -211,8 +254,11 @@ export async function connect(
     if (!answer) {
       pc.close();
       const code = isObject(body) ? body.error : undefined;
+      // Forgotten at the host: the PIN again.
+      if (code === "unknown-browser") saveRemembered(null);
       return { error: isConnectErrorCode(code) ? code : "failed" };
     }
+    if ("pin" in login && login.remember) askToBeRemembered(channel);
     await pc.setRemoteDescription(answer.answer);
     // Positions carry a number from one counter on both channels: the host
     // drops one older than the last it applied (unordered delivery).

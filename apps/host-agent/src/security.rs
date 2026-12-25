@@ -9,12 +9,18 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use fernsicht_proto::RejectReason;
+use fernsicht_secure::browser::{self, Browser, Challenges};
 use fernsicht_secure::pairing::HostPairing;
 use fernsicht_secure::{Identity, Peer, PublicKey, Trusted};
 
 /// Where the handshake times live: next to the paired list.
 fn handshakes_path(trusted: &Path) -> PathBuf {
     trusted.with_file_name("handshakes.json")
+}
+
+/// Where the remembered browsers live: next to the paired list.
+fn browsers_path(trusted: &Path) -> PathBuf {
+    trusted.with_file_name("browsers.json")
 }
 
 /// How long pairing mode stays open, and how many wrong PINs it takes.
@@ -46,6 +52,9 @@ pub struct HostSecurity {
     pub(crate) identity: Identity,
     pub(crate) name: String,
     trusted: Mutex<Trusted>,
+    /// Browsers that connect without a PIN.
+    browsers: Mutex<Vec<Browser>>,
+    pub(crate) challenges: Challenges,
     /// Where the paired list is saved (none: kept in memory, tests).
     trusted_path: Option<PathBuf>,
     pairing: Mutex<Option<PairingWindow>>,
@@ -80,10 +89,20 @@ impl HostSecurity {
             .and_then(|t| serde_json::from_str::<Vec<(PublicKey, u64)>>(&t).ok())
             .map(|v| v.into_iter().collect())
             .unwrap_or_default();
+        let browsers = trusted_path
+            .as_deref()
+            .map(browsers_path)
+            .map_or(Ok(Vec::new()), |p| browser::load(&p))
+            .unwrap_or_else(|e| {
+                log::error!("loading the remembered browsers: {e}");
+                Vec::new()
+            });
         Self {
             identity,
             name: name.to_owned(),
             trusted: Mutex::new(trusted),
+            browsers: Mutex::new(browsers),
+            challenges: Challenges::default(),
             trusted_path,
             pairing: Mutex::new(None),
             handshakes: Mutex::new(handshakes),
@@ -250,27 +269,76 @@ impl HostSecurity {
             .and_then(|p| p.until.checked_duration_since(Instant::now()))
     }
 
-    /// Forgets a paired device, by name or key fingerprint.
+    /// The browsers that connect without a PIN.
+    pub fn browsers(&self) -> Vec<Browser> {
+        self.lock_browsers().clone()
+    }
+
+    pub(crate) fn browser(&self, id: &str) -> Option<Browser> {
+        self.lock_browsers().iter().find(|b| b.id == id).cloned()
+    }
+
+    /// Lets a browser connect without a PIN from now on.
+    pub(crate) fn remember_browser(&self, name: &str) -> Browser {
+        let b = Browser::new(name);
+        let mut list = self.lock_browsers();
+        list.push(b.clone());
+        self.save_browsers(&list);
+        b
+    }
+
+    fn lock_browsers(&self) -> std::sync::MutexGuard<'_, Vec<Browser>> {
+        self.browsers.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn save_browsers(&self, list: &[Browser]) {
+        if let Some(path) = self.trusted_path.as_deref().map(browsers_path)
+            && let Err(e) = browser::save(&path, list)
+        {
+            log::error!("saving the remembered browsers: {e}");
+        }
+    }
+
+    /// Forgets a paired device or a remembered browser, by name or key.
     pub fn unpair(&self, device: &str) -> Result<(), &'static str> {
         let mut t = self.trusted.lock().unwrap_or_else(|e| e.into_inner());
-        // The key, or a name only one device has: names are chosen by the
-        // devices themselves.
-        let by_key = t.peers.iter().find(|p| p.key.fingerprint() == device);
-        let mut named = t.peers.iter().filter(|p| p.name == device);
-        let key = match (by_key, named.next(), named.next()) {
-            (Some(p), _, _) | (None, Some(p), None) => p.key,
-            (None, Some(_), Some(_)) => return Err("several devices have that name; use the key"),
-            (None, None, _) => return Err("no such paired device"),
-        };
-        t.remove(&key);
-        if let Some(path) = &self.trusted_path
-            && let Err(e) = t.save(path)
-        {
-            log::error!("saving the paired clients: {e}");
+        let mut browsers = self.lock_browsers();
+        // (name, key) of each, devices first.
+        let all: Vec<(&str, String)> = t
+            .peers
+            .iter()
+            .map(|p| (p.name.as_str(), p.key.fingerprint()))
+            .chain(browsers.iter().map(|b| (b.name.as_str(), b.id.clone())))
+            .collect();
+        let key = find_device(&all, device)?.to_owned();
+        if browsers.iter().any(|b| b.id == key) {
+            browsers.retain(|b| b.id != key);
+            self.save_browsers(&browsers);
+        } else {
+            t.peers.retain(|p| p.key.fingerprint() != key);
+            if let Some(path) = &self.trusted_path
+                && let Err(e) = t.save(path)
+            {
+                log::error!("saving the paired clients: {e}");
+            }
         }
         // A session of that device ends with it.
         self.revocations.fetch_add(1, Ordering::AcqRel);
         Ok(())
+    }
+}
+
+/// The key of `device` among `all` (name, key): the key itself, or a name
+/// only one has, as names are chosen by the devices themselves.
+fn find_device<'a>(all: &'a [(&str, String)], device: &str) -> Result<&'a str, &'static str> {
+    if let Some((_, key)) = all.iter().find(|(_, key)| key == device) {
+        return Ok(key);
+    }
+    let mut named = all.iter().filter(|(name, _)| *name == device);
+    match (named.next(), named.next()) {
+        (Some((_, key)), None) => Ok(key),
+        (Some(_), Some(_)) => Err("several devices have that name; use the key"),
+        (None, _) => Err("no such paired device"),
     }
 }
 
@@ -285,4 +353,43 @@ pub(crate) struct PairingExchange {
     pub(crate) state: Option<HostPairing>,
     /// Message 3 and our answer, once paired.
     pub(crate) done: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(path: Option<PathBuf>) -> HostSecurity {
+        HostSecurity::new(Identity::generate(), "zentrale", Trusted::default(), path)
+    }
+
+    #[test]
+    fn devices_are_found_by_key_or_a_name_only_one_has() {
+        let all = [
+            ("pc", "a".to_owned()),
+            ("pc", "b".into()),
+            ("tv", "c".into()),
+        ];
+        assert_eq!(find_device(&all, "tv"), Ok("c"));
+        assert_eq!(find_device(&all, "b"), Ok("b"));
+        assert!(find_device(&all, "pc").unwrap_err().contains("several"));
+        assert!(find_device(&all, "x").unwrap_err().contains("no such"));
+    }
+
+    #[test]
+    fn browsers_are_remembered_across_a_restart_until_unpaired() {
+        let dir = std::env::temp_dir().join(format!("fernsicht-sec-{}", std::process::id()));
+        let path = dir.join("clients.json");
+        let sec = host(Some(path.clone()));
+        let (a, b) = (
+            sec.remember_browser("Firefox"),
+            sec.remember_browser("Firefox"),
+        );
+        assert!(sec.unpair("Firefox").is_err(), "two of that name");
+        sec.unpair(&a.id).unwrap();
+        assert_eq!(sec.revocations(), 1);
+        let again = host(Some(path));
+        assert!(again.browser(&a.id).is_none() && again.browser(&b.id).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

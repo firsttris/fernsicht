@@ -27,7 +27,7 @@ AMD, Intel and NVIDIA, Wayland and X11, AV1, HEVC and H.264 in hardware, end-to-
 
 🤖 **Let an agent set it up**: give Claude Code or another coding agent this repository and SSH access to your computer, see [Quick start](#quick-start)
 
-<sub>Deutsch: Fernsicht streamt den Linux-Desktop oder Spiele mit rund 10 ms Latenz im LAN auf einen anderen Rechner, ein Handy oder in den Browser, selbst gehostet und Ende-zu-Ende-verschlüsselt. Die Oberfläche der App ist auf Deutsch, die [Dokumentation](https://firsttris.github.io/fernsicht/) auf Englisch.</sub>
+<sub>Deutsch: Fernsicht streamt den Linux-Desktop oder Spiele mit rund 10 ms Latenz im LAN auf einen anderen Rechner, ein Handy oder in den Browser, selbst gehostet und Ende-zu-Ende-verschlüsselt. Die Oberfläche gibt es auf Deutsch und Englisch, die [Dokumentation](https://firsttris.github.io/fernsicht/) auf Englisch.</sub>
 
 </div>
 
@@ -70,11 +70,11 @@ Briefly per area; the details are on the linked page of the [documentation](http
 | 🎞️ [AV1, HEVC, H.264](https://firsttris.github.io/fernsicht/video.html#codecs) | Each session takes the best codec both sides do in hardware, switchable in the settings; 10-bit desktops stream in 10 bit (HEVC Main 10, AV1) without banding; HDR desktops are recognised and tone-mapped for the client's display |
 | 🔊 [Sound](https://firsttris.github.io/fernsicht/protocol.html) | What the host plays, Opus with 5 ms frames, a 15 ms jitter buffer that hides loss |
 | 🔐 [Pairing and encryption](https://firsttris.github.io/fernsicht/security.html) | Pair once with a PIN (SPAKE2, no offline guessing), Noise IK per session, ChaCha20-Poly1305 for every packet, only paired devices get in |
-| 🌐 [Web viewer](https://firsttris.github.io/fernsicht/web-viewer.html) | The host serves it itself: any browser in the LAN, PIN once, WebRTC with AV1 or H.264; on phones with gestures, touchpad mode, pinch zoom and the on-screen keyboard |
+| 🌐 [Web viewer](https://firsttris.github.io/fernsicht/web-viewer.html) | The host serves it itself: any browser in the LAN, PIN once (it can be remembered), WebRTC with AV1 or H.264; on phones with gestures, touchpad mode, pinch zoom and the on-screen keyboard |
 | 📶 [Bad networks](https://firsttris.github.io/fernsicht/protocol.html) | Forward error correction sized from the measured loss, bitrate adaptation before packets are lost (queue delay, ECN marks); 1 % loss costs no frame |
 | 🧰 [Host as a service](https://firsttris.github.io/fernsicht/installation.html) | systemd unit, encoder picked for the GPU, GPU clocks raised during sessions, pairing and status from the app or the command line |
 
-Also: device discovery in the LAN without a firewall change, paired hosts found again through a VPN,
+Also: device discovery in the LAN without a firewall change, Wake-on-LAN for paired hosts, paired hosts found again through a VPN,
 [settings](https://firsttris.github.io/fernsicht/app.html#settings) for resolution, frame rate, bitrate, codec and
 what happens after losses, a [command line](https://firsttris.github.io/fernsicht/command-line.html) for host and
 client, a headless client that records the stream to a file, [packages](https://firsttris.github.io/fernsicht/installation.html#as-a-deb-or-rpm)
@@ -150,7 +150,7 @@ Pick the way that suits your computers:
 - **AppImage:** download `Fernsicht-<version>-x86_64.AppImage` from the
   [latest release](https://github.com/firsttris/fernsicht/releases/latest), `chmod +x` it and start it on **both**
   computers. On the one to control, click “Diesen Rechner freigeben” (share this computer) under “Dieser Rechner”;
-  on the other, pair with the PIN and click **Desktop** or **Gaming**. The app's interface is in German for now.
+  on the other, pair with the PIN and click **Desktop** or **Gaming**. The interface speaks German and English.
   Details: [With the AppImage](https://firsttris.github.io/fernsicht/installation.html#with-the-appimage-recommended).
 - **On a server, over SSH:** the host alone, in one command, then `sudo fernsicht-host-agent pair` and
   `http://<server>:47800` in a browser:

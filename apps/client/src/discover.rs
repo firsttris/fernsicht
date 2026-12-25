@@ -256,6 +256,7 @@ mod tests {
             name: "zentrale".into(),
             key: PublicKey([key; 32]),
             address: address.map(Into::into),
+            mac: None,
             paired_at: 0,
         };
         let trusted = Trusted {

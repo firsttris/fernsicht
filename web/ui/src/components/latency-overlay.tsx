@@ -1,3 +1,4 @@
+import { t } from "../strings";
 import { STAGES, type SessionStats } from "../types";
 import { cn, formatMs, formatPercent } from "../lib/utils";
 
@@ -6,7 +7,7 @@ export function LatencyOverlay({ stats, className }: { stats: SessionStats; clas
   const total = STAGES.reduce((sum, s) => sum + stats.stagesUs[s.key], 0);
   return (
     <section
-      aria-label="Latenz"
+      aria-label={t("Latenz")}
       className={cn(
         "flex w-58 flex-col gap-2.5 rounded-[10px] border border-border bg-overlay p-3.5 backdrop-blur",
         className,
@@ -35,7 +36,7 @@ export function LatencyOverlay({ stats, className }: { stats: SessionStats; clas
           <div key={s.key} className="contents">
             <dt className="flex items-center gap-1.5 text-muted-foreground">
               <span className={cn("size-1.5 rounded-full", s.color)} aria-hidden />
-              {s.label}
+              {t(s.label)}
             </dt>
             <dd className="m-0 text-right font-mono tabular-nums">
               {formatMs(stats.stagesUs[s.key])}
@@ -46,14 +47,14 @@ export function LatencyOverlay({ stats, className }: { stats: SessionStats; clas
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border pt-2.5 text-xs">
         <dt className="text-muted-foreground">Codec</dt>
         <dd className="m-0 text-right font-mono">{stats.codec}</dd>
-        <dt className="text-muted-foreground">Bildrate</dt>
+        <dt className="text-muted-foreground">{t("Bildrate")}</dt>
         <dd className="m-0 text-right font-mono tabular-nums">{Math.round(stats.fps)} fps</dd>
         <dt className="text-muted-foreground">Bitrate</dt>
         <dd className="m-0 text-right font-mono tabular-nums">
           {Math.round(stats.bitrateBps / 1e6)} Mbit/s
         </dd>
         <dt className="text-muted-foreground">
-          {stats.fec === false ? "Verlust" : "Verlust (FEC)"}
+          {t(stats.fec === false ? "Verlust" : "Verlust (FEC)")}
         </dt>
         <dd className="m-0 text-right font-mono tabular-nums">
           {formatPercent(stats.lossBeforeFec)} → {formatPercent(stats.lossAfterFec)}

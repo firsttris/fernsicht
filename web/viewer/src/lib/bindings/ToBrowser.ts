@@ -4,4 +4,4 @@ import type { MonitorEntry } from "./MonitorEntry";
 /**
  * What the host sends a browser as text on the data channel.
  */
-export type ToBrowser = { "type": "stats", captureUs: number, encodeUs: number, fps: number, bitrateBps: number, width: number, height: number, codec: string, } | { "type": "monitors", current: number, list: Array<MonitorEntry>, };
+export type ToBrowser = { "type": "stats", captureUs: number, encodeUs: number, fps: number, bitrateBps: number, width: number, height: number, codec: string, } | { "type": "monitors", current: number, list: Array<MonitorEntry>, } | { "type": "remembered", id: string, secret: string, };

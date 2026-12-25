@@ -6,21 +6,23 @@ import {
   Label,
   Logo,
   PinField,
-  SESSION_MODES,
   type SessionMode,
   cn,
   deviceIdDigits,
   formatDeviceId,
   isDeviceId,
   isPin,
+  sessionModes,
 } from "@fernsicht/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, Lock } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { loadRemembered, saveRemembered } from "../lib/browser";
 import { type HostInfo, connect, connectErrorText, fetchHostInfo } from "../lib/host";
 import { type SecureHint, pageEnv, secureHint } from "../lib/secure";
+import { rich, t } from "../strings";
 
 /** The host serving this page, if any (otherwise the demo). */
 export const hostInfoQuery = {
@@ -56,9 +58,9 @@ function Page({ children }: { children: ReactNode }) {
 function ModeChoice({ mode, onChange }: { mode: SessionMode; onChange: (m: SessionMode) => void }) {
   return (
     <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-      <legend className="mb-2 p-0 text-[13px] font-medium">Modus</legend>
+      <legend className="mb-2 p-0 text-[13px] font-medium">{t("Modus")}</legend>
       <div className="grid grid-cols-2 gap-2">
-        {SESSION_MODES.map((m) => (
+        {sessionModes().map((m) => (
           <label
             key={m.mode}
             className={cn(
@@ -88,14 +90,18 @@ function ModeChoice({ mode, onChange }: { mode: SessionMode; onChange: (m: Sessi
 const formClass =
   "flex w-full max-w-[400px] flex-col gap-[22px] rounded-xl border border-border p-7";
 
-/** Served by a host: its PIN starts a WebRTC session. */
+/** Served by a host: its PIN starts a WebRTC session, or none if the host
+ * remembers this browser. */
 function HostForm({ host }: { host: HostInfo }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [remembered, setRemembered] = useState(loadRemembered);
   const [pin, setPin] = useState("");
+  const [remember, setRemember] = useState(false);
   const [mode, setMode] = useState<SessionMode>("desktop");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const valid = isPin(pin);
+  const valid = remembered !== null || isPin(pin);
 
   return (
     <form
@@ -106,43 +112,70 @@ function HostForm({ host }: { host: HostInfo }) {
         if (!valid || busy) return;
         setBusy(true);
         setError(null);
-        void connect(pin, host.name, host.busy).then((r) => {
-          if ("session" in r) {
-            void navigate({
-              to: "/session/$deviceId",
-              params: { deviceId: "host" },
-              search: { mode },
-            });
-            return;
-          }
-          setError(connectErrorText(r.error));
-          setPin("");
-          setBusy(false);
-        });
+        void connect(remembered ? { remembered } : { pin, remember }, host.name, host.busy).then(
+          (r) => {
+            if ("session" in r) {
+              void navigate({
+                to: "/session/$deviceId",
+                params: { deviceId: "host" },
+                search: { mode },
+              });
+              return;
+            }
+            // Someone else came first: the page says so and offers to take over.
+            const askAgain = remembered !== null && r.error === "busy";
+            if (askAgain) void queryClient.invalidateQueries(hostInfoQuery);
+            setError(askAgain ? null : connectErrorText(r.error));
+            setPin("");
+            // The host may have forgotten this browser.
+            setRemembered(loadRemembered());
+            setBusy(false);
+          },
+        );
       }}
     >
       <div className="flex flex-col gap-1.5">
         <h1 id="connect-title" className="m-0 text-[22px] font-semibold tracking-tight">
-          Mit {host.name} verbinden
+          {t("Mit {name} verbinden", { name: host.name })}
         </h1>
         <p className="m-0 leading-normal text-muted-foreground">
-          Am Host in der Fernsicht-App unter „Dieser Rechner“ auf „Gerät koppeln“ klicken (oder dort{" "}
-          <code>fernsicht-host-agent pair</code> ausführen) und die PIN hier eingeben.
+          {remembered
+            ? t("Der Host kennt diesen Browser, eine PIN ist nicht nötig.")
+            : rich(
+                "Am Host in der Fernsicht-App unter „Dieser Rechner“ auf „Gerät koppeln“ klicken (oder dort {command} ausführen) und die PIN hier eingeben.",
+                { command: <code>fernsicht-host-agent pair</code> },
+              )}
         </p>
       </div>
 
-      <PinField id="pin" value={pin} onChange={setPin} />
-      {!host.pairing && (
-        <p className="m-0 text-xs leading-normal text-muted-foreground">
-          Am Host ist gerade keine Kopplung offen: dort zuerst „Gerät koppeln“ wählen.
-        </p>
+      {remembered ? (
+        <button
+          type="button"
+          className="cursor-pointer self-start border-0 bg-transparent p-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+          onClick={() => {
+            saveRemembered(null);
+            setRemembered(null);
+          }}
+        >
+          {t("Browser vergessen")}
+        </button>
+      ) : (
+        <PinLogin
+          open={host.pairing}
+          pin={pin}
+          onPin={setPin}
+          remember={remember}
+          onRemember={setRemember}
+        />
       )}
 
       <ModeChoice mode={mode} onChange={setMode} />
 
       {host.busy && (
         <p role="status" className="m-0 leading-normal">
-          {host.name} ist gerade in Benutzung. Übernimmst du, endet die laufende Sitzung.
+          {t("{name} ist gerade in Benutzung. Übernimmst du, endet die laufende Sitzung.", {
+            name: host.name,
+          })}
         </p>
       )}
 
@@ -153,15 +186,16 @@ function HostForm({ host }: { host: HostInfo }) {
       )}
 
       <Button type="submit" size="lg" disabled={!valid || busy}>
-        {busy ? "Verbinde …" : host.busy ? "Übernehmen" : "Verbinden"}
+        {t(busy ? "Verbinde …" : host.busy ? "Übernehmen" : "Verbinden")}
         <ArrowRight size={14} strokeWidth={2.2} />
       </Button>
 
       <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted p-3 text-xs leading-normal text-muted-foreground">
         <Lock size={16} className="mt-px shrink-0 text-subtle-foreground" aria-hidden />
         <span>
-          Bild, Ton und Eingaben laufen verschlüsselt (WebRTC). Die PIN gilt einmal. Für die
-          niedrigste Latenz nutze die Desktop-App.
+          {t(
+            "Bild, Ton und Eingaben laufen verschlüsselt (WebRTC). Die PIN gilt einmal. Für die niedrigste Latenz nutze die Desktop-App.",
+          )}
         </span>
       </div>
 
@@ -170,17 +204,54 @@ function HostForm({ host }: { host: HostInfo }) {
   );
 }
 
+/** The PIN, and whether it is to be the last one for this browser. */
+function PinLogin(p: {
+  open: boolean;
+  pin: string;
+  onPin: (pin: string) => void;
+  remember: boolean;
+  onRemember: (on: boolean) => void;
+}) {
+  return (
+    <>
+      <PinField id="pin" value={p.pin} onChange={p.onPin} />
+      {!p.open && (
+        <p className="m-0 text-xs leading-normal text-muted-foreground">
+          {t("Am Host ist gerade keine Kopplung offen: dort zuerst „Gerät koppeln“ wählen.")}
+        </p>
+      )}
+      <div className="flex flex-col gap-1">
+        <label className="flex cursor-pointer items-center gap-2 font-medium">
+          <input
+            type="checkbox"
+            checked={p.remember}
+            onChange={(e) => p.onRemember(e.target.checked)}
+            aria-describedby="remember-hint"
+            className="m-0 size-4 accent-foreground"
+          />
+          {t("Diesen Browser merken")}
+        </label>
+        <span id="remember-hint" className="text-xs leading-normal text-muted-foreground">
+          {t(
+            "Dann geht es nächstes Mal ohne PIN. Nur auf eigenen Geräten: Wer diesen Browser benutzt, kann den Host steuern. Am Host lässt er sich unter „Gekoppelte Geräte“ wieder entfernen.",
+          )}
+        </span>
+      </div>
+    </>
+  );
+}
+
 /** How to give Chrome's secure-page features to the host's HTTP page. */
 function SecureHintBox({ hint }: { hint: SecureHint | null }) {
   if (!hint) return null;
   return (
     <details className="text-xs leading-normal text-muted-foreground">
-      <summary className="cursor-pointer">Systemtasten und Spielmaus freischalten</summary>
+      <summary className="cursor-pointer">{t("Systemtasten und Spielmaus freischalten")}</summary>
       <p className="mb-0 mt-2">
-        Diese Seite kommt über einfaches HTTP. Dann gibt der Browser Alt+Tab und die Super-Taste im
-        Vollbild nicht an den Host weiter und liefert in Spielen keine rohen Mausbewegungen. So geht
-        es trotzdem: <code>{hint.flag}</code> in die Adresszeile kopieren, dort{" "}
-        <code>{hint.origin}</code> eintragen, „Enabled“ wählen und den Browser neu starten.
+        {rich(
+          "Diese Seite kommt über einfaches HTTP. Dann gibt der Browser Alt+Tab und die Super-Taste im Vollbild nicht an den Host weiter und liefert in Spielen keine rohen Mausbewegungen. So geht es trotzdem: {flag} in die Adresszeile kopieren, dort {origin} eintragen, „Enabled“ wählen und den Browser neu starten.",
+          { flag: <code>{hint.flag}</code>, origin: <code>{hint.origin}</code> },
+        )}
       </p>
     </details>
   );
@@ -217,17 +288,19 @@ function DemoForm() {
     >
       <div className="flex flex-col gap-1.5">
         <h1 id="connect-title" className="m-0 text-[22px] font-semibold tracking-tight">
-          Mit einem Rechner verbinden
+          {t("Mit einem Rechner verbinden")}
         </h1>
         <p className="m-0 leading-normal text-muted-foreground">
-          Direkt im Browser, ohne Installation. Die ID und den Code findest du auf dem Zielrechner.
+          {t(
+            "Direkt im Browser, ohne Installation. Die ID und den Code findest du auf dem Zielrechner.",
+          )}
         </p>
       </div>
 
       <DeviceIdField id="rid" value={id} onChange={setId} />
 
       <div className="flex flex-col gap-2">
-        <Label htmlFor="code">Einmal-Code</Label>
+        <Label htmlFor="code">{t("Einmal-Code")}</Label>
         <Input
           id="code"
           autoComplete="one-time-code"
@@ -241,15 +314,16 @@ function DemoForm() {
       <ModeChoice mode={mode} onChange={setMode} />
 
       <Button type="submit" size="lg" disabled={!valid}>
-        Verbinden
+        {t("Verbinden")}
         <ArrowRight size={14} strokeWidth={2.2} />
       </Button>
 
       <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted p-3 text-xs leading-normal text-muted-foreground">
         <Lock size={16} className="mt-px shrink-0 text-subtle-foreground" aria-hidden />
         <span>
-          Ende-zu-Ende verschlüsselt. Der Zielrechner muss die Verbindung bestätigen. Für die
-          niedrigste Latenz nutze die Desktop-App.
+          {t(
+            "Ende-zu-Ende verschlüsselt. Der Zielrechner muss die Verbindung bestätigen. Für die niedrigste Latenz nutze die Desktop-App.",
+          )}
         </span>
       </div>
     </form>

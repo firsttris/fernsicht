@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use fernsicht_client::Panels;
+use fernsicht_core::Language;
 use fernsicht_render::hud::{self, Button, Rect};
 use fernsicht_render::{Panel, overlay};
 use winit::dpi::PhysicalSize;
@@ -23,6 +24,7 @@ pub struct Content {
     pub notice: Option<Vec<String>>,
     pub window: PhysicalSize<u32>,
     pub scale: f32,
+    pub language: Language,
 }
 
 /// The panels shown, and what they show.
@@ -112,7 +114,7 @@ impl Shown {
             self.panels[1] = new
                 .latency
                 .as_ref()
-                .map(|s| panel(hud::table(&overlay::rows(s), new.scale), 0, 0));
+                .map(|s| panel(hud::table(&overlay::rows(s, new.language), new.scale), 0, 0));
         }
         if new.notice != old.notice || rescaled {
             self.panels[2] = new.notice.as_ref().map(|lines| {
@@ -159,6 +161,7 @@ mod tests {
             notice: Some(vec!["Hinweis".into()]),
             window: PhysicalSize::new(width, 720),
             scale: 1.0,
+            language: Language::German,
         }
     }
 
