@@ -23,20 +23,6 @@ export type HostInfo = Info;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
-/** The host serving this page, or `null` (no host: demo). */
-export async function fetchHostInfo(): Promise<HostInfo | null> {
-  try {
-    const r = await fetch("/api/info", { headers: { Accept: "application/json" } });
-    if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) return null;
-    const v: unknown = await r.json();
-    return isObject(v) && typeof v.name === "string"
-      ? { name: v.name, pairing: !!v.pairing, busy: !!v.busy }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Why the host said no (`/api/connect`), or that it did not answer. */
 export type ConnectErrorCode = WebError | "unreachable";
 
@@ -62,6 +48,51 @@ const CONNECT_ERROR_TEXT: Record<ConnectErrorCode, Text> = {
 
 const isConnectErrorCode = (v: unknown): v is ConnectErrorCode =>
   typeof v === "string" && Object.hasOwn(CONNECT_ERROR_TEXT, v);
+
+/** How long the host may take to say who it is. */
+const INFO_TIMEOUT_MS = 5000;
+
+/** What came back from `/api/info`: the host, a page without one (the demo,
+ * the development server), or a host that refuses or does not answer. */
+export type HostAnswer =
+  | { kind: "host"; host: HostInfo }
+  | { kind: "none" }
+  | { kind: "failed"; error: ConnectErrorCode };
+
+/** Asks who serves this page. */
+export async function fetchHostInfo(): Promise<HostAnswer> {
+  const unreachable: HostAnswer = { kind: "failed", error: "unreachable" };
+  try {
+    const r = await fetch("/api/info", {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(INFO_TIMEOUT_MS),
+    });
+    // A proxy before the host: it is there, the host is not.
+    if (r.status >= 500) return unreachable;
+    if (!(r.headers.get("content-type") ?? "").includes("json")) return { kind: "none" };
+    const v: unknown = await r.json();
+    if (!isObject(v)) return { kind: "none" };
+    if (r.ok && typeof v.name === "string") {
+      return { kind: "host", host: { name: v.name, pairing: !!v.pairing, busy: !!v.busy } };
+    }
+    return isConnectErrorCode(v.error) ? { kind: "failed", error: v.error } : { kind: "none" };
+  } catch {
+    return unreachable;
+  }
+}
+
+/** What the connect page knows of the host by now. */
+export type HostView =
+  /** `answers`: it did just now, too. */
+  { kind: "host"; host: HostInfo; answers: boolean } | Exclude<HostAnswer, { kind: "host" }>;
+
+/** The page's view after another answer: a host once seen stays, and only a
+ * first answer without an API makes the page the demo. */
+export function hostView(before: HostView | undefined, answer: HostAnswer): HostView {
+  if (answer.kind === "host") return { ...answer, answers: true };
+  if (before?.kind === "host") return { ...before, answers: false };
+  return before?.kind === "none" ? before : answer;
+}
 
 /** A connect attempt: the session, or why there is none. */
 export type ConnectResult = { session: LiveSession } | { error: ConnectErrorCode };

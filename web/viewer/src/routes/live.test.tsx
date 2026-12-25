@@ -16,6 +16,7 @@ let pairing = true;
 let busy = false;
 let refusal: string | null = null;
 let viewOnly = false;
+let offline = false;
 let api: ReturnType<typeof installFakes>;
 
 beforeEach(() => {
@@ -24,7 +25,9 @@ beforeEach(() => {
   busy = false;
   refusal = null;
   viewOnly = false;
+  offline = false;
   api = installFakes((path) => {
+    if (offline) return "offline";
     if (path === "/api/info") return { status: 200, body: { name: "zentrale", pairing, busy } };
     if (path === "/api/challenge") return { status: 200, body: { challenge: "c1" } };
     if (refusal) return { status: 403, body: { error: refusal } };
@@ -98,6 +101,29 @@ describe("Web-Viewer am Host", () => {
     const post = api.mock.calls.find(([path]) => path === "/api/connect")!;
     expect(JSON.parse(post[1]!.body as string)).toMatchObject({ pin: "482913", takeOver: true });
   });
+
+  it("keeps the host's form, and what was typed, while the host does not answer", async () => {
+    const { user } = await renderViewer("/");
+    await user.type(await screen.findByLabelText("PIN"), "482");
+    offline = true;
+    expect(await screen.findByRole("status", {}, { timeout: 5000 })).toHaveTextContent(
+      "zentrale antwortet gerade nicht",
+    );
+    expect(screen.getByLabelText("PIN")).toHaveValue("482");
+    offline = false;
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument(), {
+      timeout: 5000,
+    });
+  }, 15_000);
+
+  it("waits for a host that does not answer at first instead of the demo", async () => {
+    offline = true;
+    await renderViewer("/", "status");
+    expect(screen.getByRole("heading", { name: "Der Host antwortet nicht." })).toBeVisible();
+    expect(screen.queryByLabelText("Geräte-ID")).not.toBeInTheDocument();
+    offline = false;
+    expect(await screen.findByLabelText("PIN", {}, { timeout: 5000 })).toBeVisible();
+  }, 10_000);
 
   it("is remembered if the user wants, and needs no PIN then", async () => {
     const { user } = await renderViewer("/");

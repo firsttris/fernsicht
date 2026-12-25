@@ -9,6 +9,7 @@ import {
   fetchHostInfo,
   frameTiming,
   holdSession,
+  hostView,
   type HostStats,
   meanTiming,
   parseToBrowser,
@@ -25,16 +26,41 @@ const answer = { type: "answer", sdp: "v=0 answer" };
 describe("host API", () => {
   it("finds the host serving the page, or none", async () => {
     installFakes(() => ({ status: 200, body: { name: "zentrale", pairing: true } }));
-    expect(await fetchHostInfo()).toEqual({ name: "zentrale", pairing: true, busy: false });
+    expect(await fetchHostInfo()).toEqual({
+      kind: "host",
+      host: { name: "zentrale", pairing: true, busy: false },
+    });
+    const none = { kind: "none" };
     // A plain web server answers every path with the page.
     installFakes(() => ({ status: 200, body: "<!doctype html>", json: false }));
-    expect(await fetchHostInfo()).toBeNull();
+    expect(await fetchHostInfo()).toEqual(none);
     installFakes(() => ({ status: 404, body: {} }));
-    expect(await fetchHostInfo()).toBeNull();
+    expect(await fetchHostInfo()).toEqual(none);
     installFakes(() => ({ status: 200, body: { nonsense: 1 } }));
-    expect(await fetchHostInfo()).toBeNull();
+    expect(await fetchHostInfo()).toEqual(none);
+  });
+
+  it("tells a host that is silent or refuses from none", async () => {
     installFakes(() => "offline");
-    expect(await fetchHostInfo()).toBeNull();
+    expect(await fetchHostInfo()).toEqual({ kind: "failed", error: "unreachable" });
+    installFakes(() => ({ status: 502, body: "Bad Gateway", json: false }));
+    expect(await fetchHostInfo()).toEqual({ kind: "failed", error: "unreachable" });
+    installFakes(() => ({ status: 403, body: { error: "wrong-host" } }));
+    expect(await fetchHostInfo()).toEqual({ kind: "failed", error: "wrong-host" });
+  });
+
+  it("keeps a host it has seen, and the demo only from the first answer on", () => {
+    const host = { name: "zentrale", pairing: true, busy: false };
+    const silent = { kind: "failed", error: "unreachable" } as const;
+    const none = { kind: "none" } as const;
+    const seen = hostView(undefined, { kind: "host", host });
+    expect(seen).toEqual({ kind: "host", host, answers: true });
+    expect(hostView(seen, silent)).toEqual({ kind: "host", host, answers: false });
+    expect(hostView(seen, none)).toEqual({ kind: "host", host, answers: false });
+    expect(hostView(undefined, silent)).toEqual(silent);
+    expect(hostView(silent, none)).toEqual(none);
+    expect(hostView(none, silent)).toEqual(none);
+    expect(hostView(silent, { kind: "host", host })).toEqual(seen);
   });
 
   it("offers to receive picture and sound and sends the PIN", async () => {
