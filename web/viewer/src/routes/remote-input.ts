@@ -2,8 +2,9 @@
 import type { SessionMode } from "@fernsicht/ui";
 import { type RefObject, useEffect, useRef } from "react";
 
+import { type Clip, createKeyGate, isPasteKey, pasted } from "../lib/clipboard";
 import { NO_PADS, padStep } from "../lib/gamepad";
-import type { LiveSession } from "../lib/host";
+import type { FromBrowser, LiveSession } from "../lib/host";
 import {
   NO_WHEEL_REST,
   buttonStep,
@@ -39,7 +40,11 @@ export function useGamepads(session: LiveSession) {
   }, [session]);
 }
 
-/** Mouse, touch and keyboard. */
+/** How long a paste key waits for the browser's paste event. */
+const PASTE_EVENT_MS = 100;
+
+/** Mouse, touch and keyboard. `share` brings the clipboard to the host
+ * before a paste key gets there. */
 export function useRemoteInput(
   session: LiveSession,
   mode: SessionMode,
@@ -47,6 +52,7 @@ export function useRemoteInput(
   zoomed: RefObject<HTMLDivElement | null>,
   video: RefObject<HTMLVideoElement | null>,
   touchView: { touchMode: TouchMode; zoom: Zoom; onZoom: (z: Zoom) => void },
+  share: (clip: Clip) => Promise<void>,
 ) {
   // The latest values for the input handlers, without re-registering them.
   const live = useRef(touchView);
@@ -134,18 +140,35 @@ export function useRemoteInput(
     };
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
     let keys: readonly number[] = [];
+    const gate = createKeyGate<FromBrowser>((m) => session.send(m));
+    let pasteTimer: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
       if (session.viewOnly) return;
       // The on-screen keyboard's text field sends what is written itself.
       if (e.type === "keydown" && inTextField(e.target) && writesText(e)) return;
       const step = keyStep(keys, e, keysGoToHost(e.target), mac);
       keys = step.held;
-      if (step.handled) e.preventDefault();
-      for (const m of step.messages) session.send(m);
+      // The browser's paste follows this key press and brings what its
+      // clipboard holds; until the host has that, the keys wait.
+      if (step.messages.length > 0 && isPasteKey(e)) {
+        gate.hold();
+        clearTimeout(pasteTimer);
+        pasteTimer = setTimeout(gate.release, PASTE_EVENT_MS);
+      } else if (step.handled) e.preventDefault();
+      gate.push(step.messages);
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (session.viewOnly || !keysGoToHost(e.target)) return;
+      e.preventDefault();
+      clearTimeout(pasteTimer);
+      const clip = pasted(e.clipboardData);
+      if (clip) void share(clip).then(gate.release);
+      else gate.release();
     };
     const release = () => {
       held = 0;
       keys = [];
+      gate.drop();
       session.send({ t: "release" });
     };
     const noMenu = (e: Event) => e.preventDefault();
@@ -172,9 +195,12 @@ export function useRemoteInput(
     el.addEventListener("contextmenu", noMenu);
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
+    window.addEventListener("paste", onPaste);
     window.addEventListener("blur", release);
     return () => {
       clearInterval(ticker);
+      clearTimeout(pasteTimer);
+      window.removeEventListener("paste", onPaste);
       el.removeEventListener("pointercancel", onCancel);
       el.removeEventListener("pointerrawupdate", onRaw);
       el.removeEventListener("pointermove", onFrameMove);
@@ -187,5 +213,5 @@ export function useRemoteInput(
       window.removeEventListener("blur", release);
       release();
     };
-  }, [session, mode, box, zoomed, video]);
+  }, [session, mode, box, zoomed, video, share]);
 }

@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use fernsicht_core::clock::now_us;
-use fernsicht_files::inbox::{Inbox, refuse};
+use fernsicht_files::inbox::{Inbox, Into, refuse};
 use fernsicht_files::outbox::Outbox;
+use fernsicht_files::pictures::Pictures;
 use fernsicht_files::place::Folder;
 use fernsicht_files::{Progress, State, Why};
 use fernsicht_proto::Packet;
@@ -47,7 +48,7 @@ fn link(name: &str, lose: u32, takes: bool) -> Link {
         }
     };
     let told = received.clone();
-    let to = Folder::At(dir.join("to"));
+    let to = Into::Folder(Folder::At(dir.join("to")));
     let answers = Arc::new(answers);
     let answer = answers.clone();
     let inbox = Inbox::start(
@@ -199,4 +200,67 @@ fn a_file_cut_off_leaves_nothing_behind() {
     assert_eq!(wait_for_ends(&received, 1), end(Why::Cancelled));
     assert!(files_in(&dir.join("to")).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Two sides' clipboards, joined by two threads' worth of packets.
+fn clipboards() -> (Arc<Mutex<Pictures>>, Arc<Mutex<Pictures>>) {
+    type Side = Arc<OnceLock<Arc<Mutex<Pictures>>>>;
+    let (left, right) = (Side::default(), Side::default());
+    // Handed over by a thread each: a side's own packets must not take its
+    // lock while it holds it.
+    let to = |side: &Side| {
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let side = side.clone();
+        std::thread::spawn(move || {
+            for p in rx {
+                if let Some(s) = side.get() {
+                    let packet = Packet::decode(&p).unwrap();
+                    assert!(s.lock().unwrap().on_packet(&packet, now_us()));
+                }
+            }
+        });
+        move |p: &[u8]| drop(tx.send(p.to_vec()))
+    };
+    let start = |send| Pictures::start(1, send, || f64::INFINITY).unwrap();
+    let a = Arc::new(Mutex::new(start(to(&right))));
+    let b = Arc::new(Mutex::new(start(to(&left))));
+    assert!(left.set(a.clone()).is_ok() && right.set(b.clone()).is_ok());
+    (a, b)
+}
+
+fn picture_at(side: &Mutex<Pictures>) -> Vec<u8> {
+    let until = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(p) = side.lock().unwrap().arrived() {
+            return p;
+        }
+        assert!(Instant::now() < until, "no picture");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_copied_picture_goes_across_and_does_not_come_back() {
+    let (a, b) = clipboards();
+    let png = bytes(700_001);
+    assert!(a.lock().unwrap().copied(png.clone()));
+    assert!(!a.lock().unwrap().copied(png.clone()), "announced again");
+    assert_eq!(picture_at(&b), png);
+    // The desktop there offers it again, as other bytes too.
+    assert!(!b.lock().unwrap().copied(png.clone()));
+    assert!(!b.lock().unwrap().copied(bytes(5)));
+    // Something else was copied since: the same picture is news again.
+    b.lock().unwrap().outdated();
+    assert!(b.lock().unwrap().copied(png.clone()));
+    assert_eq!(picture_at(&a), png);
+}
+
+#[test]
+fn only_the_newest_picture_arrives() {
+    let (a, b) = clipboards();
+    let (old, new) = (bytes(30_000_000), bytes(2_000));
+    assert!(a.lock().unwrap().copied(old));
+    assert!(a.lock().unwrap().copied(new.clone()));
+    assert_eq!(picture_at(&b), new);
+    assert!(!a.lock().unwrap().copied(vec![0; 33 << 20]), "too large");
 }

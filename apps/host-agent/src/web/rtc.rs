@@ -20,7 +20,7 @@ use str0m::{Event, IceConnectionState, Input, Output, Rtc};
 use super::commands::{Command, newer, parse_input};
 use super::offer::WebSetup;
 use super::rate::WebRate;
-use super::{CONNECT_WITHIN, WebOut};
+use super::{CONNECT_WITHIN, Transfers, WebOut};
 use crate::HostSecurity;
 use crate::shared::Shared;
 
@@ -34,11 +34,13 @@ pub(crate) fn spawn(
     out: Receiver<WebOut>,
     input: Option<Box<dyn InputSink>>,
     security: Option<Arc<HostSecurity>>,
+    transfers: Transfers,
 ) -> std::io::Result<JoinHandle<()>> {
     // The browser's picture leaves and its input arrives on this thread.
     fernsicht_core::thread::spawn_hot("webrtc", move || {
         let mut s = RtcSession::new(setup, codec, shared.clone(), input);
         s.security = security;
+        s.transfers = transfers;
         if let Err(e) = s.run(&out) {
             log::warn!("web session: {e:#}");
         }
@@ -79,6 +81,8 @@ struct RtcSession {
     rate: WebRate,
     /// Where browsers are remembered.
     security: Option<Arc<HostSecurity>>,
+    /// The clipboard and files, on channels of their own.
+    transfers: Transfers,
 }
 
 impl RtcSession {
@@ -113,6 +117,7 @@ impl RtcSession {
             audio_time: 0,
             rtt: Duration::ZERO,
             security: None,
+            transfers: Transfers::default(),
         }
     }
 
@@ -126,6 +131,7 @@ impl RtcSession {
                     log::info!("web session: the browser never connected");
                     return Ok(());
                 }
+                self.transfers.pump(&mut self.rtc);
                 let deadline = match self.poll()? {
                     Some(t) => t,
                     None => return Ok(()),
@@ -135,7 +141,8 @@ impl RtcSession {
                     self.rtc.handle_input(Input::Timeout(now))?;
                     continue;
                 }
-                let wait = (deadline - now).min(Duration::from_millis(100));
+                let most = if self.transfers.busy() { 2 } else { 50 };
+                let wait = (deadline - now).min(Duration::from_millis(most));
                 select! {
                     recv(net) -> m => {
                         let Ok((at, source, data)) = m else { return Ok(()) };
@@ -218,6 +225,9 @@ impl RtcSession {
             // them all.
             Event::KeyframeRequest(_) => self.shared.want_keyframe(None, self.rtt),
             Event::EgressBitrateEstimate(BweKind::Twcc { estimate, .. }) => {
+                // What files leave the picture (`crate::files::beside_picture`).
+                let path = u32::try_from(estimate.as_u64() / 1000).unwrap_or(u32::MAX);
+                self.shared.delivery_kbps.store(path, Ordering::Relaxed);
                 if let Some(kbps) = self.rate.estimate(estimate.as_u64() / 1000, Instant::now()) {
                     log::info!(
                         "web session: bitrate {:.1} Mbit/s (estimate)",
@@ -239,10 +249,12 @@ impl RtcSession {
             // "moves" brings pointer moves only (unordered, no retransmits);
             // the other one carries everything else, both ways.
             Event::ChannelOpen(_, label) if label == "moves" => {}
+            Event::ChannelOpen(id, label) if self.transfers.opened(id, &label) => {}
             Event::ChannelOpen(id, _) => {
                 self.channel = Some(id);
                 self.shared.cursor_requested.store(true, Ordering::Relaxed);
             }
+            Event::ChannelData(d) if self.transfers.received(d.id, d.binary, &d.data) => {}
             Event::ChannelData(d) if !d.binary => match parse_input(&d.data) {
                 Some(Command::Event(event)) => self.inject(&event),
                 // Over two channels, one unordered: an older position must

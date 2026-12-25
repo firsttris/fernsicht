@@ -50,6 +50,15 @@ const ENGLISH = {
   "Ton einschalten": "Turn sound on",
   "Zum Starten klicken": "Click to start",
   "Text an den Host": "Text for the host",
+  "„{name}“ wird gesendet: {percent} %": "Sending {name}: {percent} %",
+  "„{name}“ kommt vom Host: {percent} %": "Receiving {name} from the host: {percent} %",
+  "„{name}“ liegt auf dem Host im Download-Ordner": "{name} is in the download folder of the host",
+  "„{name}“ ist im Download-Ordner": "{name} is in the download folder",
+  "„{name}“ kam nicht an.": "{name} did not get there.",
+  "Der Host nimmt von diesem Browser keine Dateien an.":
+    "The host takes no files from this browser.",
+  "Der Host konnte sie nicht speichern.": "The host could not save it.",
+  "Die Verbindung war weg.": "The connection was gone.",
 
   // Failures
   "Falsche PIN.": "Wrong PIN.",

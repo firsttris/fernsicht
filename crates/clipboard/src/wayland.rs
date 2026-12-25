@@ -8,7 +8,8 @@
 //! text through a pipe (on a thread of its own: the other client writes
 //! at its pace) and hands it out; it sets the selection by offering a
 //! source, which it serves while it lasts. Its own selection is not read
-//! back.
+//! back. Text goes before a picture where both are offered (an office
+//! program offers what was copied as a picture as well).
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -16,7 +17,7 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
@@ -35,6 +36,9 @@ use wayland_protocols_wlr::data_control::v1::client::{
 
 use crate::transfer::MAX_TEXT;
 
+/// The largest picture that is read (PNG).
+const MAX_PICTURE: usize = 32 * 1024 * 1024;
+
 /// Text types, best first: what desktops offer for text (X11 apps through
 /// Xwayland say `UTF8_STRING`).
 pub const TEXT_TYPES: [&str; 4] = [
@@ -51,14 +55,37 @@ pub fn pick_text_type(offered: &[String]) -> Option<&'static str> {
         .find(|t| offered.iter().any(|o| o == t))
 }
 
+/// The type every desktop offers a copied picture in.
+pub const PICTURE_TYPE: &str = "image/png";
+
+/// What a clipboard holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Content {
+    Text(String),
+    /// A picture as PNG.
+    Picture(Vec<u8>),
+}
+
+impl From<&str> for Content {
+    fn from(text: &str) -> Self {
+        Content::Text(text.into())
+    }
+}
+
+/// The type to read what a selection offers in.
+pub fn pick_type(offered: &[String]) -> Option<&'static str> {
+    let picture = offered.iter().any(|o| o == PICTURE_TYPE);
+    pick_text_type(offered).or(picture.then_some(PICTURE_TYPE))
+}
+
 /// How long the thread sleeps at most between looks at its commands.
 const WAIT_MS: i32 = 50;
 
 enum Command {
-    Set(String),
+    Set(Content),
 }
 
-/// Whether the text the clipboard holds when it is opened counts as a
+/// Whether what the clipboard holds when it is opened counts as a
 /// change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Current {
@@ -72,7 +99,11 @@ pub enum Current {
 /// A desktop's clipboard, until dropped.
 pub struct Clipboard {
     commands: Sender<Command>,
-    changes: Receiver<String>,
+    changes: Receiver<Content>,
+    /// How many [`Self::set`] the compositor has taken.
+    taken: Arc<AtomicU32>,
+    /// Wakes the thread for a command.
+    wake: std::io::PipeWriter,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -115,6 +146,8 @@ impl Clipboard {
             };
         let (commands, command_rx) = channel();
         let (change_tx, changes) = channel();
+        let taken = Arc::new(AtomicU32::new(0));
+        let (woken, wake) = std::io::pipe().map_err(|e| e.to_string())?;
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
         let mut state = State {
@@ -122,7 +155,9 @@ impl Clipboard {
             offers: HashMap::new(),
             pending: Vec::new(),
             source: None,
-            serving: Arc::from(""),
+            serving: Arc::default(),
+            taken: taken.clone(),
+            woken,
             finished: false,
         };
         // The device's first events: the selection there is now.
@@ -144,19 +179,29 @@ impl Clipboard {
         Ok(Self {
             commands,
             changes,
+            taken,
+            wake,
             stop,
             thread: Some(thread),
         })
     }
 
-    /// Makes `text` the desktop's clipboard.
-    pub fn set(&self, text: String) {
-        let _ = self.commands.send(Command::Set(text));
+    /// Makes `content` the desktop's clipboard.
+    pub fn set(&self, content: Content) {
+        if self.commands.send(Command::Set(content)).is_ok() {
+            let _ = (&self.wake).write_all(&[0]);
+        }
     }
 
-    /// Texts copied on the desktop (not those [`Self::set`] put there),
+    /// How many of [`Self::set`] the compositor has taken so far: a paste
+    /// after that finds the new content.
+    pub fn taken(&self) -> u32 {
+        self.taken.load(Ordering::Acquire)
+    }
+
+    /// What was copied on the desktop (not those [`Self::set`] put there),
     /// the current one first.
-    pub fn changes(&self) -> &Receiver<String> {
+    pub fn changes(&self) -> &Receiver<Content> {
         &self.changes
     }
 }
@@ -175,28 +220,37 @@ fn run(
     queue: &mut wayland_client::EventQueue<State>,
     state: &mut State,
     commands: &Receiver<Command>,
-    changes: &Sender<String>,
+    changes: &Sender<Content>,
     stop: &AtomicBool,
 ) {
     let qh = queue.handle();
     while !stop.load(Ordering::Relaxed) && !state.finished {
-        while let Ok(Command::Set(text)) = commands.try_recv() {
-            state.set(text, &qh);
+        while let Ok(Command::Set(content)) = commands.try_recv() {
+            state.set(content, &qh);
+            if queue.roundtrip(state).is_err() {
+                return;
+            }
+            state.taken.fetch_add(1, Ordering::Release);
         }
         if queue.dispatch_pending(state).is_err() || queue.flush().is_err() {
             return;
         }
         if let Some(guard) = queue.prepare_read() {
-            let mut fd = libc::pollfd {
-                fd: guard.connection_fd().as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: one valid pollfd.
-            let ready = unsafe { libc::poll(&mut fd, 1, WAIT_MS) } > 0;
-            if ready && guard.read().is_err() {
+            let mut fds = [guard.connection_fd().as_raw_fd(), state.woken.as_raw_fd()].map(|fd| {
+                libc::pollfd {
+                    fd,
+                    events: libc::POLLIN,
+                    revents: 0,
+                }
+            });
+            // SAFETY: two valid pollfds.
+            unsafe { libc::poll(fds.as_mut_ptr(), 2, WAIT_MS) };
+            if fds[0].revents != 0 && guard.read().is_err() {
                 log::info!("clipboard: the compositor closed the connection");
                 return;
+            }
+            if fds[1].revents & libc::POLLIN != 0 {
+                let _ = state.woken.read(&mut [0u8; 64]);
             }
         }
         if queue.dispatch_pending(state).is_err() {
@@ -208,10 +262,10 @@ fn run(
     }
 }
 
-/// Asks the selection's owner for its text and reads it on a thread of
-/// its own; hands it to `changes` if it is text of a size that goes
+/// Asks the selection's owner for its content and reads it on a thread of
+/// its own; hands it to `changes` if it has a size that goes
 /// across.
-fn read_offer(conn: &Connection, offer: Offer, mime: &'static str, changes: Sender<String>) {
+fn read_offer(conn: &Connection, offer: Offer, mime: &'static str, changes: Sender<Content>) {
     let Ok((mut reader, writer)) = std::io::pipe() else {
         offer.destroy();
         return;
@@ -225,13 +279,19 @@ fn read_offer(conn: &Connection, offer: Offer, mime: &'static str, changes: Send
         .name("clipboard read".into())
         .spawn(move || {
             let mut bytes = Vec::new();
-            let limit = (MAX_TEXT + 1) as u64;
-            if (&mut reader).take(limit).read_to_end(&mut bytes).is_err() || bytes.len() > MAX_TEXT
-            {
+            let picture = mime == PICTURE_TYPE;
+            let most = if picture { MAX_PICTURE } else { MAX_TEXT };
+            let read = (&mut reader).take(most as u64 + 1).read_to_end(&mut bytes);
+            if read.is_err() || bytes.len() > most {
                 return;
             }
-            if let Ok(text) = String::from_utf8(bytes) {
-                let _ = changes.send(text);
+            let content = if picture {
+                Some(Content::Picture(bytes))
+            } else {
+                String::from_utf8(bytes).ok().map(Content::Text)
+            };
+            if let Some(c) = content {
+                let _ = changes.send(c);
             }
         });
 }
@@ -305,28 +365,34 @@ struct State {
     pending: Vec<(Offer, &'static str)>,
     /// Our source while it is the selection.
     source: Option<Source>,
-    /// The text it serves.
-    serving: Arc<str>,
+    /// The bytes it serves.
+    serving: Arc<Vec<u8>>,
+    taken: Arc<AtomicU32>,
+    woken: std::io::PipeReader,
     finished: bool,
 }
 
 impl State {
-    /// Offers `text` as the selection.
-    fn set(&mut self, text: String, qh: &QueueHandle<Self>) {
+    /// Offers `content` as the selection.
+    fn set(&mut self, content: Content, qh: &QueueHandle<Self>) {
         if let Some(old) = self.source.take() {
             old.destroy();
         }
-        self.serving = Arc::from(text);
+        let (types, bytes) = match content {
+            Content::Text(t) => (&TEXT_TYPES[..], t.into_bytes()),
+            Content::Picture(p) => (&[PICTURE_TYPE][..], p),
+        };
+        self.serving = Arc::new(bytes);
         let source = match &self.control {
             Control::Ext(m, d) => {
                 let s = m.create_data_source(qh, ());
-                TEXT_TYPES.iter().for_each(|t| s.offer((*t).into()));
+                types.iter().for_each(|t| s.offer((*t).into()));
                 d.set_selection(Some(&s));
                 Source::Ext(s)
             }
             Control::Wlr(m, d) => {
                 let s = m.create_data_source(qh, ());
-                TEXT_TYPES.iter().for_each(|t| s.offer((*t).into()));
+                types.iter().for_each(|t| s.offer((*t).into()));
                 d.set_selection(Some(&s));
                 Source::Wlr(s)
             }
@@ -334,11 +400,12 @@ impl State {
         self.source = Some(source);
     }
 
-    /// A new selection: ours (not read back), text (read), or else.
+    /// A new selection: ours (not read back), text or a picture
+    /// (read), or else.
     fn selected(&mut self, offer: Option<Offer>) {
         let Some(offer) = offer else { return };
         let offered = self.offers.remove(&offer.id()).unwrap_or_default();
-        match pick_text_type(&offered) {
+        match pick_type(&offered) {
             Some(mime) if self.source.is_none() => self.pending.push((offer, mime)),
             _ => offer.destroy(),
         }
@@ -346,11 +413,11 @@ impl State {
 
     /// Someone reads our selection: written on a thread of its own.
     fn serve(&self, fd: OwnedFd) {
-        let text = self.serving.clone();
+        let bytes = self.serving.clone();
         let _ = std::thread::Builder::new()
             .name("clipboard write".into())
             .spawn(move || {
-                let _ = std::fs::File::from(fd).write_all(text.as_bytes());
+                let _ = std::fs::File::from(fd).write_all(&bytes);
             });
     }
 
@@ -498,5 +565,11 @@ mod tests {
             Some("text/plain;charset=utf-8")
         );
         assert_eq!(pick_text_type(&offered(&["image/png"])), None, "not text");
+        assert_eq!(
+            pick_type(&offered(&["text/html", "image/png"])),
+            Some("image/png")
+        );
+        assert_eq!(pick_type(&offered(&["image/png", "TEXT"])), Some("TEXT"));
+        assert_eq!(pick_type(&offered(&["text/uri-list"])), None);
     }
 }

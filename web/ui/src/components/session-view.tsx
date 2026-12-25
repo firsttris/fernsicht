@@ -1,5 +1,6 @@
 import {
   Activity,
+  ClipboardPaste,
   ChevronUp,
   Ellipsis,
   Keyboard,
@@ -9,10 +10,11 @@ import {
   Minimize,
   Monitor,
   MonitorPlay,
+  Upload,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type DragEventHandler, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { t } from "../strings";
@@ -42,6 +44,12 @@ export interface SessionViewProps {
   /** The host's monitors; with two or more, a menu switches between them. */
   monitors?: HostMonitors;
   onSelectMonitor?: (index: number) => void;
+  /** Picks files for the host (the web viewer). */
+  onSendFiles?: () => void;
+  /** Sends the clipboard here to the host (where the page may read it). */
+  onSendClipboard?: () => void;
+  /** Files dropped on the picture. */
+  drop?: { onDragOver: DragEventHandler; onDrop: DragEventHandler };
   /** Opens the on-screen keyboard (the web viewer on phones). */
   onShowKeyboard?: () => void;
   /** Touch screens: the finger clicks where it is, or works as a touchpad. */
@@ -73,6 +81,9 @@ export function SessionView({
   onSendKeys,
   monitors,
   onSelectMonitor,
+  onSendFiles,
+  onSendClipboard,
+  drop,
   onShowKeyboard,
   touchMode,
   onTouchModeChange,
@@ -125,6 +136,7 @@ export function SessionView({
       // The bars lie on the picture there: dark, as the picture's frame.
       data-theme={overVideo ? "dark" : undefined}
       className="relative h-dvh overflow-hidden bg-stage text-foreground"
+      {...drop}
       style={
         visible ? { height: visible.height, transform: `translateY(${visible.top}px)` } : undefined
       }
@@ -198,6 +210,16 @@ export function SessionView({
                 </IconButton>
               )}
               {onSendKeys && <SendKeysMenu onSend={onSendKeys} />}
+              {onSendClipboard && (
+                <IconButton label={t("Zwischenablage senden")} onClick={onSendClipboard}>
+                  <ClipboardPaste size={16} />
+                </IconButton>
+              )}
+              {onSendFiles && (
+                <IconButton label={t("Dateien senden")} onClick={onSendFiles}>
+                  <Upload size={16} />
+                </IconButton>
+              )}
               {touchMode && onTouchModeChange && (
                 <IconButton
                   label={t("Touchpad-Modus")}

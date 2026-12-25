@@ -26,6 +26,8 @@ const ENGLISH = {
   "Bildschirm {n}": "Screen {n}",
   Stummschalten: "Mute",
   Vollbild: "Fullscreen",
+  "Zwischenablage senden": "Send clipboard",
+  "Dateien senden": "Send files",
   "Vollbild verlassen": "Leave fullscreen",
   Trennen: "Disconnect",
   Strg: "Ctrl",

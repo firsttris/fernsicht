@@ -17,8 +17,9 @@ use fernsicht_net::{
     Arrival, ClockSync, DeliveryRate, LossSim, QueueDelay, Reassembler, ReceiverStats, keyframe,
 };
 use fernsicht_proto::{
-    Bye, ClockPing, Codec, Feedback, Handshake, Hello, HelloAck, InputHeader, KeyframeRequest,
-    MAX_DATAGRAM, Packet, SealedHeader, SelectMonitor, VideoHeader,
+    Bye, ClockPing, Codec, Feedback, FileAck, FileCancel, FileChunk, FileOffer, Handshake, Hello,
+    HelloAck, InputHeader, KeyframeRequest, MAX_DATAGRAM, Packet, SealedHeader, SelectMonitor,
+    VideoHeader,
 };
 use fernsicht_render::overlay;
 use fernsicht_render::overlay::StreamInfo;
@@ -727,6 +728,19 @@ fn on_packet(
                 clip.acked(&a);
             }
         }
+        p @ (Packet::FileOffer(FileOffer { session_id, .. })
+        | Packet::FileChunk(FileChunk { session_id, .. }, _)
+        | Packet::FileCancel(FileCancel { session_id, .. })
+        | Packet::FileAck(FileAck { session_id, .. }))
+            if ours(session_id)
+                && net
+                    .clipboard
+                    .as_ref()
+                    .is_some_and(|c| c.on_picture(&p, now)) => {}
+        // No clipboard here to take it.
+        Packet::FileOffer(o) if ours(o.session_id) && o.picture => {
+            refuse(&o, |p| send_packet(socket, seal_with(net), p));
+        }
         Packet::FileOffer(o) if ours(o.session_id) => match &net.files {
             Some(inbox) => inbox.offered(&o),
             None => refuse(&o, |p| send_packet(socket, seal_with(net), p)),
@@ -794,18 +808,18 @@ fn on_hello_ack(
         if let Ok(mut t) = pipe.cursor.lock() {
             t.start_session();
         }
+        let link = socket.try_clone().ok().map(|socket| FileLink {
+            socket: Arc::new(socket),
+            session_id: ack.session_id,
+            crypto: net.crypto.clone(),
+        });
         // Only a session that may control the host shares the clipboard.
         if ack.view_only {
             log::info!("this device may only watch: no input goes to the host");
         } else if cfg.input.is_some() {
-            net.clipboard = crate::clipboard::open(&cfg.clipboard);
+            net.clipboard = crate::clipboard::open(&cfg.clipboard, link.clone());
         }
-        if let Ok(socket) = socket.try_clone() {
-            let link = FileLink {
-                socket: Arc::new(socket),
-                session_id: ack.session_id,
-                crypto: net.crypto.clone(),
-            };
+        if let Some(link) = link {
             net.files = cfg.files.receive(&cfg.downloads, link.clone());
             cfg.files.connect(link);
         }

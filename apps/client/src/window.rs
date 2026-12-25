@@ -134,6 +134,8 @@ struct App {
     connecting: bool,
     /// The host takes no input from this device.
     refused: bool,
+    /// How to get a pointer just captured back, shown until then.
+    captured_until: Option<Instant>,
     /// The hint about the toolbar shows until then.
     hint_until: Option<Instant>,
     /// Files dropped here go to the host.
@@ -251,6 +253,7 @@ impl App {
             let _ = w.set_cursor_grab(CursorGrabMode::None);
         }
         self.captured = on;
+        self.captured_until = on.then(|| Instant::now() + HINT);
         self.motion_rest = (0.0, 0.0);
         self.update_shortcuts();
     }
@@ -461,16 +464,19 @@ impl ApplicationHandler<UserEvent> for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         let until = |f: &Option<files::Shown>| f.as_ref().and_then(|f| f.until);
-        let before = (self.toolbar, self.hint_until, until(&self.file));
+        let hints = |w: &Self| (w.toolbar, w.hint_until, w.captured_until, until(&w.file));
+        let before = hints(self);
         self.toolbar = toolbar::rested(self.toolbar, now);
         self.hint_until = self.hint_until.filter(|t| *t > now);
+        self.captured_until = self.captured_until.filter(|t| *t > now);
         self.file.take_if(|f| f.until.is_some_and(|t| t <= now));
-        self.redraw |= before != (self.toolbar, self.hint_until, until(&self.file));
+        self.redraw |= before != hints(self);
         self.update_panels();
         self.update_pointer(event_loop);
         // The next time something changes without an event.
         let next = (self.toolbar.opens_at().into_iter())
             .chain(self.hint_until)
+            .chain(self.captured_until)
             .chain(until(&self.file));
         event_loop.set_control_flow(match next.min() {
             Some(when) => ControlFlow::WaitUntil(when),
@@ -733,6 +739,7 @@ pub fn run(
         away: false,
         connecting: true,
         refused: false,
+        captured_until: None,
         hint_until: None,
         files,
         file: None,

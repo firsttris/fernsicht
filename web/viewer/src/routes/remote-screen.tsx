@@ -7,12 +7,15 @@ import { Button, type SessionMode } from "@fernsicht/ui";
 import { VolumeX } from "lucide-react";
 import { type RefObject, useEffect, useRef } from "react";
 
+import type { Clip } from "../lib/clipboard";
 import { type FrameTiming, type LiveSession, frameTiming } from "../lib/host";
 import { NO_ZOOM, type TouchMode, type Zoom } from "../lib/touch";
 import { t } from "../strings";
 import { useHostPointer } from "./host-pointer";
 import { usePlayback } from "./playback";
 import { useGamepads, useRemoteInput } from "./remote-input";
+
+const nothing = () => Promise.resolve();
 
 /** The picture, the pointer, and the input that goes to the host. */
 export function RemoteScreen({
@@ -23,6 +26,7 @@ export function RemoteScreen({
   touchMode = "direct",
   zoom = NO_ZOOM,
   onZoom = () => {},
+  share = nothing,
 }: {
   session: LiveSession;
   mode: SessionMode;
@@ -33,6 +37,8 @@ export function RemoteScreen({
   touchMode?: TouchMode;
   zoom?: Zoom;
   onZoom?: (z: Zoom) => void;
+  /** Brings the clipboard here to the host. */
+  share?: (clip: Clip) => Promise<void>;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const zoomed = useRef<HTMLDivElement>(null);
@@ -58,7 +64,7 @@ export function RemoteScreen({
 
   useHostPointer(session, box, video, pointer);
   useGamepads(session);
-  useRemoteInput(session, mode, box, zoomed, video, { touchMode, zoom, onZoom });
+  useRemoteInput(session, mode, box, zoomed, video, { touchMode, zoom, onZoom }, share);
 
   return (
     <>

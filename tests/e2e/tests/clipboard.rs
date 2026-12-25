@@ -1,6 +1,6 @@
 //! The clipboard end to end: a real host and client, each on a desktop of
 //! its own (two compositors with data control). Copied on the client
-//! before the session, the text arrives on the host when it starts (the
+//! before the session, it arrives on the host when it starts (the
 //! client's clipboard wins); copied on the host, it arrives on the client.
 //! Runs where `FERNSICHT_WAYLAND_SOCKET` and `FERNSICHT_WAYLAND_SOCKET_2`
 //! name two such compositors (headless Sway in CI, `kwin_wayland
@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use fernsicht_client::{ClientConfig, InputHandle};
-use fernsicht_clipboard::{Clipboard, Current, Place};
+use fernsicht_clipboard::{Clipboard, Content, Current, Place};
 use fernsicht_e2e::Host;
 use fernsicht_host_agent::{HostConfig, InputKind};
 use fernsicht_input::Recorder;
@@ -26,8 +26,9 @@ fn sockets() -> Option<(PathBuf, PathBuf)> {
     both
 }
 
-/// The next text `c` sees within `secs` seconds that `want` accepts.
-fn wait_for(c: &Clipboard, secs: u64, want: &str) -> bool {
+/// Whether `c` sees `want` within `secs` seconds.
+fn wait_for(c: &Clipboard, secs: u64, want: impl std::convert::Into<Content>) -> bool {
+    let want = want.into();
     let deadline = std::time::Instant::now() + Duration::from_secs(secs);
     while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
         match c.changes().recv_timeout(left) {
@@ -40,7 +41,7 @@ fn wait_for(c: &Clipboard, secs: u64, want: &str) -> bool {
 }
 
 #[test]
-fn text_copied_on_either_side_arrives_on_the_other() {
+fn what_is_copied_on_either_side_arrives_on_the_other() {
     let Some((host_desktop, client_desktop)) = sockets() else {
         return;
     };
@@ -58,7 +59,7 @@ fn text_copied_on_either_side_arrives_on_the_other() {
     });
     let cfg = ClientConfig {
         host: host.addr().to_string(),
-        duration: Some(Duration::from_secs(4)),
+        duration: Some(Duration::from_secs(9)),
         input: Some(Arc::new(InputHandle::default())),
         clipboard: Place::At(client_desktop.clone()),
         ..ClientConfig::default()
@@ -74,6 +75,17 @@ fn text_copied_on_either_side_arrives_on_the_other() {
         wait_for(&on_client, 3, "auf dem Host kopiert: ä ö ü"),
         "the host's clipboard did not arrive on the client"
     );
+    // Pictures go the same ways, and text after one is text again.
+    let picture = |seed: u32| Content::Picture((0..300_000u32).map(|i| (i ^ seed) as u8).collect());
+    on_host.set(picture(1));
+    assert!(
+        wait_for(&on_client, 5, picture(1)),
+        "no picture on the client"
+    );
+    on_client.set("dazwischen".into());
+    assert!(wait_for(&on_host, 3, "dazwischen"));
+    on_client.set(picture(2));
+    assert!(wait_for(&on_host, 5, picture(2)), "no picture on the host");
     client.join().unwrap().unwrap();
     host.stop();
 }

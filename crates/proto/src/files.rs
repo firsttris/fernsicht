@@ -18,6 +18,11 @@ pub const MAX_FILE_LEN: u64 = u32::MAX as u64 * FILE_CHUNK as u64;
 /// Gaps one [`FileAck`] names.
 pub const MAX_GAPS: usize = 32;
 
+/// Set in the prefix flags of a [`FileOffer`]: the file is a picture (PNG)
+/// for the other side's clipboard, not for a folder. A peer from before
+/// that refuses the packet and never answers.
+pub(crate) const FLAG_PICTURE: u8 = 0x01;
+
 /// A file one side would like to send, until the other says what it makes
 /// of it. The name is what the sender calls it: the receiver decides where
 /// it goes and never takes a path from it.
@@ -28,6 +33,8 @@ pub struct FileOffer<'a> {
     pub id: u32,
     pub size: u64,
     pub name: &'a str,
+    /// For the clipboard, not for a folder.
+    pub picture: bool,
 }
 
 impl<'a> FileOffer<'a> {
@@ -38,7 +45,7 @@ impl<'a> FileOffer<'a> {
         assert!(self.name.len() <= MAX_FILE_NAME, "file name too long");
         let len = Self::HEADER_LEN + self.name.len();
         let mut w = Writer::new(&mut buf[..len]);
-        w.prefix(Kind::FileOffer, 0);
+        w.prefix(Kind::FileOffer, if self.picture { FLAG_PICTURE } else { 0 });
         w.u32(self.session_id);
         w.u32(self.id);
         w.u64(self.size);
@@ -46,7 +53,7 @@ impl<'a> FileOffer<'a> {
         len
     }
 
-    pub(crate) fn read(mut r: Reader<'a>) -> Result<Self, DecodeError> {
+    pub(crate) fn read(flags: u8, mut r: Reader<'a>) -> Result<Self, DecodeError> {
         let (session_id, id, size) = (r.u32()?, r.u32()?, r.u64()?);
         let name = r.rest();
         if size > MAX_FILE_LEN || name.is_empty() || name.len() > MAX_FILE_NAME {
@@ -58,6 +65,7 @@ impl<'a> FileOffer<'a> {
             id,
             size,
             name,
+            picture: flags & FLAG_PICTURE != 0,
         })
     }
 }
@@ -258,10 +266,18 @@ mod tests {
             id: 1,
             size: 5_000_000_000,
             name: "Überblick.pdf",
+            picture: false,
         };
         let n = offer.encode(&mut buf);
         assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::FileOffer(offer)));
         assert!(Packet::decode(&buf[..FileOffer::HEADER_LEN]).is_err());
+        let picture = FileOffer {
+            picture: true,
+            ..offer
+        };
+        let n = picture.encode(&mut buf);
+        assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::FileOffer(picture)));
+        offer.encode(&mut buf);
         assert!(Packet::decode(&buf[..FileOffer::HEADER_LEN + 1]).is_err());
         let huge = FileOffer {
             size: MAX_FILE_LEN + 1,

@@ -5,6 +5,8 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, bounded, unbounded};
@@ -28,13 +30,20 @@ const TELL_EVERY_US: u64 = 200_000;
 const GIVE_UP_US: u64 = 15_000_000;
 
 /// A file to send: its path, and the file itself where it is open already.
-type Waiting = (PathBuf, Option<File>);
+struct Waiting {
+    path: PathBuf,
+    file: Option<File>,
+    /// Sent only while it is the newest: the turn it was added in.
+    only: Option<u32>,
+}
 
 /// The session's sender. Its thread ends when this is dropped; a file on
 /// its way is given up then.
 pub struct Outbox {
     files: Sender<Waiting>,
     acks: Sender<FileAck>,
+    /// Counts what replaces what is on its way ([`Self::add_only`]).
+    turn: Arc<AtomicU32>,
 }
 
 impl Outbox {
@@ -46,14 +55,30 @@ impl Outbox {
         tell: impl Fn(Progress) + Send + 'static,
         most: impl Fn() -> f64 + Send + 'static,
     ) -> std::io::Result<Self> {
+        Self::start_from(1, session_id, send, tell, most)
+    }
+
+    /// The same, numbering its transfers from `first` on.
+    pub(crate) fn start_from(
+        first: u32,
+        session_id: u32,
+        send: impl Fn(&[u8]) + Send + 'static,
+        tell: impl Fn(Progress) + Send + 'static,
+        most: impl Fn() -> f64 + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let turn = Arc::new(AtomicU32::new(0));
+        let now = turn.clone();
         let (files, waiting) = unbounded::<Waiting>();
         let (acks, heard) = bounded(1024);
         std::thread::Builder::new()
             .name("files-out".into())
             .spawn(move || {
-                let mut id = 0;
-                while let Ok((path, file)) = waiting.recv() {
-                    id += 1;
+                for (id, next) in (first..).zip(waiting) {
+                    let only = next.only;
+                    let replaced = || only.is_some_and(|t| t != now.load(Ordering::Relaxed));
+                    if replaced() {
+                        continue;
+                    }
                     let line = Line {
                         session_id,
                         id,
@@ -61,17 +86,38 @@ impl Outbox {
                         tell: &tell,
                         most: &most,
                         heard: &heard,
+                        picture: only.is_some(),
+                        replaced: &replaced,
                     };
-                    send_file(&line, &path, file);
+                    send_file(&line, &next.path, next.file);
                 }
             })?;
-        Ok(Self { files, acks })
+        Ok(Self { files, acks, turn })
     }
 
     /// Sends the file at `path` after those before it; `file` is it where
     /// someone opened it already.
     pub fn add(&self, path: PathBuf, file: Option<File>) {
-        let _ = self.files.send((path, file));
+        let _ = self.files.send(Waiting {
+            path,
+            file,
+            only: None,
+        });
+    }
+
+    /// Sends a picture for the clipboard in place of all before it.
+    pub(crate) fn add_only(&self, file: File) {
+        let turn = self.turn.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = self.files.send(Waiting {
+            path: "clipboard.png".into(),
+            file: Some(file),
+            only: Some(turn),
+        });
+    }
+
+    /// Gives up what [`Self::add_only`] added.
+    pub(crate) fn drop_all(&self) {
+        self.turn.fetch_add(1, Ordering::Relaxed);
     }
 
     /// What the receiver says.
@@ -89,6 +135,10 @@ struct Line<'a> {
     tell: &'a dyn Fn(Progress),
     most: &'a dyn Fn() -> f64,
     heard: &'a Receiver<FileAck>,
+    /// For the clipboard.
+    picture: bool,
+    /// Something newer takes its place.
+    replaced: &'a dyn Fn() -> bool,
 }
 
 fn send_file(line: &Line<'_>, path: &Path, file: Option<File>) {
@@ -176,6 +226,9 @@ fn carry(line: &Line<'_>, file: &File, progress: &mut Progress) -> Result<(), Wh
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return Err(Why::Cancelled),
         };
+        if (line.replaced)() {
+            return Err(Why::Cancelled);
+        }
         let now = now_us();
         while let Some(ack) = next {
             if ack.id == line.id {
@@ -216,6 +269,7 @@ fn send_offer(line: &Line<'_>, p: &Progress) {
         id: line.id,
         size: p.size,
         name: &name,
+        picture: line.picture,
     }
     .encode(&mut buf);
     (line.send)(&buf[..n]);

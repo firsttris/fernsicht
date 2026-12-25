@@ -2,6 +2,7 @@
 //! thread that reads the socket only hands packets over; when the disk
 //! cannot follow, pieces are dropped there and sent again later.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
@@ -10,6 +11,7 @@ use fernsicht_proto::{
 };
 
 use crate::arrived::Arrived;
+use crate::pictures::MAX_PICTURE;
 use crate::place::{self, Folder, Unfinished};
 use crate::{Progress, State, Why, pieces};
 
@@ -21,6 +23,13 @@ const ANSWER_WITHIN: Duration = Duration::from_millis(10);
 const GIVE_UP: Duration = Duration::from_secs(20);
 /// Pieces waiting for the disk: 2 MiB.
 const QUEUE: usize = 2048;
+
+/// Where what arrives goes.
+pub enum Into {
+    Folder(Folder),
+    /// A picture for the clipboard, handed over whole.
+    Memory(Sender<Vec<u8>>),
+}
 
 enum In {
     Offer {
@@ -48,7 +57,7 @@ impl Inbox {
     /// `send` sends a packet to the other side; `tell` hears how it goes.
     pub fn start(
         session_id: u32,
-        to: Folder,
+        to: Into,
         send: impl Fn(&[u8]) + Send + 'static,
         tell: impl Fn(Progress) + Send + 'static,
     ) -> std::io::Result<Self> {
@@ -126,7 +135,7 @@ struct Arriving {
     id: u32,
     name: String,
     size: u64,
-    file: Unfinished,
+    file: Growing,
     there: Arrived,
     /// Bytes there.
     bytes: u64,
@@ -163,7 +172,37 @@ impl Arriving {
     }
 }
 
-fn receive(rx: &Receiver<In>, to: &Folder, answer: &Answer<'_>, tell: &dyn Fn(Progress)) {
+/// The file as far as it is there.
+enum Growing {
+    File(Unfinished),
+    Memory(Vec<u8>, Sender<Vec<u8>>),
+}
+
+impl Growing {
+    fn write(&mut self, data: &[u8], offset: u64) -> std::io::Result<()> {
+        match self {
+            Growing::File(f) => f.write(data, offset),
+            Growing::Memory(bytes, _) => {
+                // Within the size it was made with (`piece_len`).
+                bytes[offset as usize..][..data.len()].copy_from_slice(data);
+                Ok(())
+            }
+        }
+    }
+
+    /// It is whole: the path it has now, if it has one.
+    fn finish(self) -> std::io::Result<Option<PathBuf>> {
+        match self {
+            Growing::File(f) => f.finish().map(Some),
+            Growing::Memory(bytes, to) => {
+                let _ = to.send(bytes);
+                Ok(None)
+            }
+        }
+    }
+}
+
+fn receive(rx: &Receiver<In>, to: &Into, answer: &Answer<'_>, tell: &dyn Fn(Progress)) {
     let mut now: Option<Arriving> = None;
     // How the last file ended: the sender asks until it hears it.
     let mut ended: Option<(u32, FileState)> = None;
@@ -244,7 +283,8 @@ fn receive(rx: &Receiver<In>, to: &Folder, answer: &Answer<'_>, tell: &dyn Fn(Pr
         if let Some(a) = now.take_if(|a| a.there.complete()) {
             let mut end = a.progress(State::Done);
             let state = match a.file.finish() {
-                Ok(path) => {
+                Ok(None) => FileState::Done,
+                Ok(Some(path)) => {
                     log::info!("files: {} arrived", path.display());
                     if let Some(n) = path.file_name() {
                         end.name = n.to_string_lossy().into_owned();
@@ -267,13 +307,19 @@ fn receive(rx: &Receiver<In>, to: &Folder, answer: &Answer<'_>, tell: &dyn Fn(Pr
     }
 }
 
-fn open(to: &Folder, id: u32, size: u64, name: &str) -> std::io::Result<Arriving> {
-    let dir = place::folder(to)?;
+fn open(to: &Into, id: u32, size: u64, name: &str) -> std::io::Result<Arriving> {
+    let file = match to {
+        Into::Folder(to) => Growing::File(Unfinished::create(&place::folder(to)?, name)?),
+        Into::Memory(_) if size > MAX_PICTURE as u64 => {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        Into::Memory(tx) => Growing::Memory(vec![0; size as usize], tx.clone()),
+    };
     Ok(Arriving {
         id,
         name: place::harmless(name),
         size,
-        file: Unfinished::create(&dir, name)?,
+        file,
         there: Arrived::new(pieces(size)),
         bytes: 0,
         unanswered: 0,

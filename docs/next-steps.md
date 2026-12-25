@@ -40,7 +40,7 @@ From the [performance](performance.md) page, in its recommended order:
 
 ## 4. Features
 
-- **Pictures in the clipboard** (text works), whole folders by drag and drop, and files in the web viewer.
+- **Whole folders** by drag and drop.
 - **Rumble in the web viewer**, more than four controllers, and the DualSense's adaptive triggers
   and lightbar (gyro and touchpad work).
 - **A visible hint when the pointer is captured**, and how to release it.

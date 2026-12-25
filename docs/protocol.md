@@ -36,7 +36,7 @@ into IP fragments. Once a session is secure, every packet travels inside a **Sea
 | Rumble (23) | host → client | a pad's motors, as a game on the host plays them: pad, low- and high-frequency strength, duration |
 | Clipboard (24) / ClipboardAck (25) | both | a piece of a clipboard text (its serial, length and offset; up to 1 KiB, 256 KiB a text); how much of a text arrived without gaps. Pieces not acknowledged within 300 ms go again from there; a newer text replaces one on its way |
 | HostAddress (26) | host → client | the host's address in the user's Tailscale network, for the client to try when the host does not answer in the LAN |
-| FileOffer (27) / FileChunk (28) / FileCancel (30) | both | a file's number, size and name; a piece of it (1 KiB) with the time it left; the sender gives it up |
+| FileOffer (27) / FileChunk (28) / FileCancel (30) | both | a file's number, size and name, and whether it is a picture for the clipboard; a piece of it (1 KiB) with the time it left; the sender gives it up |
 | FileAck (29) | both | whether the file is wanted, there or failed; which pieces arrived (up to 32 gaps) and how long the newest took |
 
 Limits are enforced while parsing: frames at most 8 MiB, at most 1,024 shards per FEC group, pointer
@@ -187,6 +187,9 @@ most 20 times a second and all of them 200 times, so a flood from one machine ca
 the others.
 
 ## Files
+
+Pictures for the clipboard go this way, too, only into memory. Browsers have a data channel for it
+instead (`apps/host-agent/src/web/transfers.rs`).
 
 A file goes over the session's own packets, sealed like everything else, and must not be felt in the
 picture or the input (`crates/files`):

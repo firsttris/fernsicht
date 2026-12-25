@@ -21,18 +21,21 @@
 //! encrypted data channel and proves it has it the next time.
 //!
 //! [`server`] answers the page's requests, [`offer`] answers a browser's
-//! offer, [`rtc`] runs the WebRTC thread and [`commands`] reads what the
-//! browser sends over the data channel.
+//! offer, [`rtc`] runs the WebRTC thread, [`commands`] reads what the
+//! browser sends over the data channel, and [`transfers`] carries the
+//! clipboard and files on two more.
 
 mod commands;
 mod offer;
 mod rate;
 mod rtc;
 mod server;
+mod transfers;
 
 pub(crate) use offer::{WebSetup, accept, local_ip_towards};
 pub(crate) use rtc::spawn;
 pub(crate) use server::{check_pin, serve};
+pub(crate) use transfers::{Share, Transfers};
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::Ordering;
@@ -230,6 +233,7 @@ pub fn export_viewer_types(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError
     server::Connected::export_all(cfg)?;
     server::Refused::export_all(cfg)?;
     ToBrowser::export_all(cfg)?;
+    transfers::Transfer::export_all(cfg)?;
     commands::FromBrowser::export_all(cfg)
 }
 

@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use fernsicht_files::inbox::{Inbox, refuse};
+use crossbeam_channel::Sender;
+use fernsicht_files::inbox::{Inbox, Into, refuse};
 use fernsicht_files::outbox::Outbox;
 use fernsicht_files::place::Folder;
 use fernsicht_files::{Progress, State};
@@ -23,12 +24,12 @@ pub(crate) fn open(to: &Folder, link: &Link, session_id: u32) -> Option<Inbox> {
         return None;
     }
     let tell = |p: Progress| note("from", &p);
-    Inbox::start(session_id, to.clone(), sender(link), tell)
+    Inbox::start(session_id, Into::Folder(to.clone()), sender(link), tell)
         .map_err(|e| log::warn!("files: {e}"))
         .ok()
 }
 
-fn sender(link: &Link) -> impl Fn(&[u8]) + Send + 'static {
+pub(crate) fn sender(link: &Link) -> impl Fn(&[u8]) + Clone + Send + 'static + use<> {
     let link = link.clone();
     // What does not go out is sent again like a lost packet.
     move |p: &[u8]| drop(link.send_background(p))
@@ -44,14 +45,21 @@ fn note(way: &str, p: &Progress) {
 }
 
 /// Why the control socket takes no file.
-pub(crate) const NOBODY: &str = "no device is connected that takes files (a browser takes none)";
+pub(crate) const NOBODY: &str = "no device is connected";
 pub(crate) const NOT_OPEN: &str = "the open file must come with the request";
 pub(crate) const NOT_WHOLE: &str = "the file's whole path is needed";
 
 /// Where files for the connected device are handed in: the running
 /// session's sender.
 #[derive(Default)]
-pub struct Outgoing(Mutex<Option<(u32, Outbox)>>);
+pub struct Outgoing(Mutex<Option<(u32, Way)>>);
+
+/// The way to the connected device.
+enum Way {
+    Client(Outbox),
+    /// A web session's thread that reads them.
+    Browser(Sender<(PathBuf, File)>),
+}
 
 impl Outgoing {
     /// Sends `file`, which its owner opened at `path`, after those before
@@ -62,8 +70,10 @@ impl Outgoing {
         }
         let file = file.ok_or(NOT_OPEN)?;
         let session = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let (_, outbox) = session.as_ref().ok_or(NOBODY)?;
-        outbox.add(path, Some(file));
+        match session.as_ref().ok_or(NOBODY)? {
+            (_, Way::Client(outbox)) => outbox.add(path, Some(file)),
+            (_, Way::Browser(tx)) => tx.send((path, file)).map_err(|_| NOBODY)?,
+        }
         Ok(())
     }
 
@@ -74,26 +84,42 @@ impl Outgoing {
         session_id: u32,
         shared: &Arc<Shared>,
     ) -> Connected {
-        let shared = shared.clone();
-        let most = move || {
-            room(
-                shared.delivery_kbps.load(Ordering::Relaxed),
-                shared.target_kbps.load(Ordering::Relaxed),
-            )
-        };
         let tell = |p: Progress| note("to", &p);
-        let outbox = Outbox::start(session_id, sender(link), tell, most)
+        let outbox = Outbox::start(session_id, sender(link), tell, beside_picture(shared))
             .map_err(|e| log::warn!("files: {e}"))
             .ok();
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = outbox.map(|o| (session_id, o));
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+            outbox.map(|o| (session_id, Way::Client(o)));
+        Connected(self.clone(), session_id)
+    }
+
+    /// The same for a browser, whose session reads the files itself.
+    pub(crate) fn connect_web(
+        self: &Arc<Self>,
+        session_id: u32,
+        to: Sender<(PathBuf, File)>,
+    ) -> Connected {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((session_id, Way::Browser(to)));
         Connected(self.clone(), session_id)
     }
 
     fn heard(&self, ack: fernsicht_proto::FileAck) {
         let session = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, outbox)) = session.as_ref() {
+        if let Some((_, Way::Client(outbox))) = session.as_ref() {
             outbox.heard(ack);
         }
+    }
+}
+
+/// [`room`] of the running session.
+pub(crate) fn beside_picture(shared: &Arc<Shared>) -> impl Fn() -> f64 + Send + 'static + use<> {
+    let shared = shared.clone();
+    move || {
+        room(
+            shared.delivery_kbps.load(Ordering::Relaxed),
+            shared.target_kbps.load(Ordering::Relaxed),
+        )
     }
 }
 
@@ -125,7 +151,20 @@ impl Drop for Connected {
 /// An authentic packet about files.
 pub(crate) fn on_packet(s: &Session, packet: &Packet<'_>, recv_us: u64) {
     let ours = |id: u32| id == s.params.session_id;
+    let picture = s.clipboard.as_ref();
+    let about = match packet {
+        Packet::FileOffer(o) => o.session_id,
+        Packet::FileChunk(c, _) => c.session_id,
+        Packet::FileCancel(c) => c.session_id,
+        Packet::FileAck(a) => a.session_id,
+        _ => return,
+    };
+    if ours(about) && picture.is_some_and(|c| c.on_picture(packet, recv_us)) {
+        return;
+    }
     match (packet, &s.files) {
+        // No clipboard here to take it.
+        (Packet::FileOffer(o), _) if o.picture && ours(about) => refuse(o, sender(&s.link)),
         (Packet::FileAck(a), _) if ours(a.session_id) => {
             if let Some(Connected(outgoing, _)) = &s.outgoing {
                 outgoing.heard(*a);

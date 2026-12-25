@@ -147,7 +147,7 @@ impl HostAgent {
         let is_web = web.is_some();
         // Only for a client that may control the desktop anyway.
         let clipboard = (input.is_some() && !is_web)
-            .then(|| crate::clipboard::open(&self.cfg.clipboard))
+            .then(|| crate::clipboard::open(&self.cfg.clipboard, &link, params.session_id, &shared))
             .flatten();
         let files = (input.is_some() && !is_web)
             .then(|| crate::files::open(&self.cfg.files, &link, params.session_id))
@@ -236,6 +236,14 @@ impl HostAgent {
         // it there (the host's loop only polls every 100 ms).
         if let Some((setup, (_, rx))) = web {
             let shared = pipe.shared.clone();
+            let share = crate::web::Share {
+                clipboard: &self.cfg.clipboard,
+                files: &self.cfg.files,
+                outgoing: &self.files,
+                session_id: pipe.params.session_id,
+                controls: input.is_some(),
+            };
+            let transfers = crate::web::Transfers::new(&share, &shared);
             threads.add(crate::web::spawn(
                 setup,
                 codec,
@@ -243,6 +251,7 @@ impl HostAgent {
                 rx,
                 input.take(),
                 self.cfg.security.clone(),
+                transfers,
             )?);
         }
         Ok(threads.done())
