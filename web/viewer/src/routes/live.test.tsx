@@ -48,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   currentSession()?.close();
+  FakePeerConnection.initial = "connected";
   localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -560,6 +561,27 @@ describe("Web-Viewer am Host", () => {
     expect(currentSession()).toBeNull();
     await user.click(screen.getByRole("button", { name: "Neu verbinden" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
+  it("says that it connects, until it does", async () => {
+    FakePeerConnection.initial = "new";
+    const { pc } = await connected();
+    expect(screen.getByRole("status")).toHaveTextContent("Verbindung wird aufgebaut");
+    act(() => pc.setState("connecting"));
+    expect(screen.getByRole("status")).toHaveTextContent("Verbindung wird aufgebaut");
+    act(() => pc.setState("connected"));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("says why when no connection comes to be", async () => {
+    FakePeerConnection.initial = "connecting";
+    const { pc } = await connected();
+    act(() => pc.drop());
+    expect(
+      screen.getByRole("heading", { name: "Keine Verbindung mit zentrale zustande gekommen" }),
+    ).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(/UDP.*Firewall.*VPN/);
+    await waitFor(() => expect(pc.closed).toBe(true));
   });
 
   it("rides out a short interruption", async () => {

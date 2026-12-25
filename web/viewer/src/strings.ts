@@ -39,7 +39,11 @@ const ENGLISH = {
 
   // Session
   "Verbindung mit {name} beendet": "Connection to {name} ended",
+  "Keine Verbindung mit {name} zustande gekommen": "Could not connect to {name}",
+  "Der Host hat geantwortet, aber Bild und Ton kommen nicht durch: Sie brauchen UDP. Oft blockiert es eine Firewall (am Host oder im Netz) oder ein VPN, das nur Webseiten durchlässt.":
+    "The host answered, but picture and sound do not get through: they need UDP. Often a firewall (on the host or in the network) blocks it, or a VPN that lets only web pages through.",
   "Neu verbinden": "Connect again",
+  "Verbindung wird aufgebaut …": "Connecting …",
   "Verbindung unterbrochen …": "Connection interrupted …",
   "Bildschirm von {name}": "Screen of {name}",
   "Zum Starten klicken": "Click to start",

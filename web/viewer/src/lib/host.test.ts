@@ -4,7 +4,9 @@ import { FakePeerConnection, installFakes } from "../test-rtc";
 import {
   connect,
   connectErrorText,
-  connectionPhase,
+  type ConnectionNow,
+  type ConnectionPhase,
+  connectionNow,
   currentSession,
   fetchHostInfo,
   frameTiming,
@@ -13,6 +15,7 @@ import {
   type HostStats,
   meanTiming,
   parseToBrowser,
+  phaseStep,
   summarize,
 } from "./host";
 
@@ -127,14 +130,27 @@ describe("host API", () => {
   });
 
   it("tells a passing interruption from the end", () => {
-    expect(connectionPhase("connected", "open")).toBe("live");
-    expect(connectionPhase("connecting", "connecting")).toBe("live");
-    expect(connectionPhase("disconnected", "open")).toBe("interrupted");
-    expect(connectionPhase("failed", "open")).toBe("ended");
-    expect(connectionPhase("closed", "open")).toBe("ended");
+    expect(connectionNow("connected", "open")).toBe("live");
+    expect(connectionNow("new", "connecting")).toBe("connecting");
+    expect(connectionNow("connecting", "connecting")).toBe("connecting");
+    expect(connectionNow("disconnected", "open")).toBe("interrupted");
+    expect(connectionNow("failed", "open")).toBe("ended");
+    expect(connectionNow("closed", "open")).toBe("ended");
     // The host closed the data channel: over, whatever ICE says.
-    expect(connectionPhase("connected", "closed")).toBe("ended");
-    expect(connectionPhase("disconnected", "closing")).toBe("ended");
+    expect(connectionNow("connected", "closed")).toBe("ended");
+    expect(connectionNow("disconnected", "closing")).toBe("ended");
+  });
+
+  it("tells a connection that ended from one that never was", () => {
+    const run = (...now: ConnectionNow[]) => now.reduce<ConnectionPhase>(phaseStep, "connecting");
+    expect(run("connecting", "live")).toBe("live");
+    expect(run("connecting", "ended")).toBe("unreached");
+    // ICE was there for a moment, the encryption was not.
+    expect(run("interrupted")).toBe("connecting");
+    expect(run("live", "interrupted", "connecting")).toBe("interrupted");
+    expect(run("live", "interrupted", "live")).toBe("live");
+    expect(run("live", "ended", "live")).toBe("ended");
+    expect(run("ended", "live")).toBe("unreached");
   });
 
   it("closes a session no page holds any more", async () => {

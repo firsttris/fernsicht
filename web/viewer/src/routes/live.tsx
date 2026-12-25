@@ -25,7 +25,7 @@ import {
 import { NO_ZOOM, type TouchMode, type Zoom } from "../lib/touch";
 import { useVisiblePart } from "../lib/viewport";
 import { t } from "../strings";
-import { useConnectionPhase } from "./connection-phase";
+import { isOver, useConnectionPhase } from "./connection-phase";
 import { RemoteScreen } from "./remote-screen";
 import { TextInput, toggleKeyboard, useTouchScreen } from "./text-input";
 
@@ -93,16 +93,12 @@ export function LiveSessionPage({
     };
   }, [session]);
 
-  if (phase === "ended" || noHevc) {
+  if (isOver(phase) || noHevc) {
+    const ending = noHevc ? "no-hevc" : phase === "unreached" ? "unreached" : "ended";
     return (
       <SessionEnded
-        title={
-          noHevc
-            ? t(
-                "Dieser Browser zeigt HEVC nicht an. Ab jetzt nimmt Fernsicht hier ein anderes Format.",
-              )
-            : t("Verbindung mit {name} beendet", { name: session.hostName })
-        }
+        title={t(ENDINGS[ending], { name: session.hostName })}
+        reason={ending === "unreached" ? t(UNREACHED_WHY) : undefined}
         action={t("Neu verbinden")}
         onAction={onEnd}
       />
@@ -155,17 +151,35 @@ export function LiveSessionPage({
         onZoom={setZoom}
       />
       <TextInput session={session} input={keyboard} />
-      {phase === "interrupted" && (
+      {(phase === "connecting" || phase === "interrupted") && (
         <div
           role="status"
           className="pointer-events-none absolute inset-x-0 top-1/3 mx-auto w-fit rounded-md bg-background/90 px-4 py-2 text-sm shadow-lg"
         >
-          {t("Verbindung unterbrochen …")}
+          {t(PHASE_TEXT[phase])}
         </div>
       )}
     </SessionView>
   );
 }
+
+/** What the session's end is called. */
+const ENDINGS = {
+  ended: "Verbindung mit {name} beendet",
+  unreached: "Keine Verbindung mit {name} zustande gekommen",
+  "no-hevc":
+    "Dieser Browser zeigt HEVC nicht an. Ab jetzt nimmt Fernsicht hier ein anderes Format.",
+} as const;
+
+/** The host answered the page (TCP), WebRTC's packets got nowhere. */
+const UNREACHED_WHY =
+  "Der Host hat geantwortet, aber Bild und Ton kommen nicht durch: Sie brauchen UDP. Oft blockiert es eine Firewall (am Host oder im Netz) oder ein VPN, das nur Webseiten durchlässt.";
+
+/** What a phase says over the picture. */
+const PHASE_TEXT = {
+  connecting: "Verbindung wird aufgebaut …",
+  interrupted: "Verbindung unterbrochen …",
+} as const;
 
 /** Pressed in order, released in reverse, like a person would. */
 function sendKeys(session: LiveSession, codes: number[]) {

@@ -25,7 +25,9 @@ export class FakePeerConnection extends EventTarget {
   channels = new Map<string, FakeChannel>();
   remote: RTCSessionDescriptionInit | undefined;
   closed = false;
-  connectionState: RTCPeerConnectionState = "connected";
+  /** The state new connections start in. */
+  static initial: RTCPeerConnectionState = "connected";
+  connectionState = FakePeerConnection.initial;
   ontrack: ((e: { receiver: object; track: object }) => void) | null = null;
   report = new Map<string, Record<string, unknown>>();
 

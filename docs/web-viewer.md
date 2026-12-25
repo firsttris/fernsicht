@@ -57,7 +57,8 @@ network. The host serves the page itself.
   picture shows “Verbindung unterbrochen …” and continues when it comes
   back; after 10 s without it, the session ends. Leaving the page (browser
   back, closing the tab) ends the session on the host at once. A browser
-  that never manages to connect (blocked UDP) is given up after 10 s.
+  that never manages to connect (blocked UDP) is given up after 10 s; the
+  page then says that a firewall or a VPN may be in the way.
 - **Monitors:** with two or more monitors on the host, “Bildschirm wählen”
   (choose screen) in the toolbar switches the one shown.
 - **System keys:** Ctrl+Alt+Del, the Super key (KDE: Meta) and similar keys are in

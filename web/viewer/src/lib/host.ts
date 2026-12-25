@@ -189,22 +189,40 @@ let live: LiveSession | null = null;
 /** The session the connect page started, for the session page. */
 export const currentSession = () => live;
 
-/** What the connection's state means for the session. */
-export type ConnectionPhase = "live" | "interrupted" | "ended";
+/** Where a session's connection is: `unreached` ended before it ever came
+ * to be, `ended` after. */
+export type ConnectionPhase = "connecting" | "live" | "interrupted" | "ended" | "unreached";
+
+/** What the browser reports of the connection right now. */
+export type ConnectionNow = Exclude<ConnectionPhase, "unreached">;
 
 /**
  * `disconnected` is passing (ICE often recovers from a Wi-Fi blip);
  * `failed`, `closed` or a closed data channel (the host ended it) are not.
  */
-export function connectionPhase(
+export function connectionNow(
   pc: RTCPeerConnectionState,
   channel: RTCDataChannelState,
-): ConnectionPhase {
+): ConnectionNow {
   if (pc === "failed" || pc === "closed" || channel === "closing" || channel === "closed") {
     return "ended";
   }
-  return pc === "disconnected" ? "interrupted" : "live";
+  if (pc === "disconnected") return "interrupted";
+  return pc === "connected" ? "live" : "connecting";
 }
+
+/** The next phase: over stays over, and a connection is only interrupted
+ * once it was there. */
+export function phaseStep(before: ConnectionPhase, now: ConnectionNow): ConnectionPhase {
+  if (before === "ended" || before === "unreached") return before;
+  if (now === "live") return now;
+  if (before === "connecting") return now === "ended" ? "unreached" : "connecting";
+  return now === "connecting" ? "interrupted" : now;
+}
+
+/** How long connecting may take; the host gives up after 10 s
+ * (`apps/host-agent/src/web`). */
+export const CONNECT_GRACE_MS = 12_000;
 
 /** How long an interrupted connection may take to come back. */
 export const RECONNECT_GRACE_MS = 10_000;
