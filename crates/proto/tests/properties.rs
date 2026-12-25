@@ -109,7 +109,7 @@ proptest! {
         let n = hello.encode(&mut buf);
         prop_assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::Hello(hello)));
         let codec = [Codec::Synthetic, Codec::H264, Codec::Hevc, Codec::Av1][codec as usize];
-        let ack = HelloAck { session_id, width, height, fps, codec, refresh };
+        let ack = HelloAck { session_id, width, height, fps, codec, refresh, view_only: take_over };
         let n = ack.encode(&mut buf);
         prop_assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::HelloAck(ack)));
         let bye = Bye { session_id };

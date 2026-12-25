@@ -11,7 +11,7 @@ use fernsicht_proto::{ClockPing, ClockPong, Hello, InputAck, InputHeader, MAX_DA
 use crate::HostAgent;
 use crate::health::{self, End};
 use crate::limits::PerSource;
-use crate::security::PairingExchange;
+use crate::security::{HostSecurity, PairingExchange};
 use crate::session::{Session, log_session, on_feedback};
 
 /// Discovery answers a second per asking address, and in total (each answer
@@ -60,7 +60,7 @@ impl HostAgent {
     }
 
     /// Ends the session when the user ended it here, its device was
-    /// unpaired, its threads stopped or its client went quiet.
+    /// unpaired or got other rights, its threads stopped or its client went quiet.
     pub(crate) fn end_if_over(&self, l: &mut Loop) {
         let revoked = self.cfg.security.as_ref().and_then(|sec| {
             let now = sec.revocations();
@@ -80,14 +80,8 @@ impl HostAgent {
             if ended_here {
                 return Some(End::EndedHere);
             }
-            if let Some(sec) = revoked
-                && (s.client.is_some_and(|key| sec.is_paired(&key).is_none())
-                    || s.shared
-                        .browser
-                        .get()
-                        .is_some_and(|id| sec.browser(id).is_none()))
-            {
-                return Some(End::Unpaired);
+            if let Some(why) = revoked.and_then(|sec| lost_access(sec, s)) {
+                return Some(why);
             }
             health::session_end(
                 s.web,
@@ -276,6 +270,21 @@ impl HostAgent {
         } else if authentic && let Some(s) = l.session.as_ref() {
             let _ = s.link.send(&l.out[..n]);
         }
+    }
+}
+
+/// Whether a session's device was unpaired, or has other rights now than
+/// the session started with.
+fn lost_access(sec: &HostSecurity, s: &Session) -> Option<End> {
+    // What its device may now; a browser that came with a PIN has no entry.
+    let now = match (s.client, s.shared.browser.get()) {
+        (Some(key), _) => sec.is_paired(&key).map(|p| p.view_only),
+        (None, Some(id)) => sec.browser(id).map(|b| b.view_only),
+        (None, None) => return None,
+    };
+    match now {
+        None => Some(End::Unpaired),
+        Some(view_only) => (view_only != s.params.view_only).then_some(End::AccessChanged),
     }
 }
 

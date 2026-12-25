@@ -161,7 +161,7 @@ install_from() {
         echo "$version installiert (systemd läuft nicht: startet beim nächsten Boot)."
     fi
     echo "  Gerät koppeln: sudo fernsicht-host-agent pair"
-    echo "  Im Browser:    http://$(address):$port"
+    echo "  Im Browser:    http://$(address):$port (oder https://…)"
     echo "  Log:           journalctl -u $unit -f"
     echo "  Entfernen:     sudo $dir/install.sh --uninstall"
 }

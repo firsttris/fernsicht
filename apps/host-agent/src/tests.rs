@@ -201,6 +201,7 @@ fn params(codecs: CodecSet) -> SessionParams {
         refresh: false,
         ten_bit: CodecSet::EMPTY,
         screen: Colour::SDR,
+        view_only: false,
     }
 }
 
@@ -653,6 +654,7 @@ fn handshake_times_outlive_a_restart_and_reset_on_pairing() {
         name: "bazzite".into(),
         address: None,
         mac: None,
+        view_only: false,
         paired_at: 0,
     });
     assert!(open().handshake_is_new(&client, 5));

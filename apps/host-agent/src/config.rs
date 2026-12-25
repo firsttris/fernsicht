@@ -53,6 +53,8 @@ pub struct HostConfig {
     pub web: Option<String>,
     /// The built viewer (`web/viewer/dist`) the web server serves.
     pub web_root: Option<PathBuf>,
+    /// The certificate it is served with over HTTPS.
+    pub web_certificate: crate::Certificate,
     /// Settings the desktop's user changes while the host runs.
     pub settings: Arc<HostSettings>,
     /// Where the GPU's clock settings are noted during a session, so a
@@ -271,6 +273,7 @@ impl Default for HostConfig {
             description: HostDescription::default(),
             web: None,
             web_root: None,
+            web_certificate: crate::Certificate::Fresh,
             settings: Arc::default(),
             power_record: None,
             keep_awake: false,
@@ -295,4 +298,6 @@ pub struct SessionParams {
     /// What the screen holds (its depth, HDR or not); the stream takes it
     /// in 10 bit where the client decodes that.
     pub screen: Colour,
+    /// The device may only watch: no input, no clipboard.
+    pub view_only: bool,
 }

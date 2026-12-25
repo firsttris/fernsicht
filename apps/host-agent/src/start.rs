@@ -62,6 +62,7 @@ impl HostAgent {
             ten_bit: hello.ten_bit.and(hello.codecs),
             // Known once the screen is opened.
             screen: Colour::SDR,
+            view_only: false,
         }
     }
 
@@ -114,7 +115,10 @@ impl HostAgent {
             .target_kbps
             .store(params.bitrate_kbps, Ordering::Relaxed);
         shared.set_screen(source.screen());
-        let mut input = make_input(&self.cfg.input, &shared);
+        // Without a way in, nothing a watching device sends gets through.
+        let mut input = (!params.view_only)
+            .then(|| make_input(&self.cfg.input, &shared))
+            .flatten();
         let (crypto, handshake_reply) = match secure {
             None => (None, None),
             Some(responder) => {
@@ -309,6 +313,7 @@ impl HostAgent {
             fps: p.fps,
             codec,
             refresh: p.refresh,
+            view_only: p.view_only,
         }
     }
 }

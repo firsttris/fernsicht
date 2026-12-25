@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use anyhow::Context;
 use crossbeam_channel::{Sender, bounded};
 use fernsicht_secure::browser::Browser;
 use serde::{Deserialize, Serialize};
@@ -18,11 +19,13 @@ use super::{Login, WebError, WebRequest};
 use crate::HostSecurity;
 use crate::control::StatusCell;
 use crate::http::{self, Body, Head, Method, Response};
+use crate::tls::{Certificate, Tls};
 
 /// Serves the viewer page from `root` and the API until `stop`.
 pub(crate) fn serve(
     addr: &str,
     root: Option<PathBuf>,
+    certificate: Certificate,
     sec: Arc<HostSecurity>,
     requests: Sender<WebRequest>,
     session: StatusCell,
@@ -31,7 +34,9 @@ pub(crate) fn serve(
     let listener = std::net::TcpListener::bind(addr)
         .map_err(|e| anyhow::anyhow!("web server on {addr}: {e}"))?;
     let local = listener.local_addr()?;
-    let t = http::serve(listener, stop, move |head, body, from| {
+    let tls = Tls::new(certificate, sec.name()).context("the web viewer's certificate")?;
+    log::info!("web viewer certificate SHA-256 {}", tls.fingerprint);
+    let t = http::serve(listener, tls, stop, move |head, body, from| {
         let busy = || session.lock().is_ok_and(|s| s.is_some());
         handle(head, body, from, root.as_deref(), &sec, &busy, &requests)
     })?;
@@ -85,6 +90,7 @@ pub(crate) struct BrowserProof {
 
 /// The answer to a connect: our SDP and the stream's size and rate.
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub(crate) struct Connected {
     #[cfg_attr(feature = "ts", ts(type = "RTCSessionDescriptionInit"))]
@@ -92,6 +98,8 @@ pub(crate) struct Connected {
     pub width: u16,
     pub height: u16,
     pub fps: u16,
+    /// This browser may only watch.
+    pub view_only: bool,
 }
 
 /// Any request turned away.
@@ -271,6 +279,7 @@ fn connect(
                 width: a.params.width,
                 height: a.params.height,
                 fps: a.params.fps,
+                view_only: a.params.view_only,
             },
         ),
         Ok(Err(e)) => refused(e),

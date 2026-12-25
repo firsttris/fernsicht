@@ -39,6 +39,7 @@ mod still;
 #[cfg(test)]
 mod tests;
 mod throughput;
+mod tls;
 mod web;
 
 // The crate's public API, as before the split into modules.
@@ -51,6 +52,7 @@ pub use config::{
 };
 pub use security::{HostSecurity, PAIRING_ATTEMPTS, PAIRING_ATTEMPTS_TOTAL, PAIRING_OPEN_FOR};
 pub use shared::HostStats;
+pub use tls::Certificate;
 #[cfg(feature = "ts")]
 pub use web::export_viewer_types;
 
@@ -121,6 +123,7 @@ impl HostAgent {
                 let (thread, addr) = web::serve(
                     addr,
                     cfg.web_root.clone(),
+                    cfg.web_certificate.clone(),
                     sec.clone(),
                     tx,
                     status.clone(),

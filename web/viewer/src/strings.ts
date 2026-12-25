@@ -23,8 +23,9 @@ const ENGLISH = {
   "Bild, Ton und Eingaben laufen verschlüsselt (WebRTC). Die PIN gilt einmal. Für die niedrigste Latenz nutze die Desktop-App.":
     "Picture, sound and input are encrypted (WebRTC). The PIN works once. For the lowest latency use the desktop app.",
   "Systemtasten und Spielmaus freischalten": "Unlock system keys and the game mouse",
-  "Diese Seite kommt über einfaches HTTP. Dann gibt der Browser Alt+Tab und die Super-Taste im Vollbild nicht an den Host weiter und liefert in Spielen keine rohen Mausbewegungen. So geht es trotzdem: {flag} in die Adresszeile kopieren, dort {origin} eintragen, „Enabled“ wählen und den Browser neu starten.":
-    "This page comes over plain HTTP. The browser then does not pass Alt+Tab and the Super key on to the host in fullscreen and gives games no raw mouse movement. To get them anyway: copy {flag} into the address bar, enter {origin} there, choose “Enabled” and restart the browser.",
+  "Diese Seite über HTTPS öffnen": "Open this page over HTTPS",
+  "Dann gibt der Browser im Vollbild auch Alt+Tab und die Super-Taste an den Host weiter und liefert in Spielen rohe Mausbewegungen, soweit er das kann. Hat der Host kein eigenes Zertifikat, warnt der Browser beim ersten Mal: einmal bestätigen. Einen gemerkten Browser fragt die Seite dort noch einmal nach der PIN.":
+    "The browser then also passes Alt+Tab and the Super key on to the host in fullscreen and gives games raw mouse movement, as far as it can. If the host has no certificate of its own, the browser warns the first time: confirm it once. A remembered browser is asked for the PIN once more there.",
   "Mit einem Rechner verbinden": "Connect to a computer",
   "Direkt im Browser, ohne Installation. Die ID und den Code findest du auf dem Zielrechner.":
     "Right in the browser, nothing to install. The ID and the code are on the other computer.",

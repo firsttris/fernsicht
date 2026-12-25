@@ -21,7 +21,7 @@ import { type ReactNode, useState } from "react";
 
 import { loadRemembered, saveRemembered } from "../lib/browser";
 import { type HostInfo, connect, connectErrorText, fetchHostInfo } from "../lib/host";
-import { type SecureHint, pageEnv, secureHint } from "../lib/secure";
+import { currentPage, secureUrl } from "../lib/secure";
 import { rich, t } from "../strings";
 
 /** The host serving this page, if any (otherwise the demo). */
@@ -199,7 +199,7 @@ function HostForm({ host }: { host: HostInfo }) {
         </span>
       </div>
 
-      <SecureHintBox hint={secureHint(pageEnv())} />
+      <SecureLink url={secureUrl(currentPage())} />
     </form>
   );
 }
@@ -241,16 +241,19 @@ function PinLogin(p: {
   );
 }
 
-/** How to give Chrome's secure-page features to the host's HTTP page. */
-function SecureHintBox({ hint }: { hint: SecureHint | null }) {
-  if (!hint) return null;
+/** The way to this page over HTTPS, and what it brings. */
+function SecureLink({ url }: { url: string | null }) {
+  if (!url) return null;
   return (
     <details className="text-xs leading-normal text-muted-foreground">
       <summary className="cursor-pointer">{t("Systemtasten und Spielmaus freischalten")}</summary>
       <p className="mb-0 mt-2">
-        {rich(
-          "Diese Seite kommt über einfaches HTTP. Dann gibt der Browser Alt+Tab und die Super-Taste im Vollbild nicht an den Host weiter und liefert in Spielen keine rohen Mausbewegungen. So geht es trotzdem: {flag} in die Adresszeile kopieren, dort {origin} eintragen, „Enabled“ wählen und den Browser neu starten.",
-          { flag: <code>{hint.flag}</code>, origin: <code>{hint.origin}</code> },
+        <a href={url} className="font-medium text-foreground underline">
+          {t("Diese Seite über HTTPS öffnen")}
+        </a>
+        {". "}
+        {t(
+          "Dann gibt der Browser im Vollbild auch Alt+Tab und die Super-Taste an den Host weiter und liefert in Spielen rohe Mausbewegungen, soweit er das kann. Hat der Host kein eigenes Zertifikat, warnt der Browser beim ersten Mal: einmal bestätigen. Einen gemerkten Browser fragt die Seite dort noch einmal nach der PIN.",
         )}
       </p>
     </details>

@@ -1,7 +1,7 @@
 //! Pairing and encrypted sessions between the real host agent and client.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fernsicht_client::{
@@ -79,6 +79,68 @@ fn pair_then_stream_and_type_encrypted() {
     assert!(s.rtt_us.is_some(), "sealed clock pings work");
     host.stop();
     assert_eq!(recorder.0.lock().unwrap().len(), 4, "all keys arrived once");
+}
+
+#[test]
+fn a_device_that_may_only_watch_gets_the_picture_and_controls_nothing() {
+    let _serial = exclusive();
+    let sec = host_security();
+    let recorder = Recorder::default();
+    let host = Host::start(HostConfig {
+        security: Some(sec.clone()),
+        input: InputKind::Record(recorder.clone()),
+        ..HostConfig::default()
+    });
+    let addr = host.addr().to_string();
+    let paired = |name: &str| {
+        sec.open_pairing("246810");
+        let identity = Identity::generate();
+        let key = identity.public;
+        let host = pair(&addr, "246810", &identity, name).unwrap().key;
+        (key, Arc::new(ClientSecurity { identity, host }))
+    };
+    let ((_, tablet), (_, pc)) = (paired("tablet"), paired("pc"));
+    sec.set_view_only("tablet", true).unwrap();
+
+    // A key pressed on the watching device, and what its session was told.
+    let session = |who: &Arc<ClientSecurity>, secs: f32, take_over: bool| {
+        let input = Arc::new(InputHandle::default());
+        input.push(InputEvent::Key {
+            code: 30,
+            pressed: true,
+        });
+        let mut cfg = client_cfg(addr.clone(), Some(who.clone()), secs);
+        cfg.input = Some(input);
+        cfg.take_over = take_over;
+        let told = Arc::new(AtomicBool::new(false));
+        let tell = told.clone();
+        cfg.hud
+            .on_view_only(move || tell.store(true, Ordering::Relaxed));
+        (run(cfg, Arc::new(AtomicBool::new(false))), told)
+    };
+    let typed = || recorder.0.lock().unwrap().len();
+
+    let (s, told) = session(&tablet, 1.0, false);
+    assert!(s.unwrap().frames_presented > 20);
+    assert!(told.load(Ordering::Relaxed), "the client is told");
+    assert_eq!(typed(), 0, "nothing reaches the desktop");
+
+    std::thread::scope(|scope| {
+        // It cannot end the session of another device either.
+        let other = scope.spawn(|| session(&pc, 3.0, false));
+        while typed() == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let refused = session(&tablet, 1.0, true).0.unwrap_err().to_string();
+        assert!(refused.contains("using the host"), "{refused}");
+        assert!(!other.is_finished());
+        // Taking the rights away ends a running session.
+        let began = std::time::Instant::now();
+        sec.set_view_only("pc", true).unwrap();
+        let _ = other.join().unwrap();
+        assert!(began.elapsed() < Duration::from_millis(1500));
+    });
+    host.stop();
 }
 
 #[test]

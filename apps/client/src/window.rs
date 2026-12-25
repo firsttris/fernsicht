@@ -40,6 +40,8 @@ enum UserEvent {
     Stats(overlay::Stats),
     /// The host went away, or is back.
     Away(bool),
+    /// The host takes no input from this device.
+    ViewOnly,
 }
 
 /// How the window behaves.
@@ -123,6 +125,8 @@ struct App {
     stats: Option<overlay::Stats>,
     /// The host is not there; the client tries to get it back.
     away: bool,
+    /// The host takes no input from this device.
+    refused: bool,
     /// The hint about the toolbar shows until then.
     hint_until: Option<Instant>,
     /// Buttons held whose press went to the host: their release does too,
@@ -231,6 +235,24 @@ impl App {
         self.captured = on;
         self.motion_rest = (0.0, 0.0);
         self.update_shortcuts();
+    }
+
+    /// The host takes no input from this device: the window is one that
+    /// only shows, as with `--view-only`, and says so.
+    fn only_watch(&mut self) {
+        if self.input.is_none() {
+            return;
+        }
+        self.set_gaming(false);
+        self.input = None;
+        self.held.clear();
+        self.update_shortcuts();
+        if let Some(w) = &self.window {
+            w.set_cursor(CursorIcon::Default);
+            w.set_cursor_visible(true);
+        }
+        self.refused = true;
+        self.hint_until = Some(Instant::now() + HINT);
     }
 
     /// Hands the desktop's shortcuts to the host or takes them back,
@@ -545,6 +567,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Gaming(on) => self.set_gaming(on),
             UserEvent::Stats(s) => self.stats = Some(s),
             UserEvent::Away(away) => self.away = away,
+            UserEvent::ViewOnly => self.only_watch(),
         }
     }
 }
@@ -581,6 +604,10 @@ pub fn run(
     let proxy = event_loop.create_proxy();
     hud.on_away(move |away| {
         let _ = proxy.send_event(UserEvent::Away(away));
+    });
+    let proxy = event_loop.create_proxy();
+    hud.on_view_only(move || {
+        let _ = proxy.send_event(UserEvent::ViewOnly);
     });
     let proxy = event_loop.create_proxy();
     hud.on_stats(move |s| {
@@ -638,6 +665,7 @@ pub fn run(
         muted,
         stats: None,
         away: false,
+        refused: false,
         hint_until: None,
         held: Vec::new(),
     };

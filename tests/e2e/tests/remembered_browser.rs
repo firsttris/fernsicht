@@ -109,6 +109,15 @@ fn challenge(web: SocketAddr) -> String {
     v["challenge"].as_str().unwrap().to_owned()
 }
 
+/// Waits until the host's session is over.
+fn until_free(web: SocketAddr) {
+    let asked = Instant::now();
+    while json_of(&http(web, "GET", "/api/info", None).1)["busy"] == true {
+        assert!(asked.elapsed() < Duration::from_secs(5), "still running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// The request of a remembered browser, proved as the viewer does.
 fn proved(web: SocketAddr, b: &Browser, offer: &Value, take_over: bool) -> Value {
     let challenge = challenge(web);
@@ -176,13 +185,19 @@ fn a_remembered_browser_needs_no_pin_until_it_is_forgotten() {
     second.accept(&reply);
     second.run(None, "stats");
 
+    // Only watching: this session ends, the next one says so.
+    assert_eq!(reply["viewOnly"], false);
+    sec.set_view_only(&browser.id, true).unwrap();
+    until_free(web);
+    let mut third = peer();
+    let (status, reply) = connect(web, &proved(web, &browser, &third.offer, false));
+    assert_eq!((status, &reply["viewOnly"]), (200, &json!(true)), "{reply}");
+    third.accept(&reply);
+    third.run(None, "stats");
+
     // Forgotten on the host: its session ends, and it is a stranger.
     sec.unpair(&browser.id).unwrap();
-    let asked = Instant::now();
-    while json_of(&http(web, "GET", "/api/info", None).1)["busy"] == true {
-        assert!(asked.elapsed() < Duration::from_secs(5), "still running");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    until_free(web);
     let ask = proved(web, &browser, &peer().offer, true);
     assert_eq!(connect(web, &ask), unknown);
     host.stop();

@@ -135,6 +135,11 @@ async fn stop_sharing(backend: Shared<'_>) -> Answer<()> {
 }
 
 #[tauri::command]
+async fn set_view_only(backend: Shared<'_>, device: String, on: bool) -> Answer<()> {
+    blocking(&backend, move |b| b.set_view_only(&device, on)).await
+}
+
+#[tauri::command]
 async fn unpair_from_host(backend: Shared<'_>, device: String) -> Answer<()> {
     blocking(&backend, move |b| b.unpair_from_host(&device)).await
 }
@@ -171,6 +176,7 @@ fn main() {
             disconnect,
             this_machine,
             open_pairing,
+            set_view_only,
             unpair_from_host,
             share_this_machine,
             stop_sharing,

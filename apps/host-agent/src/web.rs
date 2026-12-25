@@ -12,9 +12,9 @@
 //!                              mouse and keyboard (JSON) → host
 //! ```
 //!
-//! Browsers reach the page over plain `http://` in the LAN, where only
-//! WebRTC of the browser media APIs works (WebCodecs and WebTransport need
-//! HTTPS). Picture, sound and input are encrypted by WebRTC (DTLS-SRTP).
+//! Browsers reach the page over plain `http://`, where only WebRTC of the
+//! browser media APIs works, or over `https://` on the same port
+//! ([`crate::tls`]). Picture, sound and input are encrypted by WebRTC (DTLS-SRTP).
 //! A browser is let in with the PIN the host shows for pairing, which
 //! works once and crosses the LAN in the clear, like the page. If its user
 //! wants, the host remembers the browser: it gets a secret over the

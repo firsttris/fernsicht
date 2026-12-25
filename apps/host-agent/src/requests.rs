@@ -60,8 +60,10 @@ impl HostAgent {
             return;
         }
         let known = known.ok().flatten();
-        // The page asks its user first; this one began meanwhile.
-        if session.is_some() && !req.take_over {
+        let view_only = known.as_ref().is_some_and(|b| b.view_only);
+        // The page asks its user first; this one began meanwhile. One that
+        // may only watch ends nobody's session.
+        if session.is_some() && (!req.take_over || view_only) {
             log::info!("web: {} turned away: a session runs", req.browser.ip());
             let _ = req.reply.send(Err(crate::web::WebError::Busy));
             return;
@@ -92,6 +94,7 @@ impl HostAgent {
             // Browsers get 8 bit: WebRTC has no say on bit depth.
             ten_bit: fernsicht_proto::CodecSet::EMPTY,
             screen: fernsicht_core::colour::Colour::SDR,
+            view_only,
         };
         let who = known.as_ref().map_or_else(
             || format!("Browser {}", req.browser.ip()),
@@ -200,8 +203,11 @@ impl HostAgent {
         }
         // Another device's session ends only when this one's user said so.
         // Like a failed start this is not noted: the client may ask again
-        // with the same handshake when our answer got lost.
-        if session.as_ref().is_some_and(|s| in_the_way(s, &client.key)) && !hello.take_over {
+        // with the same handshake when our answer got lost. A device that
+        // may only watch ends nobody's session.
+        if session.as_ref().is_some_and(|s| in_the_way(s, &client.key))
+            && (!hello.take_over || client.view_only)
+        {
             log::info!("{from}: {} asked for a session, but one runs", client.name);
             let n = RejectReason::Busy.encode(out);
             let _ = self.socket.send_to(&out[..n], from);
@@ -212,7 +218,10 @@ impl HostAgent {
         if let Some(old) = session.take() {
             self.replace_session(old, &from.to_string(), out);
         }
-        let params = self.negotiate(&hello);
+        let params = SessionParams {
+            view_only: client.view_only,
+            ..self.negotiate(&hello)
+        };
         match self.start_session(params, from, Some(responder), None) {
             Ok((mut s, Some(reply))) => {
                 // Noted only now: had the start failed, a later try with

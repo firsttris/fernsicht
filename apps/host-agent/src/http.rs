@@ -2,7 +2,8 @@
 //! /api/info`, `POST /api/connect`. It runs in a root service and faces
 //! the LAN, so everything is bounded: the request head, the body, the time
 //! a connection may take and how many run at once. One request per
-//! connection (`Connection: close`).
+//! connection (`Connection: close`), over TLS if the browser starts that
+//! way ([`crate::tls`]).
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -10,6 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+use crate::tls::Tls;
 
 /// Largest request head (request line and headers).
 pub const MAX_HEAD: usize = 8 * 1024;
@@ -190,7 +193,7 @@ fn reason(status: u16) -> &'static str {
 }
 
 /// Writes `r`; for HEAD without its body.
-fn write_response(stream: &mut TcpStream, r: Response, head_only: bool) -> io::Result<()> {
+fn write_response(stream: &mut impl Write, r: Response, head_only: bool) -> io::Result<()> {
     let len = match &r.body {
         Body::Bytes(b) => b.len() as u64,
         Body::File(_, n) => *n,
@@ -212,49 +215,113 @@ fn write_response(stream: &mut TcpStream, r: Response, head_only: bool) -> io::R
     }
 }
 
-/// Reads one request within [`REQUEST_TIME`] and the limits.
-fn read_request(stream: &mut TcpStream) -> Result<(Head, Vec<u8>), Refused> {
-    let deadline = Instant::now() + REQUEST_TIME;
+/// A connection whose request must arrive by a deadline: every read waits
+/// only for what is left, so a client that drips bytes (of a TLS handshake,
+/// too) gets no more time.
+pub struct Timed {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Timed {
+    fn new(stream: TcpStream, time: Duration) -> io::Result<Self> {
+        stream.set_nonblocking(false)?;
+        stream.set_write_timeout(Some(REQUEST_TIME))?;
+        Ok(Self {
+            stream,
+            deadline: Instant::now() + time,
+        })
+    }
+
+    fn wait_at_most_the_rest(&self) -> io::Result<()> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left))
+    }
+
+    /// The first byte the client sent, left where it is.
+    pub fn first_byte(&self) -> io::Result<u8> {
+        self.wait_at_most_the_rest()?;
+        let mut first = [0u8];
+        match self.stream.peek(&mut first)? {
+            0 => Err(io::ErrorKind::UnexpectedEof.into()),
+            _ => Ok(first[0]),
+        }
+    }
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.wait_at_most_the_rest()?;
+        self.stream.read(buf)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.stream.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+/// Reads one request within the limits.
+fn read_request(stream: &mut impl Read) -> Result<(Head, Vec<u8>), Refused> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 4096];
+    let mut more = |to: &mut Vec<u8>| match stream.read(&mut chunk) {
+        Ok(0) | Err(_) => Err(Refused::BadRequest),
+        Ok(n) => {
+            to.extend_from_slice(&chunk[..n]);
+            Ok(())
+        }
+    };
     let (head, used) = loop {
         if let Some(h) = parse_head(&buf)? {
             break h;
         }
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
-            return Err(Refused::BadRequest);
-        }
-        match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => return Err(Refused::BadRequest),
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
-        }
+        more(&mut buf)?;
     };
     let len = body_length(&head)?;
     let mut body = buf.split_off(used);
     while body.len() < len {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
-            return Err(Refused::BadRequest);
-        }
-        match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => return Err(Refused::BadRequest),
-            Ok(n) => body.extend_from_slice(&chunk[..n]),
-        }
+        more(&mut body)?;
     }
     body.truncate(len);
     Ok((head, body))
+}
+
+/// Answers the one request of a connection.
+fn answer(
+    stream: TcpStream,
+    from: SocketAddr,
+    tls: &Tls,
+    handle: impl Fn(&Head, &[u8], SocketAddr) -> Response,
+) -> io::Result<()> {
+    let mut conn = tls.accept(Timed::new(stream, REQUEST_TIME)?)?;
+    let (response, head_only) = match read_request(&mut conn) {
+        Ok((head, body)) => (handle(&head, &body, from), head.method == Method::Head),
+        Err(e) => (Response::new(e.status(), "text/plain", Vec::new()), false),
+    };
+    write_response(&mut conn, response, head_only)?;
+    conn.finish();
+    Ok(())
 }
 
 /// Serves `handle` on `listener` until `stop`, each connection on its own
 /// thread, at most [`MAX_CONNECTIONS`] at once.
 pub fn serve(
     listener: TcpListener,
+    tls: Tls,
     stop: Arc<AtomicBool>,
     handle: impl Fn(&Head, &[u8], SocketAddr) -> Response + Send + Sync + 'static,
 ) -> io::Result<JoinHandle<()>> {
     listener.set_nonblocking(true)?;
-    let handle = Arc::new(handle);
+    let (handle, tls) = (Arc::new(handle), Arc::new(tls));
     let running = Arc::new(AtomicUsize::new(0));
     std::thread::Builder::new()
         .name("web".into())
@@ -282,28 +349,13 @@ pub fn serve(
                     continue;
                 }
                 running.fetch_add(1, Ordering::AcqRel);
-                let (handle, done) = (handle.clone(), running.clone());
+                let (handle, tls, done) = (handle.clone(), tls.clone(), running.clone());
                 let spawned =
                     std::thread::Builder::new()
                         .name("web-conn".into())
                         .spawn(move || {
-                            let _ = stream.set_nonblocking(false);
-                            let _ = stream.set_write_timeout(Some(REQUEST_TIME));
-                            let response = match read_request(&mut stream) {
-                                Ok((head, body)) => {
-                                    let head_only = head.method == Method::Head;
-                                    let r = handle(&head, &body, from);
-                                    let _ = write_response(&mut stream, r, head_only);
-                                    None
-                                }
-                                Err(refused) => Some(refused),
-                            };
-                            if let Some(refused) = response {
-                                let _ = write_response(
-                                    &mut stream,
-                                    Response::new(refused.status(), "text/plain", Vec::new()),
-                                    false,
-                                );
+                            if let Err(e) = answer(stream, from, &tls, &*handle) {
+                                log::debug!("web: {from}: {e}");
                             }
                             done.fetch_sub(1, Ordering::AcqRel);
                         });
@@ -381,11 +433,75 @@ mod tests {
     }
 
     #[test]
+    fn the_same_port_speaks_https() {
+        use rustls::pki_types::CertificateDer;
+        use rustls::pki_types::pem::PemObject;
+        let dir = std::env::temp_dir().join(format!("fernsicht-https-{}", std::process::id()));
+        let tls = Tls::new(crate::Certificate::Kept(dir.clone()), "zentrale").unwrap();
+        let cert = CertificateDer::from_pem_file(dir.join("web-cert.pem")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        // Larger than one TLS record.
+        let page = vec![b'x'; 100_000];
+        let t = serve(listener, tls, stop.clone(), move |_, _, _| {
+            Response::new(200, "text/plain", page.clone())
+        })
+        .unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert).unwrap();
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let name = "zentrale.local".try_into().unwrap();
+        let client = rustls::ClientConnection::new(Arc::new(config), name).unwrap();
+        let mut s = rustls::StreamOwned::new(client, TcpStream::connect(addr).unwrap());
+        s.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        // An end without `close_notify` would be an error here.
+        s.read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert_eq!(answer.split_once("\r\n\r\n").unwrap().1.len(), 100_000);
+        stop.store(true, Ordering::Relaxed);
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn dripping_bytes_gains_no_time() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut slow = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (ours, _) = listener.accept().unwrap();
+        let dripper = std::thread::spawn(move || {
+            // The start of a TLS record that never completes.
+            let record = [22u8, 3, 1, 1, 0].into_iter().chain(std::iter::repeat(0));
+            for b in record.take(100) {
+                if slow.write_all(&[b]).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let tls = Tls::new(crate::Certificate::Fresh, "zentrale").unwrap();
+        let began = Instant::now();
+        let timed = Timed::new(ours, Duration::from_millis(300)).unwrap();
+        let mut conn = tls.accept(timed).unwrap();
+        assert!(read_request(&mut conn).is_err());
+        assert!(began.elapsed() < Duration::from_secs(3));
+        drop(conn);
+        dripper.join().unwrap();
+    }
+
+    #[test]
     fn a_slow_client_is_cut_off_and_others_are_served() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
-        let t = serve(listener, stop.clone(), |head, _, _| {
+        let tls = Tls::new(crate::Certificate::Fresh, "zentrale").unwrap();
+        let t = serve(listener, tls, stop.clone(), |head, _, _| {
             Response::new(200, "text/plain", head.path.clone().into_bytes())
         })
         .unwrap();

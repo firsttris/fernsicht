@@ -34,6 +34,9 @@ pub struct Browser {
     pub name: String,
     #[serde(with = "hex32")]
     secret: [u8; 32],
+    /// It may watch the host, not control it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub view_only: bool,
     /// Unix time it was remembered.
     pub paired_at: u64,
 }
@@ -98,6 +101,7 @@ impl Browser {
             id: format!("web-{}", hex(&id)),
             name: tidy(name),
             secret,
+            view_only: false,
             paired_at: unix_now(),
         }
     }
@@ -237,6 +241,7 @@ mod tests {
             id: "web-1".into(),
             name: "x".into(),
             secret: [7; 32],
+            view_only: false,
             paired_at: 0,
         };
         assert_eq!(b.proof("12.ab.cd", true, "v=0 offer"), PROOF);

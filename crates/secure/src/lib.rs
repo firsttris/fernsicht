@@ -122,7 +122,7 @@ impl Identity {
 /// through a symlink someone put there) with mode 0600 from the start,
 /// then renamed over the old one. A missing directory is created for the
 /// owner only.
-fn write_private(path: &Path, contents: &str) -> Result<(), String> {
+pub fn write_private(path: &Path, contents: &str) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -175,6 +175,9 @@ pub struct Peer {
     /// Its network card's address, to wake it ("b4:2e:99:0a:0b:0c").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mac: Option<String>,
+    /// It may watch this host, not control it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub view_only: bool,
     /// Unix time of the pairing.
     pub paired_at: u64,
 }
@@ -299,6 +302,7 @@ mod tests {
             key,
             address: None,
             mac: None,
+            view_only: false,
             paired_at: 1,
         });
         t.add(Peer {
@@ -306,6 +310,7 @@ mod tests {
             key,
             address: Some("192.168.178.20:47800".into()),
             mac: None,
+            view_only: false,
             paired_at: 2,
         });
         assert_eq!(t.peers.len(), 1, "same key replaces");

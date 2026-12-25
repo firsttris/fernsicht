@@ -11,6 +11,7 @@ talk to a running host (for example the system service).
 fernsicht-host-agent [OPTIONS]
 fernsicht-host-agent pair      # open pairing, show the PIN for the new device
 fernsicht-host-agent status    # the host's key, paired devices, the session
+fernsicht-host-agent access X watch    # a device may only watch: no input, no clipboard (`control`: everything again)
 fernsicht-host-agent unpair X  # forget a paired device or remembered browser (its key, or a name only it has); its session ends
 fernsicht-host-agent disconnect  # end the running session (a device's or a browser's)
 ```
@@ -36,6 +37,7 @@ fernsicht-host-agent disconnect  # end the running session (a device's or a brow
 | `--web <addr>` | `0.0.0.0:47800` | TCP address of the web viewer (page and API) |
 | `--no-web` | | no web viewer |
 | `--web-root` | `../share/fernsicht/viewer` next to the program | the built web viewer (`web/viewer/dist`) |
+| `--web-cert`, `--web-key` | the host's own | certificate chain and key (PEM) for the web viewer over [HTTPS](web-viewer.md#https); read again when they change |
 | `--no-gpu-boost` | | leave the GPU's clocks alone during sessions |
 | `--pace-mbit` | `400` | highest pacing rate in Mbit/s for what goes beyond a 64 KiB burst (keyframes); the host paces at the rate the client measures the path deliver, up to this |
 | `--loss <f>` | `0` | drop this fraction of outgoing video packets (testing, e.g. `0.01`) |

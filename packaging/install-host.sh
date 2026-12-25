@@ -83,7 +83,7 @@ if systemctl is-active --quiet "$unit"; then
     echo "Fernsicht-Host läuft. Gerät koppeln: fernsicht-host-agent pair"
     ip=$(hostname -I 2>/dev/null | awk '{print $1}')
     if [ -n "$ip" ] && [ -f "$prefix/share/fernsicht/viewer/index.html" ]; then
-        echo "Im Browser: http://$ip:$port (PIN wie beim Koppeln)"
+        echo "Im Browser: http://$ip:$port oder https://… (PIN wie beim Koppeln)"
     fi
 else
     echo "Der Dienst startet nicht. Log: journalctl -u $unit -n 50" >&2

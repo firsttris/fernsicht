@@ -55,21 +55,46 @@ network. The host serves the page itself.
 - **System keys:** Ctrl+Alt+Del, the Super key (KDE: Meta) and similar keys are in
   the “Tasten senden” (send keys) menu. Chrome and Edge can also pass the
   Super key, Alt+Tab and Esc through in full screen (Keyboard Lock), but
-  only on secure pages: over the LAN the page is plain `http://`, so there
-  these keys stay with the browser's computer (HTTPS for the viewer is on
-  the list of [next steps](next-steps.md)). Until then Chrome and Edge can
-  treat the host's address as secure: the connect page says how under
-  “Systemtasten und Spielmaus freischalten” (unlock system keys and the
-  gaming mouse): open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`
-  (Edge: `edge://flags/…`), enter the page's address
-  (e.g. `http://192.168.178.87:47800`), choose “Enabled” and restart the
-  browser. That brings Keyboard Lock and `pointerrawupdate` to the viewer.
-  Firefox and Safari have neither, so the page shows them no hint.
+  only on secure pages: open the page [over HTTPS](#https).
 - **Toolbar by keyboard:** Ctrl+Alt+T moves the keyboard into the toolbar,
   Esc gives it back to the host; Ctrl+Alt+F shows and hides the toolbar.
 - **What does not work:** Keys that the browser keeps for itself (for
   example Ctrl+W) do not reach the host. Use the app for that. On the
   iPhone there is no full screen for web pages.
+
+## HTTPS
+
+The host answers `https://` on the same port as `http://`: open
+`https://192.168.178.87:47800`, or on the connect page “Systemtasten und
+Spielmaus freischalten” (unlock system keys and the gaming mouse) → “Diese
+Seite über HTTPS öffnen” (open this page over HTTPS). Browsers then allow
+Keyboard Lock and raw mouse movement (Chrome, Edge), and controllers where
+they want a secure page for them.
+
+**The warning:** without a certificate of yours the host signs one itself and
+keeps it, so the browser warns the first time: “Advanced” → “Proceed”
+(Firefox: “Accept the Risk and Continue”). To be sure that it is your host, compare the
+certificate's SHA-256 fingerprint with the one in the host's log:
+
+```sh
+journalctl -u fernsicht-host-agent | grep "certificate SHA-256"
+```
+
+**Without a warning:** give the host a certificate the browser trusts, for a
+name it is reached by. [Tailscale](remote-access.md#tailscale-recommended)
+makes one for the machine's name in your tailnet:
+
+```sh
+sudo tailscale cert --cert-file /var/lib/fernsicht/ts.crt --key-file /var/lib/fernsicht/ts.key zentrale.tail1234.ts.net
+```
+
+Then start the host with `--web-cert /var/lib/fernsicht/ts.crt --web-key
+/var/lib/fernsicht/ts.key` and open `https://zentrale.tail1234.ts.net:47800`.
+Such a certificate lasts 90 days; run the command again (a timer does), the
+host reads the new one without a restart. Not tried with a real tailnet yet.
+
+The browser keeps what it remembers per address: one remembered over
+`http://` is asked for a PIN once more over `https://`.
 
 ## Phones and tablets
 

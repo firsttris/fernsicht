@@ -25,7 +25,7 @@ checklists are in the [handover notes](handover.md#what-nobody-has-seen-live-yet
 - **Reference measurement with Sunshine/Moonlight** on the same machines and network
   ([latency baseline](latency-baseline.md)): where we stand and what is worth doing.
 - **Acceptance test:** 1080p60, glass-to-glass under 20 ms, filmed with a phone's slow-motion camera.
-- **GPU clock boost:** encode time at 1440p with and without (`--no-gpu-boost`); if it is not enough,
+- **GPU clock boost:** encode time at 1440p with and without (`scripts/measure-boost.sh HOST`); if it is not enough,
   try `pp_power_profile_mode`.
 - **Sharpness at native resolution** over Wi-Fi: bitrate and keyframe quality.
 
@@ -56,8 +56,8 @@ the internet would need:
 - **NAT traversal and a rendezvous service** so devices find each other without port forwarding, and
   a **relay** for networks where hole punching fails. Open decision: self-hosted only, or a hosted
   rendezvous service as well.
-- **HTTPS for the web viewer** (today the page and the PIN travel over plain HTTP) and **TURN** for
-  browsers.
+- **A certificate browsers trust without the user's doing** for the web viewer (today it is the host's
+  own, or one the user gives it: [HTTPS](web-viewer.md#https)) and **TURN** for browsers.
 
 ## 6. Quality
 

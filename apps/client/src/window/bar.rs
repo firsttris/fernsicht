@@ -172,7 +172,13 @@ impl App {
         self.hint_until
             .filter(|_| !self.toolbar.is_open())
             .map(|_| {
-                vec![
+                let refused = self.refused.then(|| {
+                    self.language.pick(
+                        format!("Nur ansehen: „{}“ nimmt hier keine Eingaben an", self.title),
+                        format!("Watching only: {} takes no input from here", self.title),
+                    )
+                });
+                let toolbar = [
                     self.language
                         .pick("Leiste: Strg+Alt+Umschalt+T", "Toolbar: Ctrl+Alt+Shift+T")
                         .to_owned(),
@@ -182,7 +188,8 @@ impl App {
                             "or rest the pointer at the middle of the upper edge",
                         )
                         .to_owned(),
-                ]
+                ];
+                refused.into_iter().chain(toolbar).collect()
             })
     }
 }

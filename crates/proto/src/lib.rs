@@ -107,7 +107,7 @@ impl Kind {
             Kind::Handshake => FLAG_REPLY,
             Kind::Announce => FLAG_PAIRING | FLAG_BUSY,
             Kind::KeyframeRequest => FLAG_HAS_FRAME,
-            Kind::HelloAck => FLAG_ACK_REFRESH,
+            Kind::HelloAck => FLAG_ACK_REFRESH | FLAG_ACK_VIEW_ONLY,
             Kind::Hello | Kind::Pair | Kind::Monitors => 0xFF,
             Kind::ClockPing
             | Kind::ClockPong
@@ -615,6 +615,9 @@ pub struct HelloAck {
     /// The encoder heals losses by intra refresh (the client asked, and
     /// the host's encoder can): the client keeps decoding after a gap.
     pub refresh: bool,
+    /// This device may only watch: the host takes no input from it and
+    /// shares no clipboard.
+    pub view_only: bool,
 }
 
 /// Video codec carried in the session.
@@ -647,9 +650,10 @@ impl HelloAck {
 
     pub fn encode(&self, buf: &mut [u8]) -> usize {
         let mut w = Writer::new(&mut buf[..Self::LEN]);
+        let flag = |on: bool, bit: u8| if on { bit } else { 0 };
         w.prefix(
             Kind::HelloAck,
-            if self.refresh { FLAG_ACK_REFRESH } else { 0 },
+            flag(self.refresh, FLAG_ACK_REFRESH) | flag(self.view_only, FLAG_ACK_VIEW_ONLY),
         );
         w.u32(self.session_id);
         w.u16(self.width);
@@ -662,6 +666,7 @@ impl HelloAck {
     fn read(flags: u8, r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         Ok(HelloAck {
             refresh: flags & FLAG_ACK_REFRESH != 0,
+            view_only: flags & FLAG_ACK_VIEW_ONLY != 0,
             session_id: r.u32()?,
             width: r.u16()?,
             height: r.u16()?,
@@ -703,6 +708,7 @@ pub const MAX_CURSOR_SIZE: u16 = 256;
 pub const CURSOR_CHUNK: usize = 1024;
 
 const FLAG_ACK_REFRESH: u8 = 0x01;
+const FLAG_ACK_VIEW_ONLY: u8 = 0x02;
 const FLAG_CURSOR_VISIBLE: u8 = 0x01;
 const FLAG_CURSOR_HOTSPOT: u8 = 0x02;
 
@@ -2342,6 +2348,7 @@ mod tests {
             fps: 60,
             codec: Codec::H264,
             refresh: true,
+            view_only: false,
         };
         let n = ack.encode(&mut buf);
         assert_eq!(Packet::decode(&buf[..n]).unwrap(), Packet::HelloAck(ack));

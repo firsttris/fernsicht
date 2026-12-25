@@ -173,6 +173,8 @@ export const actions = {
   openPairing: () => invoke<PairingOpened>("open_pairing"),
   share: () => invoke<void>("share_this_machine"),
   setGpuBoost: (on: boolean) => invoke<void>("set_gpu_boost", { on }),
+  /** Whether a device paired with this computer may only watch. */
+  setViewOnly: (device: string, on: boolean) => invoke<void>("set_view_only", { device, on }),
   /** Removes a device paired with this computer's host (by its key); its
    * session ends. */
   unpairFromHost: (device: string) => invoke<void>("unpair_from_host", { device }),

@@ -566,6 +566,18 @@ impl Backend {
         .map(drop)
     }
 
+    /// Whether a device paired with this computer's host may only watch.
+    pub fn set_view_only(&self, device: &str, on: bool) -> anyhow::Result<()> {
+        control::request(
+            &self.control_path(),
+            &Request::Access {
+                device: device.to_owned(),
+                view_only: on,
+            },
+        )
+        .map(drop)
+    }
+
     /// Removes a device paired with this computer's host.
     pub fn unpair_from_host(&self, device: &str) -> anyhow::Result<()> {
         control::request(
@@ -649,6 +661,7 @@ mod tests {
             key: PublicKey([key; 32]),
             address: Some(addr.into()),
             mac: None,
+            view_only: false,
             paired_at: 0,
         }
     }

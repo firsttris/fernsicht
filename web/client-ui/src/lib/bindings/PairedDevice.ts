@@ -9,6 +9,10 @@ export type PairedDevice = { name: string,
  */
 key: string, 
 /**
+ * It may watch, not control.
+ */
+view_only: boolean, 
+/**
  * Unix time it paired.
  */
 paired_at: number, };
