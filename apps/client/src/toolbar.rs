@@ -181,6 +181,15 @@ pub fn moved(
     }
 }
 
+/// The pointer left the window: what it opened closes, and it rests at no
+/// edge any more.
+pub fn left(t: Toolbar) -> Toolbar {
+    match t {
+        Toolbar::Keys(_) => t,
+        _ => Toolbar::Closed,
+    }
+}
+
 /// Opens the toolbar when the pointer has rested long enough.
 pub fn rested(t: Toolbar, now: Instant) -> Toolbar {
     match t.opens_at() {
@@ -243,6 +252,14 @@ mod tests {
             bar: BAR,
             buttons: vec![button(420.0), button(520.0)],
         }
+    }
+
+    #[test]
+    fn a_pointer_that_leaves_the_window_opens_nothing() {
+        let now = Instant::now();
+        assert_eq!(left(Toolbar::Resting(now)), Toolbar::Closed);
+        assert_eq!(left(Toolbar::Pointer(Some(1))), Toolbar::Closed);
+        assert_eq!(left(Toolbar::Keys(2)), Toolbar::Keys(2));
     }
 
     #[test]

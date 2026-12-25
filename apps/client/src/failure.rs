@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use fernsicht_proto::RejectReason;
+use fernsicht_proto::{ByeReason, RejectReason};
 use serde::{Deserialize, Serialize};
 
 use crate::hosts::reject_text;
@@ -30,6 +30,15 @@ pub enum FailureCode {
     HostSilent,
     /// This computer's GPU stopped responding during the session.
     GpuLost,
+    /// The user at the host ended the session.
+    EndedByHost,
+    /// Another device took the session over.
+    TakenOver,
+    /// The host stopped, starts anew, or lets this device do something else
+    /// from now on: it is worth another try.
+    HostStopped,
+    /// Nothing on this computer decodes the host's picture.
+    NoDecoder,
     /// The password prompt was dismissed (sharing this computer).
     Cancelled,
     /// No pkexec to set up the host as administrator.
@@ -64,6 +73,18 @@ impl Failure {
             RejectReason::Busy => FailureCode::Busy,
         };
         Self::new(code, reject_text(r))
+    }
+
+    /// The host ended the session and said why.
+    pub fn told(why: ByeReason) -> Self {
+        let (code, text) = match why {
+            ByeReason::EndedHere => (FailureCode::EndedByHost, "the host's user ended it"),
+            ByeReason::TakenOver => (FailureCode::TakenOver, "another device took it over"),
+            ByeReason::Unpaired => (FailureCode::NotPaired, "the host forgot this device"),
+            ByeReason::AccessChanged => (FailureCode::HostStopped, "this device's rights changed"),
+            ByeReason::Stopped => (FailureCode::HostStopped, "the host stopped it"),
+        };
+        Self::new(code, format!("the session ended: {text}"))
     }
 
     /// The same failure, said of `place` (a host's address).

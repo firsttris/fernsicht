@@ -169,6 +169,12 @@ impl App {
                     .to_owned(),
             ]);
         }
+        if self.connecting {
+            return Some(vec![self.language.pick(
+                format!("Verbinde mit „{}“ …", self.title),
+                format!("Connecting to {} …", self.title),
+            )]);
+        }
         if let Some(f) = &self.file {
             return Some(super::files::text(&f.file, &self.title, self.language));
         }

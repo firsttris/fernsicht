@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, bounded, unbounded};
 use fernsicht_core::clock::now_us;
-use fernsicht_core::desktop::DesktopUser;
 use fernsicht_proto::{
     FILE_CHUNK, FileAck, FileCancel, FileChunk, FileOffer, FileState, MAX_DATAGRAM, MAX_FILE_LEN,
 };
@@ -28,8 +27,8 @@ const TELL_EVERY_US: u64 = 200_000;
 /// The receiver says nothing for this long: it is gone.
 const GIVE_UP_US: u64 = 15_000_000;
 
-/// A file to send, and the user to read it as.
-type Waiting = (PathBuf, Option<DesktopUser>);
+/// A file to send: its path, and the file itself where it is open already.
+type Waiting = (PathBuf, Option<File>);
 
 /// The session's sender. Its thread ends when this is dropped; a file on
 /// its way is given up then.
@@ -51,7 +50,7 @@ impl Outbox {
             .name("files-out".into())
             .spawn(move || {
                 let mut id = 0;
-                while let Ok((path, user)) = waiting.recv() {
+                while let Ok((path, file)) = waiting.recv() {
                     id += 1;
                     let line = Line {
                         session_id,
@@ -60,16 +59,16 @@ impl Outbox {
                         tell: &tell,
                         heard: &heard,
                     };
-                    send_file(&line, &path, user.as_ref());
+                    send_file(&line, &path, file);
                 }
             })?;
         Ok(Self { files, acks })
     }
 
-    /// Sends the file at `path` after those before it; read as `user`
-    /// where one is given.
-    pub fn add(&self, path: PathBuf, user: Option<DesktopUser>) {
-        let _ = self.files.send((path, user));
+    /// Sends the file at `path` after those before it; `file` is it where
+    /// someone opened it already.
+    pub fn add(&self, path: PathBuf, file: Option<File>) {
+        let _ = self.files.send((path, file));
     }
 
     /// What the receiver says.
@@ -88,7 +87,7 @@ struct Line<'a> {
     heard: &'a Receiver<FileAck>,
 }
 
-fn send_file(line: &Line<'_>, path: &Path, user: Option<&DesktopUser>) {
+fn send_file(line: &Line<'_>, path: &Path, file: Option<File>) {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -99,7 +98,7 @@ fn send_file(line: &Line<'_>, path: &Path, user: Option<&DesktopUser>) {
         done: 0,
         state: State::Moving,
     };
-    let result = open(path, user).and_then(|(file, size)| {
+    let result = open(path, file).and_then(|(file, size)| {
         progress.size = size;
         (line.tell)(progress.clone());
         carry(line, &file, &mut progress)
@@ -123,33 +122,25 @@ fn send_file(line: &Line<'_>, path: &Path, user: Option<&DesktopUser>) {
     (line.tell)(progress);
 }
 
-/// Opens a regular file (a pipe would block, a folder has no bytes).
-fn open(path: &Path, user: Option<&DesktopUser>) -> Result<(File, u64), Why> {
-    let open = |path: &Path| -> std::io::Result<(File, u64)> {
-        if !std::fs::metadata(path)?.is_file() {
+/// A regular file (a pipe would block, a folder has no bytes) and its size.
+fn open(path: &Path, file: Option<File>) -> Result<(File, u64), Why> {
+    let opened = || -> std::io::Result<(File, u64)> {
+        let file = match file {
+            Some(f) => f,
+            // Looked at before: opening a pipe waits for its other end.
+            None if std::fs::metadata(path)?.is_file() => File::open(path)?,
+            None => return Err(std::io::ErrorKind::InvalidInput.into()),
+        };
+        let about = file.metadata()?;
+        if !about.is_file() || about.len() > MAX_FILE_LEN {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
-        let f = File::open(path)?;
-        let size = f.metadata()?.len();
-        Ok((f, size))
+        Ok((file, about.len()))
     };
-    let opened = match user {
-        None => open(path),
-        // On a thread of its own: becoming a user is for good.
-        Some(u) => std::thread::scope(|s| {
-            s.spawn(|| place::become_user(u).and_then(|()| open(path)))
-                .join()
-                .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()))
-        }),
-    };
-    match opened {
-        Ok((f, size)) if size <= MAX_FILE_LEN => Ok((f, size)),
-        Ok(_) => Err(Why::Unreadable),
-        Err(e) => {
-            log::warn!("files: {} cannot be read: {e}", path.display());
-            Err(Why::Unreadable)
-        }
-    }
+    opened().map_err(|e| {
+        log::warn!("files: {} cannot be read: {e}", path.display());
+        Why::Unreadable
+    })
 }
 
 fn carry(line: &Line<'_>, file: &File, progress: &mut Progress) -> Result<(), Why> {

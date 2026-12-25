@@ -124,7 +124,9 @@ impl Kind {
             Kind::Handshake => FLAG_REPLY,
             Kind::Announce => FLAG_PAIRING | FLAG_BUSY,
             Kind::KeyframeRequest => FLAG_HAS_FRAME,
-            Kind::HelloAck => FLAG_ACK_REFRESH | FLAG_ACK_VIEW_ONLY,
+            // Later hosts may say more: what this client does not know, it
+            // ignores instead of refusing the session.
+            Kind::HelloAck => 0xFF,
             Kind::Hello | Kind::Pair | Kind::Monitors => 0xFF,
             Kind::ClockPing
             | Kind::ClockPong
@@ -585,11 +587,10 @@ impl Hello {
             take_over: false,
         };
         // Bit 0: refresh; the HEVC and AV1 bits of a codec set: those
-        // decoded in 10 bit; bit 3: take over.
+        // decoded in 10 bit; bit 3: take over. The others are ignored: a
+        // later client may ask for what this host does not know (hosts up
+        // to 0.1.9 refuse the whole Hello for them).
         let options = r.u8()?;
-        if options & !(1 | HELLO_TEN_BIT | HELLO_TAKE_OVER) != 0 {
-            return Err(DecodeError::Invalid("hello options"));
-        }
         let h = Hello {
             refresh: options & 1 != 0,
             ten_bit: CodecSet(options & HELLO_TEN_BIT).and(h.codecs),
@@ -698,25 +699,67 @@ impl HelloAck {
     }
 }
 
-/// Session teardown, either direction.
+/// Why the host ends a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ByeReason {
+    /// The user at the host ended it.
+    EndedHere = 1,
+    /// Another device took over.
+    TakenOver = 2,
+    /// The device is not paired any more.
+    Unpaired = 3,
+    /// The device has other rights now: the next session starts with them.
+    AccessChanged = 4,
+    /// The stream broke, or the host stops or starts anew.
+    Stopped = 5,
+}
+
+impl ByeReason {
+    fn from_u8(v: u8) -> Option<Self> {
+        Some(match v {
+            1 => ByeReason::EndedHere,
+            2 => ByeReason::TakenOver,
+            3 => ByeReason::Unpaired,
+            4 => ByeReason::AccessChanged,
+            5 => ByeReason::Stopped,
+            _ => return None,
+        })
+    }
+}
+
+/// Session teardown, either direction. The host says why in one more byte;
+/// clients up to 0.1.9 do not read that packet, so it sends one without
+/// the reason after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Bye {
     pub session_id: u32,
+    pub reason: Option<ByeReason>,
 }
 
 impl Bye {
     pub const LEN: usize = PREFIX_LEN + 4;
 
     pub fn encode(&self, buf: &mut [u8]) -> usize {
-        let mut w = Writer::new(&mut buf[..Self::LEN]);
+        let len = Self::LEN + usize::from(self.reason.is_some());
+        let mut w = Writer::new(&mut buf[..len]);
         w.prefix(Kind::Bye, 0);
         w.u32(self.session_id);
-        Self::LEN
+        if let Some(reason) = self.reason {
+            w.u8(reason as u8);
+        }
+        len
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         Ok(Bye {
             session_id: r.u32()?,
+            // One this side does not know: a goodbye all the same.
+            reason: if r.is_empty() {
+                None
+            } else {
+                ByeReason::from_u8(r.u8()?)
+            },
         })
     }
 }
@@ -2184,7 +2227,11 @@ mod tests {
         }
         .encode(&mut buf);
         add(n, &buf);
-        let n = Bye { session_id: 7 }.encode(&mut buf);
+        let n = Bye {
+            session_id: 7,
+            reason: None,
+        }
+        .encode(&mut buf);
         add(n, &buf);
         let n = Cursor {
             session_id: 7,
@@ -2411,10 +2458,6 @@ mod tests {
         };
         let n = hello.encode(&mut buf);
         assert_eq!(Packet::decode(&buf[..n]).unwrap(), Packet::Hello(hello));
-        // The options byte knows refresh and the ten-bit codecs only.
-        let mut odd = buf;
-        odd[Hello::LEN - 1] = 0x10;
-        assert!(Packet::decode(&odd[..n]).is_err());
 
         let ack = HelloAck {
             session_id: 9,
@@ -2428,7 +2471,10 @@ mod tests {
         let n = ack.encode(&mut buf);
         assert_eq!(Packet::decode(&buf[..n]).unwrap(), Packet::HelloAck(ack));
 
-        let bye = Bye { session_id: 9 };
+        let bye = Bye {
+            session_id: 9,
+            reason: None,
+        };
         let n = bye.encode(&mut buf);
         assert_eq!(Packet::decode(&buf[..n]).unwrap(), Packet::Bye(bye));
     }
@@ -2818,8 +2864,77 @@ mod tests {
             panic!("refused")
         };
         assert_eq!(h.ten_bit, CodecSet::of(&[Codec::Hevc, Codec::Av1]));
-        buf[n - 1] = 0b1_0000;
-        assert!(Packet::decode(&buf[..n]).is_err(), "unknown option");
+        buf[n - 1] = 0b1_0011;
+        let same = Packet::Hello(hello);
+        assert_eq!(Packet::decode(&buf[..n]), Ok(same), "a later option");
+    }
+
+    /// What goes over the wire between two versions: a change here is a
+    /// change of the protocol, not only of both ends of this build.
+    #[test]
+    fn the_first_packets_stay_as_released_peers_know_them() {
+        let bytes = |encode: &dyn Fn(&mut [u8]) -> usize| {
+            let mut buf = [0u8; MAX_DATAGRAM];
+            let n = encode(&mut buf);
+            buf[3..n].to_vec()
+        };
+        let hello = Hello {
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            bitrate_kbps: 20_000,
+            codecs: CodecSet::H264,
+            refresh: true,
+            ten_bit: CodecSet::EMPTY,
+            take_over: false,
+        };
+        assert_eq!(
+            bytes(&|b| hello.encode(b)),
+            [0x81, 128, 7, 56, 4, 60, 0, 32, 78, 0, 0, 1]
+        );
+        let ack = HelloAck {
+            session_id: 7,
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            codec: Codec::H264,
+            refresh: false,
+            view_only: true,
+        };
+        assert_eq!(
+            bytes(&|b| ack.encode(b)),
+            [2, 7, 0, 0, 0, 128, 7, 56, 4, 60, 0, 1]
+        );
+        let bye = |reason| Bye {
+            session_id: 7,
+            reason,
+        };
+        assert_eq!(bytes(&|b| bye(None).encode(b)), [0, 7, 0, 0, 0]);
+        assert_eq!(
+            bytes(&|b| bye(Some(ByeReason::TakenOver)).encode(b)),
+            [0, 7, 0, 0, 0, 2]
+        );
+        assert_eq!(bytes(&|b| RejectReason::Busy.encode(b)), [0, 5]);
+    }
+
+    #[test]
+    fn a_goodbye_says_why_and_a_later_reason_is_a_goodbye_too() {
+        let mut buf = [0u8; MAX_DATAGRAM];
+        for v in 1..=5 {
+            let bye = Bye {
+                session_id: 3,
+                reason: ByeReason::from_u8(v),
+            };
+            let n = bye.encode(&mut buf);
+            assert_eq!(buf[n - 1], v);
+            assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::Bye(bye)));
+        }
+        buf[Bye::LEN] = 200;
+        let unknown = Bye {
+            session_id: 3,
+            reason: None,
+        };
+        assert_eq!(Packet::decode(&buf[..=Bye::LEN]), Ok(Packet::Bye(unknown)));
     }
 
     #[test]

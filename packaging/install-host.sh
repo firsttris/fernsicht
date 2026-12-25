@@ -22,7 +22,10 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 if [ "${1:-}" = "--uninstall" ]; then
-    systemctl disable --now "$unit" "$old_unit" 2>/dev/null || true
+    # One at a time: with one that does not exist, systemd 253 to 256 stops
+    # none of them.
+    systemctl disable --now "$unit" 2>/dev/null || true
+    systemctl disable --now "$old_unit" 2>/dev/null || true
     rm -f "/etc/systemd/system/$unit" "/etc/systemd/system/$old_unit" "$prefix/bin/fernsicht-host-agent"
     rm -rf "$prefix/share/fernsicht/viewer"
     systemctl daemon-reload

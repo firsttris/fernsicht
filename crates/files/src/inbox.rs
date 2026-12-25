@@ -2,7 +2,7 @@
 //! thread that reads the socket only hands packets over; when the disk
 //! cannot follow, pieces are dropped there and sent again later.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 use fernsicht_proto::{
@@ -16,6 +16,9 @@ use crate::{Progress, State, Why, pieces};
 /// Pieces between two answers, and the longest wait for one.
 const ANSWER_EVERY: u32 = 32;
 const ANSWER_WITHIN: Duration = Duration::from_millis(10);
+/// Nothing of a file for this long: its sender gave up (after fifteen
+/// seconds without an answer) and the word of it got lost.
+const GIVE_UP: Duration = Duration::from_secs(20);
 /// Pieces waiting for the disk: 2 MiB.
 const QUEUE: usize = 2048;
 
@@ -129,6 +132,8 @@ struct Arriving {
     bytes: u64,
     /// Pieces since the last answer; the newest's times.
     unanswered: u32,
+    /// When something of it last came.
+    heard: Instant,
     newest: (u32, u32),
 }
 
@@ -166,6 +171,9 @@ fn receive(rx: &Receiver<In>, to: &Folder, answer: &Answer<'_>, tell: &dyn Fn(Pr
         let got = match rx.recv_timeout(ANSWER_WITHIN) {
             Ok(m) => m,
             Err(RecvTimeoutError::Timeout) => {
+                if let Some(a) = now.take_if(|a| a.heard.elapsed() > GIVE_UP) {
+                    tell(a.progress(State::Failed(Why::NoAnswer)));
+                }
                 if let Some(a) = now.as_mut().filter(|a| a.unanswered > 0) {
                     a.answer(answer);
                     tell(a.progress(State::Moving));
@@ -179,6 +187,7 @@ fn receive(rx: &Receiver<In>, to: &Folder, answer: &Answer<'_>, tell: &dyn Fn(Pr
                 if let Some((_, state)) = ended.filter(|(e, _)| *e == id) {
                     answer.state(id, state);
                 } else if let Some(a) = now.as_mut().filter(|a| a.id == id) {
+                    a.heard = Instant::now();
                     a.answer(answer);
                 } else {
                     // The sender sends one after the other: what was
@@ -213,6 +222,7 @@ fn receive(rx: &Receiver<In>, to: &Folder, answer: &Answer<'_>, tell: &dyn Fn(Pr
                 };
                 a.newest = (chunk.sent_us, arrived_us as u32);
                 a.unanswered += 1;
+                a.heard = Instant::now();
                 if let Err(e) = keep(a, chunk.index, &data) {
                     log::warn!("files: {:?} cannot be written: {e}", a.name);
                     answer.state(a.id, FileState::Failed);
@@ -267,6 +277,7 @@ fn open(to: &Folder, id: u32, size: u64, name: &str) -> std::io::Result<Arriving
         there: Arrived::new(pieces(size)),
         bytes: 0,
         unanswered: 0,
+        heard: Instant::now(),
         newest: (0, 0),
     })
 }

@@ -3,7 +3,7 @@
 
 use std::net::{SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -117,7 +117,7 @@ pub(crate) struct Pipe<'a> {
     pub(crate) need_keyframe: &'a AtomicBool,
     pub(crate) cursor: &'a Mutex<CursorTracker>,
     /// Set by the present thread when the GPU was given up.
-    pub(crate) gpu_lost: &'a AtomicBool,
+    pub(crate) broken: &'a OnceLock<Failure>,
 }
 
 /// The network thread's state between datagrams.
@@ -143,7 +143,7 @@ pub(crate) struct Net {
     delivery: DeliveryRate,
     ce_packets: u32,
     overflowed: u64,
-    acked_at: Option<Instant>,
+    pub(crate) acked_at: Option<Instant>,
     video_seen: bool,
     /// Secure: the handshake in flight, then the session's keys.
     handshake: Option<(Initiator, Vec<u8>)>,
@@ -207,14 +207,9 @@ pub(crate) fn session_loop(
         if stop.load(Ordering::Acquire) || deadline.is_some_and(|d| Instant::now() >= d) {
             break;
         }
-        if pipe.gpu_lost.load(Ordering::Relaxed) {
+        if let Some(why) = pipe.broken.get() {
             say_goodbye(cfg, socket, net);
-            return Err(Failure::new(
-                FailureCode::GpuLost,
-                "this computer's GPU stopped responding; the session ended \
-                 (on NVIDIA the kernel log shows an Xid)",
-            )
-            .into());
+            return Err(why.clone().into());
         }
         check_host(cfg, net)?;
         cfg.hud.set_away(net.is_away(again));
@@ -766,9 +761,12 @@ fn on_packet(
                 net.elsewhere = Some(a.addr);
             }
         }
-        Packet::Bye(_) => {
-            log::info!("host closed the session");
-            return Ok(false);
+        Packet::Bye(b) => {
+            log::info!("host closed the session ({:?})", b.reason);
+            return match b.reason {
+                Some(why) => Err(Failure::told(why).into()),
+                None => Ok(false),
+            };
         }
         _ => {}
     }
@@ -791,9 +789,9 @@ fn on_hello_ack(
             t.start_session();
         }
         // Only a session that may control the host shares the clipboard.
+        cfg.hud.tell_session(ack.view_only);
         if ack.view_only {
             log::info!("this device may only watch: no input goes to the host");
-            cfg.hud.tell_view_only();
         } else if cfg.input.is_some() {
             net.clipboard = crate::clipboard::open(&cfg.clipboard);
         }
@@ -900,7 +898,11 @@ fn say_goodbye(cfg: &ClientConfig, socket: &UdpSocket, net: &mut Net) {
     send_input(cfg, socket, net, session_id);
     // More than once: a lost goodbye would keep the session, and anything
     // still pressed, on the host until it times out.
-    let n = Bye { session_id }.encode(&mut net.out);
+    let n = Bye {
+        session_id,
+        reason: None,
+    }
+    .encode(&mut net.out);
     for _ in 0..BYE_REPEATS {
         send_packet(socket, seal_with(net), &net.out[..n]);
     }

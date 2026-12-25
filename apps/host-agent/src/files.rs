@@ -2,6 +2,7 @@
 //! folder of the user at the desktop ([`fernsicht_files`]), if it may
 //! control the desktop anyway. The control socket hands in files for it.
 
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -42,6 +43,7 @@ fn note(way: &str, p: &Progress) {
 
 /// Why the control socket takes no file.
 pub(crate) const NOBODY: &str = "no device is connected that takes files (a browser takes none)";
+pub(crate) const NOT_OPEN: &str = "the open file must come with the request";
 pub(crate) const NOT_WHOLE: &str = "the file's whole path is needed";
 
 /// Where files for the connected device are handed in: the running
@@ -50,15 +52,16 @@ pub(crate) const NOT_WHOLE: &str = "the file's whole path is needed";
 pub struct Outgoing(Mutex<Option<(u32, Outbox)>>);
 
 impl Outgoing {
-    /// Sends the file at `path`, read as the user `uid`, after those
-    /// before it.
-    pub(crate) fn send(&self, path: PathBuf, uid: u32) -> Result<(), &'static str> {
+    /// Sends `file`, which its owner opened at `path`, after those before
+    /// it.
+    pub(crate) fn send(&self, path: PathBuf, file: Option<File>) -> Result<(), &'static str> {
         if !path.is_absolute() {
             return Err(NOT_WHOLE);
         }
+        let file = file.ok_or(NOT_OPEN)?;
         let session = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let (_, outbox) = session.as_ref().ok_or(NOBODY)?;
-        outbox.add(path, Some(fernsicht_core::desktop::user(uid)));
+        outbox.add(path, Some(file));
         Ok(())
     }
 

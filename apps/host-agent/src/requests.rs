@@ -4,8 +4,8 @@
 use std::net::SocketAddr;
 
 use fernsicht_proto::{
-    Announce, Discover, Handshake, Hello, MAX_ANNOUNCE_INFO, MAX_ANNOUNCE_NAME, MAX_DATAGRAM, Pair,
-    RejectReason, clip,
+    Announce, ByeReason, Discover, Handshake, Hello, MAX_ANNOUNCE_INFO, MAX_ANNOUNCE_NAME,
+    MAX_DATAGRAM, Pair, RejectReason, clip,
 };
 use fernsicht_secure::PublicKey;
 use fernsicht_secure::pairing::HostPairing;
@@ -17,11 +17,38 @@ use crate::health::End;
 use crate::security::PairingExchange;
 use crate::session::{Session, log_session, new_session_id, say_bye};
 
-/// Whether `running` belongs to another device than `client`'s: a browser,
-/// or another paired one. A device's own session (from before its
-/// connection broke, or another window) is not in its way.
-fn in_the_way(running: &Session, client: &PublicKey) -> bool {
-    running.client.as_ref() != Some(client)
+/// Who has the session, or asks for one.
+#[derive(Clone, Copy, Debug)]
+enum Who<'a> {
+    Device(&'a PublicKey),
+    /// Its id where the host remembers it.
+    Browser(Option<&'a str>),
+}
+
+impl Who<'_> {
+    fn is(self, other: Who<'_>) -> bool {
+        match (self, other) {
+            (Who::Device(a), Who::Device(b)) => a == b,
+            // Two that came with a PIN may be anyone.
+            (Who::Browser(Some(a)), Who::Browser(Some(b))) => a == b,
+            _ => false,
+        }
+    }
+}
+
+fn whose(s: &Session) -> Who<'_> {
+    match &s.client {
+        Some(key) => Who::Device(key),
+        None => Who::Browser(s.shared.browser.get().map(String::as_str)),
+    }
+}
+
+/// Whether `asks` gets a session while `running` has one: always its own
+/// anew (from before its connection broke, or another window), another's
+/// only when its user agreed to end that. One that may only watch ends
+/// nobody's.
+fn admitted(running: Option<Who<'_>>, asks: Who<'_>, take_over: bool, view_only: bool) -> bool {
+    running.is_none_or(|r| r.is(asks) || (take_over && !view_only))
 }
 
 impl HostAgent {
@@ -29,8 +56,8 @@ impl HostAgent {
     /// stream stopped is told, so it doesn't watch a frozen picture.
     pub(crate) fn end_session(&self, s: Session, why: End, out: &mut [u8]) {
         log::info!("session {:08x}: {}", s.params.session_id, why.describe());
-        if why.tells_the_client() {
-            say_bye(&s, out);
+        if let Some(why) = why.told() {
+            say_bye(&s, why, out);
         }
         s.stop();
         self.set_status(None, "");
@@ -47,12 +74,15 @@ impl HostAgent {
             let _ = req.reply.send(Err(crate::web::WebError::Failed));
             return;
         };
-        // A remembered browser proved itself to the web server already.
+        // A remembered browser proved itself to the web server already; it
+        // may have been forgotten or got other rights since.
         let known = match &req.login {
             crate::web::Login::Pin(pin) => {
                 crate::web::check_pin(sec, pin, req.browser.ip()).map(|()| None)
             }
-            crate::web::Login::Known(b) => Ok(Some(b.clone())),
+            crate::web::Login::Known(id) => {
+                (sec.browser(id).map(Some)).ok_or(crate::web::WebError::UnknownBrowser)
+            }
         };
         if let Err(e) = known {
             log::info!("web: {} turned away ({e:?})", req.browser.ip());
@@ -61,9 +91,9 @@ impl HostAgent {
         }
         let known = known.ok().flatten();
         let view_only = known.as_ref().is_some_and(|b| b.view_only);
-        // The page asks its user first; this one began meanwhile. One that
-        // may only watch ends nobody's session.
-        if session.is_some() && (!req.take_over || view_only) {
+        // The page asks its user first; this one began meanwhile.
+        let asks = Who::Browser(known.as_ref().map(|b| b.id.as_str()));
+        if !admitted(session.as_ref().map(whose), asks, req.take_over, view_only) {
             log::info!("web: {} turned away: a session runs", req.browser.ip());
             let _ = req.reply.send(Err(crate::web::WebError::Busy));
             return;
@@ -116,8 +146,10 @@ impl HostAgent {
                     s.stop();
                     return;
                 }
-                if let Some(b) = known {
-                    let _ = s.shared.browser.set(b.id);
+                match known {
+                    Some(b) => drop(s.shared.browser.set(b.id)),
+                    // Its PIN opened this session and no other.
+                    None => sec.close_pairing(),
                 }
                 log_session(&s, &who);
                 self.set_status(Some(&s), &who);
@@ -198,17 +230,20 @@ impl HostAgent {
             return;
         };
         if !sec.handshake_is_new(&client.key, sent_ms) {
-            log::warn!("{from}: replayed handshake of {} dropped", client.name);
+            if log_refusal {
+                log::warn!("{from}: replayed handshake of {} dropped", client.name);
+            }
             return;
         }
         // Another device's session ends only when this one's user said so.
         // Like a failed start this is not noted: the client may ask again
-        // with the same handshake when our answer got lost. A device that
-        // may only watch ends nobody's session.
-        if session.as_ref().is_some_and(|s| in_the_way(s, &client.key))
-            && (!hello.take_over || client.view_only)
-        {
-            log::info!("{from}: {} asked for a session, but one runs", client.name);
+        // with the same handshake when our answer got lost.
+        let asks = Who::Device(&client.key);
+        let running = session.as_ref().map(whose);
+        if !admitted(running, asks, hello.take_over, client.view_only) {
+            if log_refusal {
+                log::info!("{from}: {} asked for a session, but one runs", client.name);
+            }
             let n = RejectReason::Busy.encode(out);
             let _ = self.socket.send_to(&out[..n], from);
             return;
@@ -252,7 +287,7 @@ impl HostAgent {
     /// status shows no session until the new one runs.
     pub(crate) fn replace_session(&self, old: Session, by: &str, out: &mut [u8]) {
         log::info!("session {:08x}: replaced by {by}", old.params.session_id);
-        say_bye(&old, out);
+        say_bye(&old, ByeReason::TakenOver, out);
         old.stop();
         self.set_status(None, "");
     }
@@ -376,6 +411,31 @@ impl HostAgent {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_ends_only_for_its_own_device_or_when_the_user_agreed() {
+        let key = |n| PublicKey([n; 32]);
+        let (a, b) = (key(1), key(2));
+        let (tv, phone) = (Who::Device(&a), Who::Device(&b));
+        let (known, pin) = (Who::Browser(Some("web-1")), Who::Browser(None));
+        for asks in [tv, known, pin] {
+            assert!(admitted(None, asks, false, true), "nothing runs");
+        }
+        // Its own from before: also one that may only watch.
+        assert!(admitted(Some(tv), tv, false, true));
+        assert!(admitted(Some(known), known, false, true));
+        // Another's.
+        for (running, asks) in [(tv, phone), (known, tv), (tv, known), (pin, pin)] {
+            assert!(!admitted(Some(running), asks, false, false));
+            assert!(admitted(Some(running), asks, true, false));
+            assert!(!admitted(Some(running), asks, true, true), "only watches");
         }
     }
 }

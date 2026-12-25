@@ -41,8 +41,8 @@ enum UserEvent {
     Stats(overlay::Stats),
     /// The host went away, or is back.
     Away(bool),
-    /// The host takes no input from this device.
-    ViewOnly,
+    /// A session begins; whether this device may only watch in it.
+    Session { view_only: bool },
     /// How a file for the host goes.
     File(fernsicht_client::files::FileProgress),
 }
@@ -130,6 +130,8 @@ struct App {
     stats: Option<overlay::Stats>,
     /// The host is not there; the client tries to get it back.
     away: bool,
+    /// No session yet: the window says so, and the pointer is its own.
+    connecting: bool,
     /// The host takes no input from this device.
     refused: bool,
     /// The hint about the toolbar shows until then.
@@ -172,6 +174,11 @@ impl App {
         // Release: the network thread sends the releases queued above
         // before it says goodbye.
         self.stop.store(true, Ordering::Release);
+        // Gone at once, also while the client still waits for something
+        // (a name to resolve, a goodbye).
+        if let Some(w) = &self.window {
+            w.set_visible(false);
+        }
         event_loop.exit();
     }
 
@@ -191,6 +198,9 @@ impl App {
                 self.pointer.set_shown_locally(true);
                 self.shown_pointer = Some(ARROW);
             }
+            return;
+        }
+        if self.connecting {
             return;
         }
         let Some(p) = (!self.captured).then(|| self.pointer.local()).flatten() else {
@@ -379,7 +389,7 @@ impl App {
 impl ApplicationHandler<UserEvent> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         let Some(cfg) = self.cfg.take() else { return };
-        let title = format!("Fernsicht – {}", cfg.host);
+        let title = format!("Fernsicht – {}", self.title);
         let attrs = Window::default_attributes()
             .with_title(&title)
             .with_inner_size(LogicalSize::new(self.state.width, self.state.height))
@@ -393,9 +403,6 @@ impl ApplicationHandler<UserEvent> for App {
             }
         };
         if self.input.is_some() {
-            // The host's pointer is drawn in the picture instead, until
-            // the window can show it as its own (`update_pointer`).
-            window.set_cursor_visible(false);
             log::info!(
                 "mouse and keyboard go to the host; Ctrl+Alt+Shift+Q quits, \
                  Ctrl+Alt+Shift+F toggles fullscreen"
@@ -509,6 +516,11 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 }
             }
+            WindowEvent::CursorLeft { .. } => {
+                let before = self.toolbar;
+                self.toolbar = toolbar::left(before);
+                self.redraw |= before != self.toolbar;
+            }
             WindowEvent::MouseInput { state, button, .. } => {
                 if state == ElementState::Pressed && self.toolbar_pressed(event_loop, button) {
                     return;
@@ -583,7 +595,20 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Gaming(on) => self.set_gaming(on),
             UserEvent::Stats(s) => self.stats = Some(s),
             UserEvent::Away(away) => self.away = away,
-            UserEvent::ViewOnly => self.only_watch(),
+            UserEvent::Session { view_only } => {
+                self.connecting = false;
+                if self.shown_pointer.is_none() && self.input.is_some() {
+                    // From now on the host's pointer is drawn in the
+                    // picture instead, until the window can show it as its
+                    // own (`update_pointer`).
+                    if let Some(w) = &self.window {
+                        w.set_cursor_visible(false);
+                    }
+                }
+                if view_only {
+                    self.only_watch();
+                }
+            }
             UserEvent::File(f) => self.file = Some(files::shown(f, Instant::now())),
         }
     }
@@ -623,8 +648,8 @@ pub fn run(
         let _ = proxy.send_event(UserEvent::Away(away));
     });
     let proxy = event_loop.create_proxy();
-    hud.on_view_only(move || {
-        let _ = proxy.send_event(UserEvent::ViewOnly);
+    hud.on_session(move |view_only| {
+        let _ = proxy.send_event(UserEvent::Session { view_only });
     });
     let proxy = event_loop.create_proxy();
     hud.on_stats(move |s| {
@@ -688,6 +713,7 @@ pub fn run(
         muted,
         stats: None,
         away: false,
+        connecting: true,
         refused: false,
         hint_until: None,
         files,
