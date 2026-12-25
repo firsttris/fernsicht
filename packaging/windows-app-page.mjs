@@ -12,15 +12,16 @@ const deadline = Date.now() + 60_000;
 const pause = () => new Promise((done) => setTimeout(done, 500));
 
 async function page() {
+  let pages = [];
   while (Date.now() < deadline) {
-    const pages = await fetch(`http://127.0.0.1:${port}/json`)
+    pages = await fetch(`http://127.0.0.1:${port}/json`)
       .then((r) => r.json())
       .catch(() => []);
     const found = pages.find((p) => p.type === "page" && p.url.includes("tauri.localhost"));
     if (found) return found;
     await pause();
   }
-  throw new Error("the app shows no page");
+  throw new Error(`the app shows no page: ${JSON.stringify(pages)}`);
 }
 
 const socket = new WebSocket((await page()).webSocketDebuggerUrl);

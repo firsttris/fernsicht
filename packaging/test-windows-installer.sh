@@ -23,14 +23,32 @@ for lib in SDL3 opus; do
     [ -f "$installed/$lib.dll" ] || { echo "$lib.dll is missing" >&2; exit 1; }
 done
 
+# WebView2's debugging port. A program with administrator rights, as on
+# GitHub's machines, takes it from the machine's policies only, not from the
+# environment (Microsoft: "Develop secure WebView2 apps").
 port=9222
-WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$port" "$installed/fernsicht.exe" &
+flag="--remote-debugging-port=$port"
+policy='HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+if net session >/dev/null 2>&1; then
+    MSYS2_ARG_CONV_EXCL='*' reg add "$policy" /v fernsicht.exe /d "$flag" /f
+    trap 'MSYS2_ARG_CONV_EXCL="*" reg delete "$policy" /v fernsicht.exe /f' EXIT
+fi
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="$flag" "$installed/fernsicht.exe" &
 app=$!
-trap 'kill "$app" 2>/dev/null || true' EXIT
 bun packaging/windows-app-page.mjs "$port" "$screenshot"
-kill "$app"
-wait "$app" 2>/dev/null || true
-trap - EXIT
+
+# Closed as with the X of its window, it ends.
+running() { MSYS2_ARG_CONV_EXCL='*' tasklist /FI 'IMAGENAME eq fernsicht.exe' | grep -q fernsicht.exe; }
+MSYS2_ARG_CONV_EXCL='*' taskkill /IM fernsicht.exe
+for _ in $(seq 20); do
+    running || break
+    sleep 1
+done
+if running; then
+    echo "the app does not close" >&2
+    exit 1
+fi
+wait "$app"
 
 # The uninstaller copies itself away and goes on in the background.
 MSYS2_ARG_CONV_EXCL='*' "$installed/uninstall.exe" /S

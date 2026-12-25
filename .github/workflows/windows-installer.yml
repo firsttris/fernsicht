@@ -40,7 +40,9 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static
       - run: ./packaging/test-windows-installer.sh target/windows-installer/app.png
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Also after a failure, to look at it.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
           path: target/windows-installer
