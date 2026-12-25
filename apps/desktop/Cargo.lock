@@ -1339,7 +1339,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-audio"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-core",
  "fernsicht-proto",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-capture"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-core",
  "thiserror 2.0.21",
@@ -1358,7 +1358,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-client"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "clap",
@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-clipboard"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-proto",
  "libc",
@@ -1396,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-codec"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-capture",
  "fernsicht-core",
@@ -1406,7 +1406,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-core"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "libc",
  "libloading",
@@ -1415,7 +1415,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-desktop"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-files"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "crossbeam-channel",
  "fernsicht-core",
@@ -1447,7 +1447,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-host-agent"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "clap",
@@ -1476,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-input"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-core",
  "fernsicht-proto",
@@ -1487,7 +1487,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-net"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-core",
  "fernsicht-proto",
@@ -1500,14 +1500,14 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-proto"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "fernsicht-render"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-capture",
  "fernsicht-codec",
@@ -1519,7 +1519,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-secure"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "chacha20poly1305",
  "getrandom 0.4.3",

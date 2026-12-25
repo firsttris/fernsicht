@@ -1299,7 +1299,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fernsicht-audio"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-core",
  "fernsicht-proto",
@@ -1310,7 +1310,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-capture"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "drm",
  "fernsicht-core",
@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-client"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "clap",
@@ -1357,7 +1357,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-clipboard"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-proto",
  "libc",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-codec"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "ash",
  "fernsicht-capture",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-core"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "libc",
  "libloading 0.9.1",
@@ -1398,7 +1398,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-e2e"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "escargot",
  "fernsicht-audio",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-files"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "crossbeam-channel",
  "fernsicht-core",
@@ -1431,7 +1431,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-gpu"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "ash",
  "env_logger",
@@ -1443,7 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-host-agent"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "anyhow",
  "clap",
@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-input"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "fernsicht-core",
  "fernsicht-proto",
@@ -1483,7 +1483,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-net"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "criterion",
  "fernsicht-core",
@@ -1498,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-proto"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",
@@ -1506,7 +1506,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-render"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "ab_glyph",
  "ash",
@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-secure"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "chacha20poly1305",
  "getrandom 0.4.3",
@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "fernsicht-shader"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "naga",
 ]
