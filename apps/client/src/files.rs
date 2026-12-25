@@ -6,7 +6,7 @@ use std::net::UdpSocket;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use fernsicht_files::inbox::Inbox;
+use fernsicht_files::inbox::{Inbox, Into};
 use fernsicht_files::outbox::Outbox;
 use fernsicht_files::place::Folder;
 use fernsicht_files::{Progress, State, Why};
@@ -118,10 +118,15 @@ impl FileShare {
     /// A session runs: files go to its host from now on.
     pub(crate) fn connect(self: &Arc<Self>, link: FileLink) {
         let session_id = link.session_id;
-        let outbox = // The picture goes the other way: the pace alone decides.
-            Outbox::start(session_id, move |p| link.send(p), self.teller(false), || f64::INFINITY)
-            .map_err(|e| log::warn!("files: {e}"))
-            .ok();
+        // The picture goes the other way: the pace alone decides.
+        let outbox = Outbox::start(
+            session_id,
+            move |p| link.send(p),
+            self.teller(false),
+            || f64::INFINITY,
+        )
+        .map_err(|e| log::warn!("files: {e}"))
+        .ok();
         *self.outbox.lock().unwrap_or_else(PoisonError::into_inner) = outbox;
     }
 
@@ -145,9 +150,14 @@ impl FileShare {
             return None;
         }
         let id = link.session_id;
-        Inbox::start(id, folder.clone(), move |p| link.send(p), self.teller(true))
-            .map_err(|e| log::warn!("files: {e}"))
-            .ok()
+        Inbox::start(
+            id,
+            Into::Folder(folder.clone()),
+            move |p| link.send(p),
+            self.teller(true),
+        )
+        .map_err(|e| log::warn!("files: {e}"))
+        .ok()
     }
 
     /// The session is over: what is on its way is given up.

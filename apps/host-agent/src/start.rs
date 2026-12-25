@@ -147,7 +147,7 @@ impl HostAgent {
         let is_web = web.is_some();
         // Only for a client that may control the desktop anyway.
         let clipboard = (input.is_some() && !is_web)
-            .then(|| crate::clipboard::open(&self.cfg.clipboard))
+            .then(|| crate::clipboard::open(&self.cfg.clipboard, &link, params.session_id, &shared))
             .flatten();
         let files = (input.is_some() && !is_web)
             .then(|| crate::files::open(&self.cfg.files, &link, params.session_id))

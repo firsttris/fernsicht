@@ -1,4 +1,5 @@
-//! The clipboard between client and host (text).
+//! The clipboard between client and host: text, and pictures, which go
+//! across like files (`fernsicht_files::pictures`).
 //!
 //! - [`wayland`]: a Wayland desktop's clipboard through data control, the
 //!   protocol for clipboard managers (no window, no focus needed).
@@ -9,7 +10,7 @@ pub mod transfer;
 pub mod wayland;
 
 pub use transfer::{CHUNK, Incoming, MAX_TEXT, Outgoing, Received, Reply, Sync};
-pub use wayland::{Clipboard, Current};
+pub use wayland::{Clipboard, Content, Current};
 
 /// Whose clipboard a session shares.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

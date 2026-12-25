@@ -124,6 +124,7 @@ impl Kind {
             Kind::Handshake => FLAG_REPLY,
             Kind::Announce => FLAG_PAIRING | FLAG_BUSY,
             Kind::KeyframeRequest => FLAG_HAS_FRAME,
+            Kind::FileOffer => files::FLAG_PICTURE,
             // Later hosts may say more: what this client does not know, it
             // ignores instead of refusing the session.
             Kind::HelloAck => 0xFF,
@@ -144,7 +145,6 @@ impl Kind {
             | Kind::Clipboard
             | Kind::ClipboardAck
             | Kind::HostAddress
-            | Kind::FileOffer
             | Kind::FileChunk
             | Kind::FileAck
             | Kind::FileCancel => 0,
@@ -2185,7 +2185,7 @@ impl<'a> Packet<'a> {
                 }
                 Packet::Rumble(m)
             }
-            Kind::FileOffer => Packet::FileOffer(FileOffer::read(r)?),
+            Kind::FileOffer => Packet::FileOffer(FileOffer::read(flags, r)?),
             Kind::FileChunk => {
                 let (c, data) = FileChunk::read(r)?;
                 Packet::FileChunk(c, data)

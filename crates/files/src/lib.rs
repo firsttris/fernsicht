@@ -5,6 +5,7 @@
 //! - [`sending`]: which piece goes next, and again if it got lost.
 //! - [`arrived`]: which pieces are there, and what to tell the sender.
 //! - [`place`]: under which name and where a file is kept.
+//! - [`pictures`]: the clipboard's pictures, sent the same way.
 //! - [`outbox`] and [`inbox`]: the threads that read, send, receive and
 //!   write, away from the threads that carry picture and input.
 
@@ -12,6 +13,7 @@ pub mod arrived;
 pub mod inbox;
 pub mod outbox;
 pub mod pace;
+pub mod pictures;
 pub mod place;
 pub mod sending;
 

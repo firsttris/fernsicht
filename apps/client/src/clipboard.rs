@@ -1,14 +1,16 @@
 //! This machine's clipboard, shared with the host while the session may
-//! control it: text copied here goes there, text copied there is set here
-//! ([`fernsicht_clipboard`]). What this desktop holds when the session
+//! control it: what is copied here (text, a picture) goes there and the
+//! other way ([`fernsicht_clipboard`]). What this desktop holds when the session
 //! starts goes too: the clipboard of the machine the user sits at wins.
 
 use std::net::UdpSocket;
 
-use fernsicht_clipboard::{Clipboard, Current, Place, Sync};
-use fernsicht_proto::{ClipboardAck, ClipboardChunk, MAX_DATAGRAM};
+use fernsicht_clipboard::{Clipboard, Content, Current, Place, Sync};
+use fernsicht_files::pictures::Pictures;
+use fernsicht_proto::{ClipboardAck, ClipboardChunk, MAX_DATAGRAM, Packet};
 use fernsicht_secure::session::Transport;
 
+use crate::files::FileLink;
 use crate::network::send_packet;
 
 /// Pieces not acknowledged go again after this long.
@@ -17,10 +19,11 @@ const RESEND_US: u64 = 300_000;
 pub(crate) struct SessionClipboard {
     clipboard: Clipboard,
     sync: Sync,
+    pictures: Option<Pictures>,
 }
 
 /// The clipboard of `place`, where there is one.
-pub(crate) fn open(place: &Place) -> Option<SessionClipboard> {
+pub(crate) fn open(place: &Place, link: Option<FileLink>) -> Option<SessionClipboard> {
     let opened = match place {
         Place::Off => return None,
         Place::Here => Clipboard::of_session(Current::Report),
@@ -32,6 +35,13 @@ pub(crate) fn open(place: &Place) -> Option<SessionClipboard> {
             Some(SessionClipboard {
                 clipboard,
                 sync: Sync::default(),
+                // The picture goes the other way: no limit but the pace.
+                pictures: link.and_then(|l| {
+                    let id = l.session_id;
+                    Pictures::start(id, move |p: &[u8]| l.send(p), || f64::INFINITY)
+                        .map_err(|e| log::warn!("clipboard pictures: {e}"))
+                        .ok()
+                }),
             })
         }
         Err(e) => {
@@ -51,8 +61,23 @@ impl SessionClipboard {
         session_id: u32,
         now_us: u64,
     ) {
-        while let Ok(text) = self.clipboard.changes().try_recv() {
-            self.sync.copied(text);
+        while let Ok(content) = self.clipboard.changes().try_recv() {
+            match (content, &mut self.pictures) {
+                (Content::Text(text), pictures) => {
+                    if self.sync.copied(text)
+                        && let Some(p) = pictures
+                    {
+                        p.outdated();
+                    }
+                }
+                (Content::Picture(png), Some(p)) => {
+                    p.copied(png);
+                }
+                (Content::Picture(_), None) => {}
+            }
+        }
+        if let Some(png) = self.pictures.as_mut().and_then(Pictures::arrived) {
+            self.clipboard.set(Content::Picture(png));
         }
         let mut buf = [0u8; MAX_DATAGRAM];
         for (serial, total, offset, data) in self.sync.due(now_us, RESEND_US) {
@@ -87,8 +112,15 @@ impl SessionClipboard {
             send_packet(socket, crypto, &buf[..n]);
         }
         if let Some(text) = reply.text {
-            self.clipboard.set(text);
+            self.clipboard.set(Content::Text(text));
         }
+    }
+
+    /// Takes a packet about a picture; `false`: it is about a file.
+    pub(crate) fn on_picture(&self, packet: &Packet<'_>, recv_us: u64) -> bool {
+        self.pictures
+            .as_ref()
+            .is_some_and(|p| p.on_packet(packet, recv_us))
     }
 
     pub(crate) fn acked(&mut self, a: &ClipboardAck) {
