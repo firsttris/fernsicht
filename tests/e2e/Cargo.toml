@@ -27,6 +27,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 escargot.workspace = true
+# tests/files.rs has a folder for the host.
+fernsicht-files.workspace = true
 # tests/clipboard.rs copies on the desktops of both sides.
 fernsicht-clipboard.workspace = true
 # tests/web_gpu.rs decodes what the browser side received.

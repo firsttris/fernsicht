@@ -1,0 +1,306 @@
+//! The sending side: a thread that takes files one after the other, reads
+//! them and sends their pieces at the pace the path carries.
+
+use std::collections::VecDeque;
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, bounded, unbounded};
+use fernsicht_core::clock::now_us;
+use fernsicht_core::desktop::DesktopUser;
+use fernsicht_proto::{
+    FILE_CHUNK, FileAck, FileCancel, FileChunk, FileOffer, FileState, MAX_DATAGRAM, MAX_FILE_LEN,
+};
+
+use crate::sending::{Sending, arrived_bytes};
+use crate::{Progress, State, Why, piece_len, pieces, place};
+
+/// An offer goes again after this long, and this often in all: a host from
+/// before files never answers.
+const OFFER_EVERY_US: u64 = 250_000;
+const OFFERS: u32 = 12;
+/// The longest sleep between two looks at what is due.
+const TICK: Duration = Duration::from_millis(1);
+/// How often progress is told.
+const TELL_EVERY_US: u64 = 200_000;
+/// The receiver says nothing for this long: it is gone.
+const GIVE_UP_US: u64 = 15_000_000;
+
+/// A file to send, and the user to read it as.
+type Waiting = (PathBuf, Option<DesktopUser>);
+
+/// The session's sender. Its thread ends when this is dropped; a file on
+/// its way is given up then.
+pub struct Outbox {
+    files: Sender<Waiting>,
+    acks: Sender<FileAck>,
+}
+
+impl Outbox {
+    /// `send` sends a packet to the other side; `tell` hears how it goes.
+    pub fn start(
+        session_id: u32,
+        send: impl Fn(&[u8]) + Send + 'static,
+        tell: impl Fn(Progress) + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let (files, waiting) = unbounded::<Waiting>();
+        let (acks, heard) = bounded(1024);
+        std::thread::Builder::new()
+            .name("files-out".into())
+            .spawn(move || {
+                let mut id = 0;
+                while let Ok((path, user)) = waiting.recv() {
+                    id += 1;
+                    let line = Line {
+                        session_id,
+                        id,
+                        send: &send,
+                        tell: &tell,
+                        heard: &heard,
+                    };
+                    send_file(&line, &path, user.as_ref());
+                }
+            })?;
+        Ok(Self { files, acks })
+    }
+
+    /// Sends the file at `path` after those before it; read as `user`
+    /// where one is given.
+    pub fn add(&self, path: PathBuf, user: Option<DesktopUser>) {
+        let _ = self.files.send((path, user));
+    }
+
+    /// What the receiver says.
+    pub fn heard(&self, ack: FileAck) {
+        // Full: a later one says more.
+        let _ = self.acks.try_send(ack);
+    }
+}
+
+/// One file's way to the other side.
+struct Line<'a> {
+    session_id: u32,
+    id: u32,
+    send: &'a dyn Fn(&[u8]),
+    tell: &'a dyn Fn(Progress),
+    heard: &'a Receiver<FileAck>,
+}
+
+fn send_file(line: &Line<'_>, path: &Path, user: Option<&DesktopUser>) {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut progress = Progress {
+        name,
+        size: 0,
+        done: 0,
+        state: State::Moving,
+    };
+    let result = open(path, user).and_then(|(file, size)| {
+        progress.size = size;
+        (line.tell)(progress.clone());
+        carry(line, &file, &mut progress)
+    });
+    progress.state = match result {
+        Ok(()) => {
+            progress.done = progress.size;
+            State::Done
+        }
+        Err(why) => {
+            let mut buf = [0u8; FileCancel::LEN];
+            let n = FileCancel {
+                session_id: line.session_id,
+                id: line.id,
+            }
+            .encode(&mut buf);
+            (line.send)(&buf[..n]);
+            State::Failed(why)
+        }
+    };
+    (line.tell)(progress);
+}
+
+/// Opens a regular file (a pipe would block, a folder has no bytes).
+fn open(path: &Path, user: Option<&DesktopUser>) -> Result<(File, u64), Why> {
+    let open = |path: &Path| -> std::io::Result<(File, u64)> {
+        if !std::fs::metadata(path)?.is_file() {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        let f = File::open(path)?;
+        let size = f.metadata()?.len();
+        Ok((f, size))
+    };
+    let opened = match user {
+        None => open(path),
+        // On a thread of its own: becoming a user is for good.
+        Some(u) => std::thread::scope(|s| {
+            s.spawn(|| place::become_user(u).and_then(|()| open(path)))
+                .join()
+                .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()))
+        }),
+    };
+    match opened {
+        Ok((f, size)) if size <= MAX_FILE_LEN => Ok((f, size)),
+        Ok(_) => Err(Why::Unreadable),
+        Err(e) => {
+            log::warn!("files: {} cannot be read: {e}", path.display());
+            Err(Why::Unreadable)
+        }
+    }
+}
+
+fn carry(line: &Line<'_>, file: &File, progress: &mut Progress) -> Result<(), Why> {
+    offer(line, progress)?;
+    let size = progress.size;
+    let mut s = Sending::new(pieces(size), now_us());
+    let mut last_heard = now_us();
+    let mut told = now_us();
+    let mut asked = now_us();
+    let mut data = [0u8; FILE_CHUNK];
+    let mut buf = [0u8; MAX_DATAGRAM];
+    loop {
+        while let Some(index) = s.due(now_us()) {
+            let len = piece_len(size, index).unwrap_or(0);
+            let at = u64::from(index) * FILE_CHUNK as u64;
+            (file.read_exact_at(&mut data[..len], at)).map_err(|_| Why::Changed)?;
+            let chunk = FileChunk {
+                session_id: line.session_id,
+                id: line.id,
+                index,
+                sent_us: now_us() as u32,
+            };
+            let n = chunk.encode(&data[..len], &mut buf);
+            (line.send)(&buf[..n]);
+        }
+        let mut next = match line.heard.recv_timeout(TICK) {
+            Ok(a) => Some(a),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return Err(Why::Cancelled),
+        };
+        let now = now_us();
+        while let Some(ack) = next {
+            if ack.id == line.id {
+                last_heard = now;
+                if over(&ack)? {
+                    return Ok(());
+                }
+                s.heard(&ack, now);
+                progress.done = progress.done.max(arrived_bytes(&ack, size));
+            }
+            next = match line.heard.try_recv() {
+                Ok(a) => Some(a),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => return Err(Why::Cancelled),
+            };
+        }
+        s.check_silence(now);
+        // The receiver's last word got lost: an offer makes it say it again.
+        if s.all_there() && now.saturating_sub(asked) > OFFER_EVERY_US {
+            asked = now;
+            send_offer(line, progress);
+        }
+        if now.saturating_sub(last_heard) > GIVE_UP_US {
+            return Err(Why::NoAnswer);
+        }
+        if now.saturating_sub(told) > TELL_EVERY_US {
+            told = now;
+            (line.tell)(progress.clone());
+        }
+    }
+}
+
+fn send_offer(line: &Line<'_>, p: &Progress) {
+    let mut buf = [0u8; MAX_DATAGRAM];
+    let name = place::harmless(&p.name);
+    let n = FileOffer {
+        session_id: line.session_id,
+        id: line.id,
+        size: p.size,
+        name: &name,
+    }
+    .encode(&mut buf);
+    (line.send)(&buf[..n]);
+}
+
+/// Offers the file until the other side says what it makes of it.
+fn offer(line: &Line<'_>, p: &Progress) -> Result<(), Why> {
+    for _ in 0..OFFERS {
+        send_offer(line, p);
+        let until = now_us() + OFFER_EVERY_US;
+        while let Some(left) = until.checked_sub(now_us()).filter(|&l| l > 0) {
+            match line.heard.recv_timeout(Duration::from_micros(left)) {
+                Ok(a) if a.id == line.id => {
+                    // An empty file is there at once: `carry` hears it.
+                    return over(&a).map(|_| ());
+                }
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(Why::Cancelled);
+                }
+            }
+        }
+    }
+    Err(Why::NoAnswer)
+}
+
+/// Whether the receiver has it all; an error when it will not.
+fn over(a: &FileAck) -> Result<bool, Why> {
+    match a.state {
+        FileState::Receiving => Ok(false),
+        FileState::Done => Ok(true),
+        FileState::Refused => Err(Why::Refused),
+        FileState::Failed => Err(Why::NotWritten),
+    }
+}
+
+/// The paths in a `text/uri-list` (RFC 2483), as a file manager drops
+/// them: `file:///home/a/x%20y.txt`, percent-encoded, one a line.
+pub fn dropped_paths(uri_list: &str) -> VecDeque<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    uri_list
+        .lines()
+        .filter_map(|l| {
+            let rest = l.trim().strip_prefix("file://")?;
+            // A host name may stand before the path: ours, or none.
+            let path = &rest[rest.find('/')?..];
+            Some(PathBuf::from(std::ffi::OsString::from_vec(decoded(path))))
+        })
+        .collect()
+}
+
+fn decoded(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let hex = |i: usize| b.get(i).and_then(|c| (*c as char).to_digit(16));
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], hex(i + 1), hex(i + 2)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, ..) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_files_are_paths() {
+        let list = "# x\r\nfile:///home/a/x%20y%25.txt\r\nhttp://z/\r\nfile://pc/tmp/%C3%BC\r\n";
+        let want: Vec<PathBuf> = vec!["/home/a/x y%.txt".into(), "/tmp/ü".into()];
+        assert_eq!(dropped_paths(list), want);
+        assert_eq!(dropped_paths("file:///a%2"), [PathBuf::from("/a%2")]);
+    }
+}

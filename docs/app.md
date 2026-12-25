@@ -111,8 +111,8 @@ The app's session page has a toolbar, too; what is switched in one shows in the 
 - “Bildschirm wählen” (choose screen), with two or more monitors on the host: switch the monitor
   shown. The pointer follows.
 - Sound on and off; “Trennen”.
-- The clipboard needs no button: it is shared by itself ([below](#clipboard)). Sending files is not
-  built yet.
+- The clipboard needs no button: it is shared by itself ([below](#clipboard)).
+- Files dropped on the page go to the host ([below](#files)).
 
 Every key goes to the host, so the toolbar has its own way in: Ctrl+Alt+F shows and hides it,
 Ctrl+Alt+T moves the keyboard into it (Tab, arrows, Enter; menus open with the arrow keys), and Esc
@@ -180,6 +180,25 @@ COSMIC. GNOME does not offer it, and then there is no shared clipboard. Only ses
 control the host share it; a view-only session and the web viewer do not. `--no-clipboard` (client
 and host) turns it off.
 
+### Files
+
+Drag files from the file manager onto the video window or the app's session page: they go to the
+download folder of the user at the host's desktop, one after the other. The window and the page show
+how far each is and where it went, or why it did not. Folders have to be packed first. A file that is
+there already is not replaced; the new one is called “name (1)”. Files give way to the picture and the input, so
+a large one takes longer while much moves on the screen ([how](protocol.md#files)).
+
+The other way, from the host to the connected device: drag the file onto the app on the host's own
+desktop, or there run
+
+```bash
+fernsicht-host-agent send report.pdf
+```
+
+It arrives in the device's download folder. Only devices that may control the host can send it files;
+browsers can neither send nor get them. A host's download folder outside `/home` needs a
+`ReadWritePaths=` in the service's unit. `--no-files` (client and host) turns receiving off.
+
 ### Gamepads
 
 Up to four controllers on the client become virtual Xbox 360 controllers on the host (“Fernsicht
@@ -227,5 +246,5 @@ With a host on this computer there is one more section, “Dieser Rechner als Ho
 host): “Grafikkarte während Sitzungen hochtakten” (raise the GPU's clocks during sessions). Between
 two frames a GPU clocks down and the next frame takes longer to encode; while a session runs the
 host keeps it at full clocks and restores everything afterwards (AMD and Intel). Below it, “Gekoppelte Geräte” (paired devices) lists the devices and
-[remembered browsers](web-viewer.md#how-it-works) that may connect to this computer; with “Darf nur zusehen” (may only watch) a device gets picture and sound but no mouse, keyboard, controllers or clipboard ([details](security.md)); “Entfernen” (remove) forgets one, ends its session if it has one, and it has to be
+[remembered browsers](web-viewer.md#how-it-works) that may connect to this computer; with “Darf nur zusehen” (may only watch) a device gets picture and sound but no mouse, keyboard, controllers, clipboard or files ([details](security.md)); “Entfernen” (remove) forgets one, ends its session if it has one, and it has to be
 paired again.

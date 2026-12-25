@@ -110,7 +110,7 @@ toolbar and the latency overlay come along.
 <div markdown>
 **Remote desktop**
 
-Mouse and keyboard reliably over UDP, several monitors, system keys and a shared clipboard.
+Mouse and keyboard reliably over UDP, several monitors, system keys, a shared clipboard and files by drag and drop.
 [The app](app.md)
 </div>
 <div markdown>

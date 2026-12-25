@@ -15,6 +15,7 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DesktopUser {
     pub uid: u32,
+    pub gid: u32,
     pub name: String,
     pub home: PathBuf,
 }
@@ -32,12 +33,13 @@ pub fn regular_user(uid: Option<u32>) -> Option<u32> {
     uid.filter(|&u| u >= 1000)
 }
 
-/// Name and home of `uid` from `/etc/passwd`'s text.
-pub fn passwd_entry(passwd: &str, uid: u32) -> Option<(String, PathBuf)> {
+/// Name, group and home of `uid` from `/etc/passwd`'s text.
+pub fn passwd_entry(passwd: &str, uid: u32) -> Option<(String, u32, PathBuf)> {
     passwd.lines().find_map(|line| {
         let f: Vec<&str> = line.split(':').collect();
+        let gid = f.get(3)?.parse().ok()?;
         (f.len() >= 6 && f[2].parse::<u32>().ok()? == uid)
-            .then(|| (f[0].to_owned(), PathBuf::from(f[5])))
+            .then(|| (f[0].to_owned(), gid, PathBuf::from(f[5])))
     })
 }
 
@@ -66,11 +68,17 @@ fn effective_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-fn user(uid: u32) -> DesktopUser {
+/// The user `uid`, as `/etc/passwd` has them.
+pub fn user(uid: u32) -> DesktopUser {
     let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
-    let (name, home) = passwd_entry(&passwd, uid)
-        .unwrap_or_else(|| (uid.to_string(), PathBuf::from(format!("/home/{uid}"))));
-    DesktopUser { uid, name, home }
+    let (name, gid, home) = passwd_entry(&passwd, uid)
+        .unwrap_or_else(|| (uid.to_string(), uid, PathBuf::from(format!("/home/{uid}"))));
+    DesktopUser {
+        uid,
+        gid,
+        name,
+        home,
+    }
 }
 
 /// The desktop's user; `None` if there is none (a headless root host).
@@ -127,7 +135,7 @@ mod tests {
                       broken line\n";
         assert_eq!(
             passwd_entry(passwd, 1000),
-            Some(("tristan".into(), PathBuf::from("/home/tristan")))
+            Some(("tristan".into(), 1000, PathBuf::from("/home/tristan")))
         );
         assert_eq!(passwd_entry(passwd, 0).unwrap().0, "root");
         assert_eq!(passwd_entry(passwd, 1001), None);

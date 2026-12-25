@@ -10,6 +10,7 @@ use anyhow::Context;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use fernsicht_audio::jitter::Encoded;
 use fernsicht_core::now_us;
+use fernsicht_files::inbox::{Inbox, refuse};
 use fernsicht_net::keyframe::Asks;
 use fernsicht_net::socket::Received;
 use fernsicht_net::{
@@ -28,6 +29,7 @@ use crate::config::{ClientConfig, CodecChoice, offered_codecs};
 use crate::congestion::{NACK_QUIET_US, nack_in_time, nacks, queue_sample};
 use crate::cursor::CursorTracker;
 use crate::failure::{Failure, FailureCode};
+use crate::files::FileLink;
 use crate::input::InputLink;
 use crate::monitors::{Monitor, MonitorList};
 use crate::present::Hw;
@@ -152,6 +154,8 @@ pub(crate) struct Net {
     out: [u8; MAX_DATAGRAM],
     /// The clipboard, shared once the session runs (with input).
     clipboard: Option<crate::clipboard::SessionClipboard>,
+    /// Takes the host's files, once the session runs.
+    files: Option<Inbox>,
 }
 
 impl Net {
@@ -322,6 +326,7 @@ pub(crate) fn start(cfg: &ClientConfig, take_over: bool) -> anyhow::Result<Net> 
         refresh: false,
         out: [0; MAX_DATAGRAM],
         clipboard: None,
+        files: None,
     })
 }
 
@@ -721,6 +726,29 @@ fn on_packet(
                 clip.acked(&a);
             }
         }
+        Packet::FileOffer(o) if ours(o.session_id) => match &net.files {
+            Some(inbox) => inbox.offered(&o),
+            None => refuse(&o, |p| send_packet(socket, seal_with(net), p)),
+        },
+        Packet::FileChunk(c, data) => {
+            if ours(c.session_id)
+                && let Some(inbox) = &net.files
+            {
+                inbox.piece(c, data, now);
+            }
+        }
+        Packet::FileCancel(c) => {
+            if ours(c.session_id)
+                && let Some(inbox) = &net.files
+            {
+                inbox.cancelled(&c);
+            }
+        }
+        Packet::FileAck(a) => {
+            if ours(a.session_id) {
+                cfg.files.heard(a);
+            }
+        }
         Packet::Rumble(r) => {
             if ours(r.session_id)
                 && let Some(input) = &cfg.input
@@ -768,6 +796,15 @@ fn on_hello_ack(
             cfg.hud.tell_view_only();
         } else if cfg.input.is_some() {
             net.clipboard = crate::clipboard::open(&cfg.clipboard);
+        }
+        if let Ok(socket) = socket.try_clone() {
+            let link = FileLink {
+                socket: Arc::new(socket),
+                session_id: ack.session_id,
+                crypto: net.crypto.clone(),
+            };
+            net.files = cfg.files.receive(&cfg.downloads, link.clone());
+            cfg.files.connect(link);
         }
         log::info!(
             "session {:08x}: {}x{}@{} {}",

@@ -99,6 +99,9 @@ struct Args {
     /// Do not share this machine's clipboard with the host.
     #[arg(long)]
     no_clipboard: bool,
+    /// Take no files from the host (they go to the download folder).
+    #[arg(long)]
+    no_files: bool,
     /// After a packet loss keep the picture going and let it heal (intra
     /// refresh, NVIDIA hosts) instead of waiting for a fresh keyframe:
     /// smooth instead of sharp, and no bitrate bursts. Good on Wi-Fi.
@@ -345,6 +348,12 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
                 println!("{line}");
             }
         });
+        cfg.files.on_progress(|file| {
+            let line = AppLine::File { file: file.clone() };
+            if let Ok(line) = serde_json::to_string(&line) {
+                println!("{line}");
+            }
+        });
         read_app_commands(stop.clone(), &cfg, commands_tx);
     } else {
         drop(commands_tx);
@@ -457,6 +466,11 @@ fn session_config(args: &Args, wanted: &str, host: &Peer, identity: Identity) ->
         } else {
             fernsicht_clipboard::Place::Here
         },
+        downloads: if args.no_files {
+            fernsicht_files::place::Folder::Off
+        } else {
+            fernsicht_files::place::Folder::Downloads
+        },
         refresh: args.smooth,
         audio: if args.no_audio {
             AudioOutput::Off
@@ -476,6 +490,7 @@ fn read_app_commands(
 ) {
     let muted = cfg.muted.clone();
     let monitors = cfg.monitors.clone();
+    let files = cfg.files.clone();
     std::thread::spawn(move || {
         use std::io::BufRead;
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -493,6 +508,8 @@ fn read_app_commands(
                         let _ = commands.send(AppCommand::Keys(codes));
                     } else if let Some(r) = fernsicht_client::parse_monitor_command(line) {
                         monitors.request(r);
+                    } else if let Some(path) = fernsicht_client::files::parse_send_command(line) {
+                        files.send(path);
                     } else {
                         log::debug!("unknown command {line:?}");
                     }
@@ -570,6 +587,9 @@ enum AppCommand {
 
 #[cfg(feature = "window")]
 mod awake;
+
+#[cfg(feature = "window")]
+mod drops;
 
 #[cfg(feature = "window")]
 mod panels;

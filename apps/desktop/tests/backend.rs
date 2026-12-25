@@ -7,8 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use fernsicht_client::files::FileStep;
 use fernsicht_desktop::backend::Backend;
-use fernsicht_host_agent::{HostAgent, HostConfig, HostDescription, HostSecurity};
+use fernsicht_files::place::Folder;
+use fernsicht_host_agent::{HostAgent, HostConfig, HostDescription, HostSecurity, InputKind};
 use fernsicht_secure::{Identity, Trusted};
 
 fn temp(name: &str) -> PathBuf {
@@ -54,6 +56,8 @@ fn find_pair_connect_and_forget() {
             os: "Bazzite".into(),
             gpu: "Testbild".into(),
         },
+        input: InputKind::Record(Default::default()),
+        files: Folder::At(dir.join("Downloads")),
         ..HostConfig::default()
     })
     .unwrap();
@@ -70,6 +74,7 @@ fn find_pair_connect_and_forget() {
     app.client_args = [
         "--headless",
         "--no-audio",
+        "--no-files",
         "--width",
         "640",
         "--height",
@@ -163,6 +168,20 @@ fn find_pair_connect_and_forget() {
     remote.command("mute").unwrap();
     remote.command("gaming").unwrap();
     assert!(remote.session().active, "commands do not end the session");
+    let photo = dir.join("mein Foto.jpg");
+    std::fs::write(&photo, [7; 3000]).unwrap();
+    remote.send_files(&[photo]).unwrap();
+    wait_for("the file", || {
+        (remote.session().file).is_some_and(|f| f.state == FileStep::Done && f.done == 3000)
+    });
+    let there = std::fs::read(dir.join("Downloads/mein Foto.jpg")).unwrap();
+    assert_eq!(there, [7; 3000]);
+    // The other way: dropped on the app of the computer that is watched.
+    // The client takes none here (`--no-files`): it is asked, and says no.
+    let note = dir.join("notiz.txt");
+    std::fs::write(&note, "hallo").unwrap();
+    app.send_files(&[note]).unwrap();
+    assert!(app.send_files(&["relativ.txt".into()]).is_err());
     let stats = remote.session().stats.unwrap();
     assert!(stats.overlay.glass_to_glass_us.avg > 0, "{stats:?}");
     assert!(app.this_machine().host.unwrap().session.is_some());

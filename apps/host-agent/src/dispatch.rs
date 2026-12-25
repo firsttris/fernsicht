@@ -188,6 +188,16 @@ impl HostAgent {
                     clip.acked(&a);
                 }
             }
+            Packet::FileOffer(_)
+            | Packet::FileChunk(..)
+            | Packet::FileCancel(_)
+            | Packet::FileAck(_)
+                if authentic =>
+            {
+                if let Some(s) = l.session.as_ref() {
+                    crate::files::on_packet(s, &packet, recv_us);
+                }
+            }
             Packet::Nack(n) if authentic => {
                 if let Some(s) = l.session.as_ref()
                     && ours(s, n.session_id)

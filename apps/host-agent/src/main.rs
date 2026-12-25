@@ -74,6 +74,10 @@ struct Args {
     /// Do not share the desktop's clipboard with clients that control it.
     #[arg(long)]
     no_clipboard: bool,
+    /// Take no files from clients that control the desktop (they go to the
+    /// desktop user's download folder).
+    #[arg(long)]
+    no_files: bool,
     /// TCP address of the web viewer (page and API for browsers).
     #[arg(long, default_value = "0.0.0.0:47800")]
     web: String,
@@ -124,6 +128,11 @@ enum Command {
     /// What a paired device (its name or key) may do: control this
     /// computer, or only watch. Ends its session.
     Access { device: String, may: AccessArg },
+    /// Send files to the connected device's download folder.
+    Send {
+        #[arg(required = true)]
+        files: Vec<std::path::PathBuf>,
+    },
     /// End the running session (a device's or a browser's).
     Disconnect,
 }
@@ -202,6 +211,16 @@ fn command(cmd: Command, control: Option<std::path::PathBuf>) -> anyhow::Result<
                 "control this computer"
             };
             println!("{device} may {may}.");
+        }
+        Command::Send { files } => {
+            use anyhow::Context;
+            for file in files {
+                let file_path =
+                    std::path::absolute(&file).with_context(|| format!("{}", file.display()))?;
+                anyhow::ensure!(file_path.is_file(), "{} is not a file", file.display());
+                request(&path, &Request::Send { path: file_path })?;
+                println!("{} is on its way.", file.display());
+            }
         }
         Command::Disconnect => {
             request(&path, &Request::Disconnect)?;
@@ -314,6 +333,11 @@ fn main() -> anyhow::Result<()> {
             fernsicht_clipboard::Place::Off
         } else {
             fernsicht_clipboard::Place::Here
+        },
+        files: if args.no_files {
+            fernsicht_files::place::Folder::Off
+        } else {
+            fernsicht_files::place::Folder::Downloads
         },
         description: HostDescription::of_this_machine(&encoder),
         web: (!args.no_web).then(|| args.web.clone()),

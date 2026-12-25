@@ -39,6 +39,9 @@ pub struct HostConfig {
     /// Whose clipboard a session that may control the desktop shares
     /// (none without input).
     pub clipboard: fernsicht_clipboard::Place,
+    /// Where files go that a client sends which may control the desktop
+    /// (none without input).
+    pub files: fernsicht_files::place::Folder,
     /// Pairing and encryption. `None` (the library default) accepts anyone
     /// unencrypted: for tests only; the program always sets it.
     pub security: Option<Arc<HostSecurity>>,
@@ -271,6 +274,7 @@ impl Default for HostConfig {
             input: InputKind::default(),
             audio: AudioKind::default(),
             clipboard: fernsicht_clipboard::Place::default(),
+            files: fernsicht_files::place::Folder::default(),
             security: None,
             control: None,
             description: HostDescription::default(),

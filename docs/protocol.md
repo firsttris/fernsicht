@@ -36,6 +36,8 @@ into IP fragments. Once a session is secure, every packet travels inside a **Sea
 | Rumble (23) | host → client | a pad's motors, as a game on the host plays them: pad, low- and high-frequency strength, duration |
 | Clipboard (24) / ClipboardAck (25) | both | a piece of a clipboard text (its serial, length and offset; up to 1 KiB, 256 KiB a text); how much of a text arrived without gaps. Pieces not acknowledged within 300 ms go again from there; a newer text replaces one on its way |
 | HostAddress (26) | host → client | the host's address in the user's Tailscale network, for the client to try when the host does not answer in the LAN |
+| FileOffer (27) / FileChunk (28) / FileCancel (30) | both | a file's number, size and name; a piece of it (1 KiB) with the time it left; the sender gives it up |
+| FileAck (29) | both | whether the file is wanted, there or failed; which pieces arrived (up to 32 gaps) and how long the newest took |
 
 Limits are enforced while parsing: frames at most 8 MiB, at most 1,024 shards per FEC group, pointer
 images at most 256×256, at most 64 input events per packet, at most 8 monitors. The format is covered
@@ -175,6 +177,23 @@ connects where the paired key answers: the LAN's at once, Tailscale's if the LAN
 150 ms. A host answers each asking address at
 most 20 times a second and all of them 200 times, so a flood from one machine cannot silence it for
 the others.
+
+## Files
+
+A file goes over the session's own packets, sealed like everything else, and must not be felt in the
+picture or the input (`crates/files`):
+
+- The sender offers it every 250 ms until the other side answers; after 3 s without an answer the
+  other side is taken for a version without files. Pieces may arrive in any order: each is written to
+  its place, and the answers (every 32 pieces or 10 ms) name the gaps. A piece that is missing while
+  one sent 3 ms later arrived goes again; with no answer for 300 ms all on its way does.
+- **The pace follows the queue** (as LEDBAT, RFC 6817): the time each piece took, less the shortest of
+  the last 10 to 20 seconds, is the time it waited. Every 25 ms: under 3 ms 15 % faster, over 8 ms (or
+  with more than 5 % lost) 30 % slower, between 64 kB/s and 60 MB/s. So a file takes what the path has left
+  and gives way before the video's own bitrate control sees a queue.
+- Its packets are marked CS1, which Wi-Fi sends after everything else (WMM background).
+- Reading, sending and writing have threads of their own; the thread that reads the socket only hands
+  pieces over, and drops them (they come again) when the disk cannot follow.
 
 ## Sessions
 

@@ -109,6 +109,7 @@ pub(crate) fn network_loop(
             deadline,
             give_up.is_some(),
         );
+        cfg.files.disconnect();
         let had_session = net.has_session();
         outcome = Some(joined(outcome, net.outcome(&cfg.host)));
         let error = match result {

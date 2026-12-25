@@ -157,10 +157,20 @@ fn main() {
     let backend = Arc::new(Backend::new(default_dir()));
     log::info!("client program: {}", backend.client.display());
     let on_exit = Arc::clone(&backend);
+    let on_drop = Arc::clone(&backend);
     tauri::Builder::default()
         // The window comes back with the size and place it was closed with.
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(backend)
+        // Files dropped on the app go to the session's host, or to the
+        // device connected with this computer.
+        .on_window_event(move |_, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
+                && let Err(e) = on_drop.send_files(paths)
+            {
+                log::info!("dropped files: {e:#}");
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             devices,
             wake,

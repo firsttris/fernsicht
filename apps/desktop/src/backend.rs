@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use fernsicht_client::discover::{FoundHost, broadcast_targets, discover, paired_targets};
+use fernsicht_client::files::{FileProgress, send_command};
 use fernsicht_client::{
     AppLine, AppStats, DEFAULT_PORT, Failure, FailureCode, Identity, Trusted, pair,
 };
@@ -166,6 +167,8 @@ pub struct SessionState {
     pub stats: Option<AppStats>,
     /// The host went away; the client tries to get it back.
     pub away: bool,
+    /// The last file sent to the host or by it, and how it goes.
+    pub file: Option<FileProgress>,
     /// Why it ended, if it failed.
     pub error: Option<Failure>,
 }
@@ -192,6 +195,7 @@ struct Running {
     stdin: Option<ChildStdin>,
     stats: Arc<Mutex<Option<AppStats>>>,
     away: Arc<AtomicBool>,
+    file: Arc<Mutex<Option<FileProgress>>>,
     /// Why it failed, as the client said on its last line.
     failure: Arc<Mutex<Option<Failure>>>,
     log: Arc<Mutex<VecDeque<String>>>,
@@ -445,7 +449,9 @@ impl Backend {
         let log = Arc::new(Mutex::new(VecDeque::new()));
         let stdout = child.stdout.take().expect("piped");
         let away = Arc::new(AtomicBool::new(false));
+        let file = Arc::new(Mutex::new(None));
         let (into, failed, gone) = (stats.clone(), failure.clone(), away.clone());
+        let sent = file.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 match serde_json::from_str::<AppLine>(&line) {
@@ -454,6 +460,9 @@ impl Backend {
                     }
                     Ok(AppLine::Failed { failure }) => {
                         *failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(failure);
+                    }
+                    Ok(AppLine::File { file }) => {
+                        *sent.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
                     }
                     Ok(AppLine::Away { away }) => gone.store(away, Ordering::Relaxed),
                     Err(_) => {}
@@ -482,6 +491,7 @@ impl Backend {
                 child,
                 stats,
                 away,
+                file,
                 failure,
                 log,
             });
@@ -505,6 +515,7 @@ impl Backend {
             device_name: Some(r.device_name.clone()),
             stats: r.stats.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             away: exited.is_none() && r.away.load(Ordering::Relaxed),
+            file: r.file.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             error: exited.filter(|s| !s.success()).map(|_| r.error()),
         }
     }
@@ -520,6 +531,20 @@ impl Backend {
         writeln!(stdin, "{line}")?;
         stdin.flush()?;
         Ok(())
+    }
+
+    /// Sends files, one after the other: to the host of the running session,
+    /// else to the device connected with this computer's host.
+    pub fn send_files(&self, paths: &[PathBuf]) -> anyhow::Result<()> {
+        let to_host = self.session().active;
+        paths.iter().try_for_each(|p| {
+            if !to_host {
+                let request = Request::Send { path: p.clone() };
+                return control::request(&self.control_path(), &request).map(|_| ());
+            }
+            let path = p.to_str().context("a file name that is not UTF-8")?;
+            self.command(&send_command(path))
+        })
     }
 
     /// Ends the session (the client's window closes).

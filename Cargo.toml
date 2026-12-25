@@ -26,6 +26,7 @@ fernsicht-input = { path = "crates/input" }
 fernsicht-audio = { path = "crates/audio" }
 fernsicht-secure = { path = "crates/secure" }
 fernsicht-clipboard = { path = "crates/clipboard" }
+fernsicht-files = { path = "crates/files" }
 fernsicht-host-agent = { path = "apps/host-agent" }
 fernsicht-client = { path = "apps/client" }
 
@@ -69,6 +70,8 @@ winit = "0.30"
 # (keyboard-shortcuts-inhibit), on winit's own Wayland connection.
 wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-client = "0.31"
+# The compositor in the client's drag and drop tests.
+wayland-server = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging"] }
 # The clipboard on compositors that offer only wlroots' data control.
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }

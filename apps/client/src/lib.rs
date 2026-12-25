@@ -20,6 +20,7 @@ mod congestion;
 mod cursor;
 pub mod discover;
 mod failure;
+pub mod files;
 mod hosts;
 mod hud;
 mod input;
