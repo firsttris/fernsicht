@@ -43,8 +43,10 @@ Status as of 2026-10-10, commit `ed802fd`, CI and GPU runner green.
   SIGABRT came twice, both in the Vulkan Video end-to-end tests, as in October), 2 a Mesa bug
   on the AMD machine (worked around since 2026-12-06) and 1 a timing bound on a
   loaded machine. The runner's container cannot read the kernel log, so CI cannot
-  tell an Xid from a bug. Until the driver or card changes, setting the
-  repository variable `GPU_RUNNERS` to `["amd"]` takes the machine out of the job.
+  tell an Xid from a bug. Since
+  2026-12-24 the machine is out of the GPU job (repository variable `GPU_RUNNERS`
+  = `["amd"]`) until the driver or card changes; NVIDIA paths are not tested on
+  hardware in CI meanwhile.
 
 ## What is done
 
