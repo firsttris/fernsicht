@@ -654,6 +654,7 @@ fn handshake_times_outlive_a_restart_and_reset_on_pairing() {
         name: "bazzite".into(),
         address: None,
         mac: None,
+        tailnet: None,
         view_only: false,
         paired_at: 0,
     });

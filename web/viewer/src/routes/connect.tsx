@@ -20,6 +20,7 @@ import { ArrowRight, Lock } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { loadRemembered, saveRemembered } from "../lib/browser";
+import { currentDisplay, wantsHomeScreen } from "../lib/homescreen";
 import { type HostInfo, connect, connectErrorText, fetchHostInfo } from "../lib/host";
 import { currentPage, secureUrl } from "../lib/secure";
 import { rich, t } from "../strings";
@@ -199,6 +200,7 @@ function HostForm({ host }: { host: HostInfo }) {
         </span>
       </div>
 
+      {wantsHomeScreen(currentDisplay()) && <HomeScreenHint />}
       <SecureLink url={secureUrl(currentPage())} />
     </form>
   );
@@ -238,6 +240,20 @@ function PinLogin(p: {
         </span>
       </div>
     </>
+  );
+}
+
+/** iPhone: how to get the whole screen. */
+function HomeScreenHint() {
+  return (
+    <details className="text-xs leading-normal text-muted-foreground">
+      <summary className="cursor-pointer">{t("Den ganzen Bildschirm nutzen")}</summary>
+      <p className="mb-0 mt-2">
+        {t(
+          "In Safari auf „Teilen“ und dann „Zum Home-Bildschirm“ tippen. Von dort geöffnet, hat Fernsicht den ganzen Bildschirm für sich. Diese App merkt sich den Host getrennt von Safari: „Diesen Browser merken“ dort noch einmal ankreuzen.",
+        )}
+      </p>
+    </details>
   );
 }
 

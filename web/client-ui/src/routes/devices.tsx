@@ -162,6 +162,7 @@ function DeviceCard({ device: d, onPair }: { device: Device; onPair: () => void 
         {d.gpu && <Badge>{d.gpu}</Badge>}
         {unpaired && <Badge>{t("Nicht gekoppelt")}</Badge>}
         {unpaired && d.pairing && <Badge variant="online">{t("Kopplung offen")}</Badge>}
+        {d.remote && <Badge>{t("Über Tailscale")}</Badge>}
         {d.busy && <Badge>{t("In Benutzung")}</Badge>}
       </div>
       {unpaired ? (

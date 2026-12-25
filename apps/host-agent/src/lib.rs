@@ -36,6 +36,7 @@ mod session;
 mod shared;
 mod start;
 mod still;
+pub mod tailscale;
 #[cfg(test)]
 mod tests;
 mod throughput;
@@ -92,6 +93,10 @@ pub struct HostAgent {
     /// The current session, for the control socket.
     status: control::StatusCell,
     web: Option<WebServer>,
+    /// The ways to this host.
+    reach: Arc<tailscale::Reach>,
+    /// Ends the thread that asks Tailscale.
+    tailscale_stop: Arc<AtomicBool>,
 }
 
 /// The web viewer's server: browsers' session requests come in here.
@@ -116,19 +121,27 @@ impl HostAgent {
             power::recover(record);
         }
         let status = control::StatusCell::default();
+        let local = socket.local_addr()?;
+        let reach = Arc::new(tailscale::Reach {
+            port: local.ip().is_unspecified().then(|| local.port()),
+            ..tailscale::Reach::default()
+        });
+        let mut named = None;
         let web = match (&cfg.web, &cfg.security) {
             (Some(addr), Some(sec)) => {
                 let (tx, requests) = bounded(4);
                 let stop = Arc::new(AtomicBool::new(false));
-                let (thread, addr) = web::serve(
+                let served = web::serve(
                     addr,
-                    cfg.web_root.clone(),
-                    cfg.web_certificate.clone(),
+                    (cfg.web_root.clone(), cfg.web_certificate.clone()),
                     sec.clone(),
                     tx,
                     status.clone(),
+                    reach.clone(),
                     stop.clone(),
                 )?;
+                let (thread, addr) = (served.thread, served.addr);
+                named = served.named;
                 if cfg.web_root.is_none() {
                     log::info!("web viewer API on {addr} (no page: --web-root not set)");
                 }
@@ -141,12 +154,18 @@ impl HostAgent {
             }
             _ => None,
         };
+        let tailscale_stop = Arc::new(AtomicBool::new(false));
+        if let Some(socket) = &cfg.tailscale {
+            tailscale::watch(socket.clone(), reach.clone(), named, tailscale_stop.clone())?;
+        }
         Ok(Self {
             cfg,
             socket: Arc::new(socket),
             stats: Arc::default(),
             status,
             web,
+            reach,
+            tailscale_stop,
         })
     }
 
@@ -208,6 +227,7 @@ impl HostAgent {
             say_bye(&s, &mut l.out);
             s.stop();
         }
+        self.tailscale_stop.store(true, Ordering::Relaxed);
         control_stop.store(true, Ordering::Relaxed);
         if let Some(t) = control {
             let _ = t.join();
@@ -232,6 +252,7 @@ impl HostAgent {
             sec.clone(),
             self.status.clone(),
             self.cfg.settings.clone(),
+            self.reach.clone(),
             stop.clone(),
         )
         .with_context(|| format!("control socket {}", path.display()))?;

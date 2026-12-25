@@ -33,6 +33,19 @@ test.describe("Web-Viewer", () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test("can be installed as an app, with its icons", async ({ page, request }) => {
+    await page.goto(VIEWER);
+    const href = await page.locator('link[rel="manifest"]').getAttribute("href");
+    const manifest = await (await request.get(new URL(href!, VIEWER).href)).json();
+    expect(manifest).toMatchObject({ name: "Fernsicht", display: "standalone", start_url: "/" });
+    const touch = await page.locator('link[rel="apple-touch-icon"]').getAttribute("href");
+    const icons = [touch!, ...manifest.icons.map((i: { src: string }) => i.src)];
+    for (const icon of icons) {
+      const answer = await request.get(new URL(icon, VIEWER).href);
+      expect(answer.headers()["content-type"], icon).toBe("image/png");
+    }
+  });
+
   test("the session view is accessible and fits the screen", async ({ page }) => {
     await page.goto(`${VIEWER}/session/214776390`);
     await expect(page.getByRole("toolbar")).toBeVisible();

@@ -53,6 +53,7 @@ const ENGLISH = {
   "Nicht gekoppelt": "Not paired",
   "Kopplung offen": "Pairing open",
   "In Benutzung": "In use",
+  "Über Tailscale": "Over Tailscale",
   Koppeln: "Pair",
   "Kopple …": "Pairing …",
   "{name} ist offline": "{name} is offline",
@@ -113,6 +114,20 @@ const ENGLISH = {
   "Zwischen zwei Bildern taktet die Grafikkarte herunter, und das nächste Bild braucht zum Kodieren länger. Während eine Sitzung läuft, hält der Host sie deshalb auf vollem Takt und stellt danach alles zurück. Kostet nur in Sitzungen mehr Strom. Gilt für AMD und Intel.":
     "Between two frames the graphics card clocks down, and the next frame takes longer to encode. While a session runs, the host therefore keeps it at full clocks and restores everything afterwards. Costs more power only during sessions. For AMD and Intel.",
   Hochtakten: "Raise clocks",
+  "Im Browser öffnen": "Open in a browser",
+  "Für Handy, Tablet oder einen Rechner ohne Fernsicht: mit der Kamera auf den Code zeigen oder die Adresse eintippen. Die PIN steckt nicht im Code, sie kommt von „Gerät koppeln“.":
+    "For a phone, a tablet or a computer without Fernsicht: point the camera at the code or type the address. The PIN is not in the code; “Pair device” shows it.",
+  "Zu Hause": "At home",
+  Unterwegs: "Away",
+  "QR-Code mit {url}": "QR code with {url}",
+  "Adresse kopieren": "Copy the address",
+  "Ein VPN zwischen deinen eigenen Geräten. Läuft es hier und auf dem anderen Gerät, verbindet sich Fernsicht auch von unterwegs: Gekoppelte Geräte merken sich die Adresse in der nächsten Sitzung von selbst.":
+    "A VPN between your own devices. With it running here and on the other device, Fernsicht connects from anywhere: paired devices learn the address by themselves in their next session.",
+  "Läuft auf diesem Rechner nicht.": "Not running on this computer.",
+  "Der Browser öffnet diesen Rechner darüber mit HTTPS und ohne Warnung.":
+    "Browsers open this computer through it with HTTPS and without a warning.",
+  "Für HTTPS ohne Warnung im Browser in der Tailscale-Verwaltung unter „DNS“ die „HTTPS Certificates“ einschalten. Der Name dieses Rechners steht dann in öffentlichen Zertifikatslisten. Den Rest erledigt der Host.":
+    "For HTTPS without a warning in the browser, switch on “HTTPS Certificates” under “DNS” in the Tailscale admin console. This computer's name is then in public certificate logs. The host does the rest.",
   "Gekoppelte Geräte": "Paired devices",
   "Diese Geräte dürfen sich mit diesem Rechner verbinden. Eines, das nur zusehen darf, bekommt Bild und Ton, aber weder Maus, Tastatur und Controller noch die Zwischenablage. Ein entferntes Gerät muss neu gekoppelt werden. Läuft gerade eine Sitzung mit dem Gerät, endet sie mit der Änderung.":
     "These devices may connect to this computer. One that may only watch gets picture and sound, but no mouse, keyboard, controllers or clipboard. A removed device has to be paired again. A session running with the device ends with the change.",

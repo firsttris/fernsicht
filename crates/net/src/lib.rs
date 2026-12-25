@@ -26,6 +26,7 @@ pub mod rate;
 pub mod reassembly;
 pub mod resend;
 pub mod socket;
+pub mod tailnet;
 
 pub use clock_sync::ClockSync;
 pub use delay::QueueDelay;

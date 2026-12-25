@@ -50,7 +50,7 @@ pub fn find_host<'a>(trusted: &'a Trusted, what: &str) -> Option<&'a Peer> {
         trusted
             .peers
             .iter()
-            .find(|p| p.address.as_deref() == Some(addr.as_str()))
+            .find(|p| [&p.address, &p.tailnet].contains(&&Some(addr.clone())))
     };
     let by_name = || {
         let mut named = trusted.peers.iter().filter(|p| p.name == what);
@@ -78,21 +78,48 @@ pub fn printable(s: &str) -> String {
         .collect()
 }
 
+/// Whether `address` (`host:port`) is one Tailscale gave out. A name is
+/// not looked up.
+pub fn is_tailnet_address(address: &str) -> bool {
+    address
+        .parse::<std::net::SocketAddr>()
+        .is_ok_and(|a| fernsicht_net::tailnet::is_tailnet(a.ip()))
+}
+
+/// Every address of the paired host `peer`, wanted at `target`, in the
+/// order to try them: Tailscale's last, as the LAN is shorter and carries
+/// larger packets.
+pub fn known_addresses(target: &str, peer: &Peer) -> Vec<String> {
+    let others = peer.address.iter().chain(&peer.tailnet).map(String::as_str);
+    let mut all = crate::reach::each_once(target, others);
+    all.sort_by_key(|a| is_tailnet_address(a));
+    all
+}
+
 /// The paired hosts with `key`'s address set to `addr` (and its network
 /// card's to `mac`, where known), after a session
 /// with that address went through (the handshake proved it is the host);
-/// `None` if nothing changes. Discovery answers are not proof: anyone can
+/// and its Tailscale address to the one it told us (`tailnet`); `None` if
+/// nothing changes. Discovery answers are not proof: anyone can
 /// answer in a host's name with its (public) key.
 pub fn remember_address(
     trusted: &Trusted,
     key: &PublicKey,
     addr: &str,
     mac: Option<String>,
+    tailnet: Option<String>,
 ) -> Option<Trusted> {
     let peer = trusted.get(key)?;
+    // Reached from outside: where it is at home still holds.
+    let address = match &peer.address {
+        Some(home) if is_tailnet_address(addr) => home.clone(),
+        _ => addr.to_owned(),
+    };
+    // A host without Tailscale now may be back in it later.
+    let tailnet = tailnet.or_else(|| peer.tailnet.clone());
     // Not seen now (another network): the one known still holds.
     let mac = mac.or_else(|| peer.mac.clone());
-    if peer.address.as_deref() == Some(addr) && peer.mac == mac {
+    if peer.address.as_ref() == Some(&address) && peer.mac == mac && peer.tailnet == tailnet {
         return None;
     }
     let mut next = trusted.clone();
@@ -100,7 +127,8 @@ pub fn remember_address(
         .iter_mut()
         .filter(|p| p.key == *key)
         .for_each(|p| {
-            p.address = Some(addr.to_owned());
+            p.address = Some(address.clone());
+            p.tailnet.clone_from(&tailnet);
             p.mac.clone_from(&mac);
         });
     Some(next)

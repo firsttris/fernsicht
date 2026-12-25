@@ -89,13 +89,18 @@ struct Args {
     /// ../share/fernsicht/viewer next to this program, if it exists.
     #[arg(long)]
     web_root: Option<std::path::PathBuf>,
-    /// The web viewer's certificate for HTTPS (PEM, with its chain), e.g.
-    /// from `tailscale cert`. Default: one the host signs itself.
+    /// The web viewer's certificate for HTTPS (PEM, with its chain).
+    /// Default: Tailscale's for the host's name there, where it has one, else
+    /// one the host signs itself.
     #[arg(long, requires = "web_key")]
     web_cert: Option<std::path::PathBuf>,
     /// The key of `--web-cert` (PEM).
     #[arg(long, requires = "web_cert")]
     web_key: Option<std::path::PathBuf>,
+    /// Does not ask the Tailscale on this machine for the host's name,
+    /// address and certificate there.
+    #[arg(long)]
+    no_tailscale: bool,
     /// NVENC: CUDA device index of the NVIDIA GPU.
     #[arg(long, default_value_t = 0)]
     cuda_device: u32,
@@ -315,6 +320,8 @@ fn main() -> anyhow::Result<()> {
         web_root: args.web_root.clone().or_else(installed_viewer),
         encoder,
         encoder_follows_capture: matches!(args.encoder, EncoderArg::Auto),
+        tailscale: (!args.no_tailscale)
+            .then(|| fernsicht_host_agent::tailscale::DEFAULT_SOCKET.into()),
         // The test pattern needs no screen.
         keep_awake: matches!(args.capture, CaptureArg::Kms),
         ..HostConfig::default()

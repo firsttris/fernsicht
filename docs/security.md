@@ -106,6 +106,10 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
   use the host. And if the page itself comes over plain HTTP, someone who can *change* traffic in your
   LAN (not just listen) could serve a page that takes the secret, which then works until you remove the
   browser. Don't remember browsers in networks you don't trust.
+- With Tailscale on the host, its name and address there go to paired devices, inside the encrypted
+  session, and to the desktop's user. With “HTTPS Certificates” on in the tailnet, the host asks the
+  local Tailscale for a certificate; the name then is in public certificate logs.
+- The QR code in the app holds the viewer's address, never the PIN.
 - The API answers only requests addressed to this machine (its IP address or its name; a page
   elsewhere whose name was pointed at the host, DNS rebinding, is refused), and `/api/connect` only
   JSON from the page's own origin (another website cannot spend the PIN attempts). Every answer

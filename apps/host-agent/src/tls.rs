@@ -2,9 +2,10 @@
 //! starts with a handshake record (type 22, RFC 8446 section 5.1), which no
 //! HTTP request does.
 //!
-//! The certificate is the user's own (`--web-cert`, e.g. from `tailscale
-//! cert`), or one the host signs itself and keeps. Browsers warn once about
-//! the latter; the page is a secure context all the same.
+//! The certificate is the user's own (`--web-cert`), or one the host signs
+//! itself and keeps. Browsers warn once about the latter; the page is a
+//! secure context all the same. Asked for by its Tailscale name, the host
+//! shows the certificate Tailscale got for it ([`crate::tailscale`]).
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,6 +15,8 @@ use std::time::SystemTime;
 use anyhow::Context;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::sign::CertifiedKey;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
 use crate::http::Timed;
@@ -35,6 +38,47 @@ pub enum Certificate {
     Files { cert: PathBuf, key: PathBuf },
 }
 
+/// A certificate for one more name the host is reached by.
+#[derive(Debug, Default)]
+pub struct Named(Mutex<Option<(String, Arc<CertifiedKey>)>>);
+
+impl Named {
+    fn known(&self) -> std::sync::MutexGuard<'_, Option<(String, Arc<CertifiedKey>)>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn get(&self, name: &str) -> Option<Arc<CertifiedKey>> {
+        let known = self.known();
+        let (n, key) = known.as_ref()?;
+        n.eq_ignore_ascii_case(name).then(|| key.clone())
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.get(name).is_some()
+    }
+
+    /// From now on `pem` (chain and key) is shown to who asks for `name`.
+    pub fn set(&self, name: &str, pem: &[u8]) -> anyhow::Result<()> {
+        let key = certified(pem, pem)?;
+        *self.known() = Some((name.to_owned(), Arc::new(key)));
+        Ok(())
+    }
+}
+
+/// The certificate by the name the browser asks for (SNI).
+#[derive(Debug)]
+struct ByName {
+    own: Arc<CertifiedKey>,
+    named: Arc<Named>,
+}
+
+impl ResolvesServerCert for ByName {
+    fn resolve(&self, hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        let named = hello.server_name().and_then(|n| self.named.get(n));
+        Some(named.unwrap_or_else(|| self.own.clone()))
+    }
+}
+
 struct Loaded {
     config: Arc<ServerConfig>,
     changed: Option<SystemTime>,
@@ -43,12 +87,13 @@ struct Loaded {
 pub struct Tls {
     source: Certificate,
     loaded: Mutex<Loaded>,
+    named: Arc<Named>,
     /// SHA-256 of the certificate, as browsers show it.
     pub fingerprint: String,
 }
 
 /// A certificate for this machine's names, with its key, as PEM.
-fn self_signed(name: &str) -> anyhow::Result<String> {
+pub(crate) fn self_signed(name: &str) -> anyhow::Result<String> {
     let names = [
         name.to_owned(),
         format!("{name}.local"),
@@ -64,23 +109,38 @@ fn self_signed(name: &str) -> anyhow::Result<String> {
     ))
 }
 
-/// The server's configuration from PEM, and the certificate's fingerprint.
-fn configure(cert: &[u8], key: &[u8]) -> anyhow::Result<(Arc<ServerConfig>, String)> {
+/// A certificate chain and its key from PEM.
+fn certified(cert: &[u8], key: &[u8]) -> anyhow::Result<CertifiedKey> {
     let chain = CertificateDer::pem_slice_iter(cert)
         .collect::<Result<Vec<_>, _>>()
         .context("certificate")?;
-    let first = chain.first().context("no certificate in the file")?;
+    anyhow::ensure!(!chain.is_empty(), "no certificate in the file");
+    let key = PrivateKeyDer::from_pem_slice(key).context("private key")?;
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    CertifiedKey::from_der(chain, key, &provider).context("certificate and key")
+}
+
+/// The server's configuration from PEM, and the certificate's fingerprint.
+fn configure(
+    cert: &[u8],
+    key: &[u8],
+    named: &Arc<Named>,
+) -> anyhow::Result<(Arc<ServerConfig>, String)> {
+    let own = Arc::new(certified(cert, key)?);
+    let first = own.end_entity_cert()?;
     let digest = rustls::crypto::aws_lc_rs::cipher_suite::TLS13_AES_128_GCM_SHA256
         .tls13()
         .map(|s| s.common.hash_provider.hash(first))
         .context("no SHA-256")?;
     let hex: Vec<String> = digest.as_ref().iter().map(|b| format!("{b:02X}")).collect();
-    let key = PrivateKeyDer::from_pem_slice(key).context("private key")?;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
-        .with_single_cert(chain, key)?;
+        .with_cert_resolver(Arc::new(ByName {
+            own,
+            named: named.clone(),
+        }));
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok((Arc::new(config), hex.join(":")))
 }
@@ -89,8 +149,12 @@ fn read(path: &Path) -> anyhow::Result<Vec<u8>> {
     std::fs::read(path).with_context(|| path.display().to_string())
 }
 
-fn from_files(cert: &Path, key: &Path) -> anyhow::Result<(Arc<ServerConfig>, String)> {
-    configure(&read(cert)?, &read(key)?)
+fn from_files(
+    cert: &Path,
+    key: &Path,
+    named: &Arc<Named>,
+) -> anyhow::Result<(Arc<ServerConfig>, String)> {
+    configure(&read(cert)?, &read(key)?, named)
 }
 
 fn changed(path: &Path) -> Option<SystemTime> {
@@ -100,26 +164,27 @@ fn changed(path: &Path) -> Option<SystemTime> {
 impl Tls {
     /// `name`: this machine's, for a certificate of its own.
     pub fn new(source: Certificate, name: &str) -> anyhow::Result<Self> {
+        let named = Arc::<Named>::default();
         let mut seen = None;
         let (config, fingerprint) = match &source {
             Certificate::Fresh => {
                 let pem = self_signed(name)?;
-                configure(pem.as_bytes(), pem.as_bytes())?
+                configure(pem.as_bytes(), pem.as_bytes(), &named)?
             }
             Certificate::Kept(dir) => {
                 let path = dir.join(OWN);
-                from_files(&path, &path).or_else(|e| {
+                from_files(&path, &path, &named).or_else(|e| {
                     if path.exists() {
                         log::warn!("web viewer: a new certificate, the old one is broken: {e:#}");
                     }
                     let pem = self_signed(name)?;
                     fernsicht_secure::write_private(&path, &pem).map_err(anyhow::Error::msg)?;
-                    configure(pem.as_bytes(), pem.as_bytes())
+                    configure(pem.as_bytes(), pem.as_bytes(), &named)
                 })?
             }
             Certificate::Files { cert, key } => {
                 seen = changed(cert);
-                from_files(cert, key)?
+                from_files(cert, key, &named)?
             }
         };
         Ok(Self {
@@ -128,19 +193,26 @@ impl Tls {
                 config,
                 changed: seen,
             }),
+            named,
             fingerprint,
         })
     }
 
+    /// Where the certificate for one more name goes; `None` with the
+    /// user's own, which is shown for every name.
+    pub fn named(&self) -> Option<Arc<Named>> {
+        (!matches!(self.source, Certificate::Files { .. })).then(|| self.named.clone())
+    }
+
     /// The configuration for a new connection. The user's certificate is
-    /// read again once renewed (Tailscale's last 90 days); while the new
+    /// read again once renewed (Let's Encrypt's last 90 days); while the new
     /// one does not load, the old one stays.
     fn config(&self) -> Arc<ServerConfig> {
         let mut loaded = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
         if let Certificate::Files { cert, key } = &self.source {
             let now = changed(cert);
             if now.is_some() && now != loaded.changed {
-                match from_files(cert, key) {
+                match from_files(cert, key, &self.named) {
                     Ok((config, _)) => {
                         log::info!("web viewer: certificate renewed");
                         *loaded = Loaded {
@@ -231,6 +303,82 @@ mod tests {
         std::fs::write(&path, "x").unwrap();
         assert_ne!(open().fingerprint, first);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The certificate a client that asks for `name` is shown.
+    fn shown(tls: &Tls, name: &str) -> Vec<u8> {
+        #[derive(Debug)]
+        struct Any(rustls::crypto::CryptoProvider);
+        use rustls::client::danger as d;
+        impl d::ServerCertVerifier for Any {
+            fn verify_server_cert(
+                &self,
+                _: &CertificateDer<'_>,
+                _: &[CertificateDer<'_>],
+                _: &rustls::pki_types::ServerName<'_>,
+                _: &[u8],
+                _: rustls::pki_types::UnixTime,
+            ) -> Result<d::ServerCertVerified, rustls::Error> {
+                Ok(d::ServerCertVerified::assertion())
+            }
+            fn verify_tls12_signature(
+                &self,
+                _: &[u8],
+                _: &CertificateDer<'_>,
+                _: &rustls::DigitallySignedStruct,
+            ) -> Result<d::HandshakeSignatureValid, rustls::Error> {
+                Ok(d::HandshakeSignatureValid::assertion())
+            }
+            fn verify_tls13_signature(
+                &self,
+                _: &[u8],
+                _: &CertificateDer<'_>,
+                _: &rustls::DigitallySignedStruct,
+            ) -> Result<d::HandshakeSignatureValid, rustls::Error> {
+                Ok(d::HandshakeSignatureValid::assertion())
+            }
+            fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+                self.0.signature_verification_algorithms.supported_schemes()
+            }
+        }
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider.clone()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(Any(provider)))
+            .with_no_client_auth();
+        let name = name.to_owned().try_into().unwrap();
+        let mut client = rustls::ClientConnection::new(Arc::new(config), name).unwrap();
+        let mut server = ServerConnection::new(tls.config()).unwrap();
+        while client.is_handshaking() {
+            let mut wire = Vec::new();
+            client.write_tls(&mut wire).unwrap();
+            server.read_tls(&mut wire.as_slice()).unwrap();
+            server.process_new_packets().unwrap();
+            wire.clear();
+            server.write_tls(&mut wire).unwrap();
+            client.read_tls(&mut wire.as_slice()).unwrap();
+            client.process_new_packets().unwrap();
+        }
+        client.peer_certificates().unwrap()[0].to_vec()
+    }
+
+    #[test]
+    fn the_certificate_goes_by_the_name_asked_for() {
+        let name = "zentrale.tail1234.ts.net";
+        let tls = Tls::new(Certificate::Fresh, "zentrale").unwrap();
+        let own = shown(&tls, "zentrale");
+        assert_eq!(shown(&tls, name), own, "none for that name yet");
+        let named = tls.named().unwrap();
+        assert!(named.set(name, b"no certificate").is_err());
+        assert!(!named.has(name));
+        let pem = self_signed(name).unwrap();
+        named.set(name, pem.as_bytes()).unwrap();
+        let der = CertificateDer::from_pem_slice(pem.as_bytes()).unwrap();
+        assert_eq!(shown(&tls, name), der.to_vec());
+        assert_eq!(shown(&tls, "zentrale"), own);
+        assert_eq!(shown(&tls, "192.168.1.5"), own, "no name asked for");
     }
 
     #[test]

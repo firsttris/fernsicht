@@ -19,28 +19,60 @@ use super::{Login, WebError, WebRequest};
 use crate::HostSecurity;
 use crate::control::StatusCell;
 use crate::http::{self, Body, Head, Method, Response};
-use crate::tls::{Certificate, Tls};
+use crate::tailscale::Reach;
+use crate::tls::{Certificate, Named, Tls};
 
 /// Serves the viewer page from `root` and the API until `stop`.
 pub(crate) fn serve(
     addr: &str,
-    root: Option<PathBuf>,
-    certificate: Certificate,
+    (root, certificate): (Option<PathBuf>, Certificate),
     sec: Arc<HostSecurity>,
     requests: Sender<WebRequest>,
     session: StatusCell,
+    reach: Arc<Reach>,
     stop: Arc<AtomicBool>,
-) -> anyhow::Result<(JoinHandle<()>, SocketAddr)> {
+) -> anyhow::Result<Served> {
     let listener = std::net::TcpListener::bind(addr)
         .map_err(|e| anyhow::anyhow!("web server on {addr}: {e}"))?;
     let local = listener.local_addr()?;
     let tls = Tls::new(certificate, sec.name()).context("the web viewer's certificate")?;
     log::info!("web viewer certificate SHA-256 {}", tls.fingerprint);
-    let t = http::serve(listener, tls, stop, move |head, body, from| {
-        let busy = || session.lock().is_ok_and(|s| s.is_some());
-        handle(head, body, from, root.as_deref(), &sec, &busy, &requests)
+    if root.is_some() {
+        let _ = reach.web.set(local);
+    }
+    let named = tls.named();
+    let site = Site {
+        root,
+        sec,
+        requests,
+        session,
+        reach,
+    };
+    let thread = http::serve(listener, tls, stop, move |head, body, from| {
+        secured(route(&site, head, body, from))
     })?;
-    Ok((t, local))
+    Ok(Served {
+        thread,
+        addr: local,
+        named,
+    })
+}
+
+/// The web server, running.
+pub(crate) struct Served {
+    pub thread: JoinHandle<()>,
+    pub addr: SocketAddr,
+    /// Takes a certificate for one more name.
+    pub named: Option<Arc<Named>>,
+}
+
+/// What the requests are answered from.
+struct Site {
+    root: Option<PathBuf>,
+    sec: Arc<HostSecurity>,
+    requests: Sender<WebRequest>,
+    session: StatusCell,
+    reach: Arc<Reach>,
 }
 
 /// `GET /api/info`: who the host is, whether it shows a PIN and whether
@@ -183,28 +215,14 @@ fn secured(r: Response) -> Response {
         )
 }
 
-fn handle(
-    head: &Head,
-    body: &[u8],
-    from: SocketAddr,
-    root: Option<&Path>,
-    sec: &HostSecurity,
-    busy: &dyn Fn() -> bool,
-    requests: &Sender<WebRequest>,
-) -> Response {
-    secured(route(head, body, from, root, sec, busy, requests))
-}
-
-fn route(
-    head: &Head,
-    body: &[u8],
-    from: SocketAddr,
-    root: Option<&Path>,
-    sec: &HostSecurity,
-    busy: &dyn Fn() -> bool,
-    requests: &Sender<WebRequest>,
-) -> Response {
-    if head.path.starts_with("/api/") && !host_allowed(head.header("host"), sec.name()) {
+fn route(site: &Site, head: &Head, body: &[u8], from: SocketAddr) -> Response {
+    let sec = &*site.sec;
+    // Its name in the tailnet may be another ("zentrale-1").
+    let ours = |host| {
+        host_allowed(host, sec.name())
+            || (site.reach.tailnet()).is_some_and(|t| host_allowed(host, &t.name))
+    };
+    if head.path.starts_with("/api/") && !ours(head.header("host")) {
         return refused(WebError::WrongHost);
     }
     match (head.method, head.path.as_str()) {
@@ -213,7 +231,7 @@ fn route(
             &Info {
                 name: sec.name(),
                 pairing: sec.pairing_remaining().is_some(),
-                busy: busy(),
+                busy: site.session.lock().is_ok_and(|s| s.is_some()),
             },
         ),
         (Method::Get, "/api/challenge") => json_response(
@@ -223,8 +241,8 @@ fn route(
             },
         ),
         (Method::Post, "/api/connect") if !same_origin_post(head) => refused(WebError::Forbidden),
-        (Method::Post, "/api/connect") => connect(body, from, sec, requests),
-        (Method::Get | Method::Head, path) => serve_file(root, path),
+        (Method::Post, "/api/connect") => connect(body, from, sec, &site.requests),
+        (Method::Get | Method::Head, path) => serve_file(site.root.as_deref(), path),
         _ => refused(WebError::NotFound),
     }
 }
@@ -318,6 +336,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
         Some("json") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }
@@ -425,6 +444,10 @@ mod tests {
         assert_eq!(
             content_type(Path::new("a.html")),
             "text/html; charset=utf-8"
+        );
+        assert_eq!(
+            content_type(Path::new("m.webmanifest")),
+            "application/manifest+json"
         );
         assert_eq!(content_type(Path::new("a")), "application/octet-stream");
         let _ = std::fs::remove_dir_all(&root);

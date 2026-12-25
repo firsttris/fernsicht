@@ -6,6 +6,8 @@
 
 mod wire;
 
+use std::net::{Ipv4Addr, SocketAddrV4};
+
 use thiserror::Error;
 use wire::{Reader, Writer};
 
@@ -61,6 +63,7 @@ pub enum Kind {
     Rumble = 23,
     Clipboard = 24,
     ClipboardAck = 25,
+    HostAddress = 26,
 }
 
 impl Kind {
@@ -91,6 +94,7 @@ impl Kind {
             23 => Kind::Rumble,
             24 => Kind::Clipboard,
             25 => Kind::ClipboardAck,
+            26 => Kind::HostAddress,
             _ => return None,
         })
     }
@@ -123,7 +127,8 @@ impl Kind {
             | Kind::Nack
             | Kind::Rumble
             | Kind::Clipboard
-            | Kind::ClipboardAck => 0,
+            | Kind::ClipboardAck
+            | Kind::HostAddress => 0,
         }
     }
 }
@@ -1753,6 +1758,39 @@ impl Rumble {
     }
 }
 
+/// Where else the host is reached, host → client: its address in a VPN
+/// (Tailscale) both may be in. The client keeps it and asks there when the
+/// host does not answer in its own network. Sent when the session starts
+/// and again now and then (one may get lost).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostAddress {
+    pub session_id: u32,
+    pub addr: SocketAddrV4,
+}
+
+impl HostAddress {
+    pub const LEN: usize = PREFIX_LEN + 10;
+
+    pub fn encode(&self, buf: &mut [u8]) -> usize {
+        let mut w = Writer::new(&mut buf[..Self::LEN]);
+        w.prefix(Kind::HostAddress, 0);
+        w.u32(self.session_id);
+        w.bytes(&self.addr.ip().octets());
+        w.u16(self.addr.port());
+        Self::LEN
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let session_id = r.u32()?;
+        let ip = Ipv4Addr::new(r.u8()?, r.u8()?, r.u8()?, r.u8()?);
+        let addr = SocketAddrV4::new(ip, r.u16()?);
+        if ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast() || addr.port() == 0 {
+            return Err(DecodeError::Invalid("host address"));
+        }
+        Ok(HostAddress { session_id, addr })
+    }
+}
+
 /// The client cannot show the stream until a keyframe comes, client → host:
 /// sent the moment it sees a gap, and again while none comes. Feedback's
 /// keyframe flag says the same at its own pace (and to hosts before this
@@ -1922,6 +1960,7 @@ pub enum Packet<'a> {
     /// A piece of a clipboard text, and its bytes.
     Clipboard(ClipboardChunk, &'a [u8]),
     ClipboardAck(ClipboardAck),
+    HostAddress(HostAddress),
 }
 
 impl<'a> Packet<'a> {
@@ -2080,6 +2119,13 @@ impl<'a> Packet<'a> {
                     return Err(DecodeError::Invalid("trailing bytes after rumble"));
                 }
                 Packet::Rumble(m)
+            }
+            Kind::HostAddress => {
+                let a = HostAddress::read(&mut r)?;
+                if !r.is_empty() {
+                    return Err(DecodeError::Invalid("trailing bytes after host address"));
+                }
+                Packet::HostAddress(a)
             }
             Kind::KeyframeRequest => {
                 let k = KeyframeRequest::read(flags, &mut r)?;
@@ -2695,6 +2741,29 @@ mod tests {
         assert!(Packet::decode(&buf[..n]).is_err(), "no such pad");
         let n = r.encode(&mut buf);
         assert!(Packet::decode(&buf[..n + 1]).is_err(), "trailing bytes");
+    }
+
+    #[test]
+    fn a_host_address_roundtrips_if_it_can_be_one() {
+        let mut buf = [0u8; MAX_DATAGRAM];
+        let at = |addr: &str| HostAddress {
+            session_id: 7,
+            addr: addr.parse().unwrap(),
+        };
+        let a = at("100.101.102.103:47800");
+        let n = a.encode(&mut buf);
+        assert_eq!(n, HostAddress::LEN);
+        assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::HostAddress(a)));
+        assert!(Packet::decode(&buf[..n + 1]).is_err(), "trailing bytes");
+        for bad in [
+            "0.0.0.0:47800",
+            "255.255.255.255:1",
+            "224.0.0.1:1",
+            "100.1.1.1:0",
+        ] {
+            let n = at(bad).encode(&mut buf);
+            assert!(Packet::decode(&buf[..n]).is_err(), "{bad}");
+        }
     }
 
     #[test]

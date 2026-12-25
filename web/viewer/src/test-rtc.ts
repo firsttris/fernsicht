@@ -35,6 +35,7 @@ export class FakePeerConnection extends EventTarget {
   }
   addTransceiver(kind: string, init?: RTCRtpTransceiverInit) {
     this.transceivers.push([kind, init?.direction]);
+    return {};
   }
   getReceivers() {
     return [{}, Object.freeze({})];

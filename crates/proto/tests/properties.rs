@@ -270,13 +270,14 @@ proptest! {
             Packet::Rumble(p) => p.encode(&mut buf),
             Packet::Clipboard(c, data) => c.encode(data, &mut buf),
             Packet::ClipboardAck(p) => p.encode(&mut buf),
+            Packet::HostAddress(p) => p.encode(&mut buf),
         };
         prop_assert_eq!(Packet::decode(&buf[..n]), Ok(packet));
     }
 
     /// Valid prefix plus random body: exercises the per-kind validation.
     #[test]
-    fn random_bodies_are_safe(kind in 1u8..=21, flags: u8,
+    fn random_bodies_are_safe(kind in 1u8..=26, flags: u8,
                               body in proptest::collection::vec(any::<u8>(), 0..96)) {
         let mut bytes = vec![MAGIC, VERSION, kind, flags];
         bytes.extend_from_slice(&body);

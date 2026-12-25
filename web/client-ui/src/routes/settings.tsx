@@ -14,6 +14,7 @@ import {
   thisMachineQuery,
 } from "../lib/api";
 import { t } from "../strings";
+import { TailnetInfo, ViewerAddress } from "./reach";
 import { UpdateSettings } from "./updates";
 
 const SIZES = [
@@ -207,6 +208,24 @@ function HostSettings() {
   return (
     <section className="flex max-w-[640px] flex-col gap-6 border-t border-border pt-6">
       <h2 className="m-0 text-lg font-semibold tracking-tight">{t("Dieser Rechner als Host")}</h2>
+      {host.viewer && (
+        <Setting
+          title={t("Im Browser öffnen")}
+          hint={t(
+            "Für Handy, Tablet oder einen Rechner ohne Fernsicht: mit der Kamera auf den Code zeigen oder die Adresse eintippen. Die PIN steckt nicht im Code, sie kommt von „Gerät koppeln“.",
+          )}
+        >
+          <ViewerAddress viewer={host.viewer} />
+        </Setting>
+      )}
+      <Setting
+        title="Tailscale"
+        hint={t(
+          "Ein VPN zwischen deinen eigenen Geräten. Läuft es hier und auf dem anderen Gerät, verbindet sich Fernsicht auch von unterwegs: Gekoppelte Geräte merken sich die Adresse in der nächsten Sitzung von selbst.",
+        )}
+      >
+        <TailnetInfo tailnet={host.tailnet} />
+      </Setting>
       <Setting
         title={t("Grafikkarte während Sitzungen hochtakten")}
         hint={t(

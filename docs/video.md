@@ -149,8 +149,11 @@ How a session picks one:
    H.264 always. The list travels in the Hello packet.
 2. The **host** tries AV1, then HEVC, then H.264 among the client's codecs and takes the first its
    encoder opens; a GPU without AV1 encoding falls back by itself.
-3. A **browser** lists what it decodes in its WebRTC offer; the host offers AV1 and H.264 there
-   (Chrome and Firefox decode AV1 even without hardware). HEVC is not offered to browsers.
+3. A **browser** lists what it decodes in its WebRTC offer; the host offers AV1, HEVC and H.264
+   there. Browsers list HEVC only where their hardware decodes it (Safari; Chrome and Edge depending on
+   the graphics card), AV1 also where the processor has to. If the browser says that AV1 is not
+   decoded in hardware (`mediaCapabilities`) and it has HEVC, the viewer leaves AV1 out of its offer.
+   A browser that receives HEVC and shows none of it is not sent any again.
 
 Older clients and hosts, from before this negotiation, speak H.264 with newer ones. The choice can be
 fixed in the app's settings (“Videoformat”) or with `fernsicht-client --codec`.

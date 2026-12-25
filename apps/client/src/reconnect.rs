@@ -1,6 +1,7 @@
 //! A session that lost its host (Wi-Fi gone, this computer slept, the host
 //! restarted) is taken up again: a new socket and a new handshake, over
-//! and over, while the window keeps the last picture and says so. A host
+//! and over, where the host is reached then (at home, or from outside
+//! through the VPN), while the window keeps the last picture and says so. A host
 //! that ended the session itself is left alone.
 
 use std::net::UdpSocket;
@@ -14,7 +15,7 @@ use fernsicht_render::overlay::StreamInfo;
 use crate::config::ClientConfig;
 use crate::failure::{FailureCode, failure_of};
 use crate::network::{NetOutcome, Pipe, session_loop, start};
-use crate::open_socket;
+use crate::{open_socket, reach};
 
 /// Between two tries where the first ended at once: no network yet.
 const NO_NETWORK_WAIT: Duration = Duration::from_millis(500);
@@ -66,6 +67,7 @@ fn joined(earlier: Option<NetOutcome>, later: NetOutcome) -> NetOutcome {
     let Some(earlier) = earlier else { return later };
     let receiver = sum(earlier.receiver, later.receiver);
     let overflowed = earlier.overflowed + later.overflowed;
+    let elsewhere = later.elsewhere.or(earlier.elsewhere);
     let last = if later.session.is_some() {
         later
     } else {
@@ -74,6 +76,7 @@ fn joined(earlier: Option<NetOutcome>, later: NetOutcome) -> NetOutcome {
     NetOutcome {
         receiver,
         overflowed,
+        elsewhere,
         ..last
     }
 }
@@ -87,16 +90,17 @@ pub(crate) fn network_loop(
     pipe: &Pipe<'_>,
     info: &Mutex<StreamInfo>,
 ) -> anyhow::Result<NetOutcome> {
+    let mut cfg = cfg.clone();
     let deadline = cfg.duration.map(|d| Instant::now() + d);
-    let mut outcome = None;
+    let mut outcome: Option<NetOutcome> = None;
     // Set once a session was lost.
     let mut give_up: Option<Instant> = None;
     loop {
         // The user agreed to end the session that ran then, not one another
         // device began while this one was away.
-        let mut net = start(cfg, cfg.take_over && give_up.is_none())?;
+        let mut net = start(&cfg, cfg.take_over && give_up.is_none())?;
         let result = session_loop(
-            cfg,
+            &cfg,
             &socket,
             stop,
             pipe,
@@ -106,7 +110,7 @@ pub(crate) fn network_loop(
             give_up.is_some(),
         );
         let had_session = net.has_session();
-        outcome = Some(joined(outcome, net.outcome()));
+        outcome = Some(joined(outcome, net.outcome(&cfg.host)));
         let error = match result {
             Ok(()) => return Ok(outcome.expect("just set")),
             Err(e) => e,
@@ -128,8 +132,10 @@ pub(crate) fn network_loop(
             }
         }
         pause(wait, stop);
-        // A new one: this computer's address may be another now.
+        // A new one: this computer's address may be another now, and the
+        // host is reached another way.
         socket = loop {
+            cfg.host = reach::now(&cfg, outcome.as_ref().and_then(|o| o.elsewhere));
             match open_socket(&cfg.host) {
                 Ok(s) => break s,
                 Err(e) if Instant::now() >= end => return Err(e),
@@ -168,6 +174,8 @@ mod tests {
     #[test]
     fn a_try_without_a_session_keeps_the_last_one() {
         let outcome = |session, completed| NetOutcome {
+            host: String::new(),
+            elsewhere: None,
             receiver: ReceiverStats {
                 frames_completed: completed,
                 ..ReceiverStats::default()

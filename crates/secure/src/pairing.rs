@@ -181,6 +181,7 @@ impl ClientPairing {
             key,
             address: None,
             mac: None,
+            tailnet: None,
             view_only: false,
             paired_at: crate::unix_now(),
         })
@@ -259,6 +260,7 @@ impl HostPairing {
                 key,
                 address: None,
                 mac: None,
+                tailnet: None,
                 view_only: false,
                 paired_at: crate::unix_now(),
             },

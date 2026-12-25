@@ -1,5 +1,7 @@
-//! Telling the client which monitors the host has.
+//! Telling the client which monitors the host has, and where else it is
+//! reached.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -7,6 +9,7 @@ use fernsicht_proto::clip;
 
 use crate::link::Link;
 use crate::shared::Shared;
+use crate::tailscale::Reach;
 
 /// The monitor list is sent again this often, so that a lost one heals.
 pub(crate) const MONITORS_REPEAT: Duration = Duration::from_secs(2);
@@ -16,13 +19,18 @@ pub(crate) const MONITORS_REPEAT: Duration = Duration::from_secs(2);
 /// it as JSON on the data channel.
 pub(crate) struct MonitorSender {
     link: Link,
+    reach: Arc<Reach>,
     /// Screen change count and time of the last list sent.
     sent: Option<(u64, Instant)>,
 }
 
 impl MonitorSender {
-    pub(crate) fn new(link: Link) -> Self {
-        Self { link, sent: None }
+    pub(crate) fn new(link: Link, reach: Arc<Reach>) -> Self {
+        Self {
+            link,
+            reach,
+            sent: None,
+        }
     }
 
     pub(crate) fn tick(&mut self, shared: &Shared) {
@@ -34,6 +42,9 @@ impl MonitorSender {
             return;
         }
         self.sent = Some((changes, Instant::now()));
+        if let Some(addr) = self.reach.elsewhere() {
+            self.link.send_host_address(addr);
+        }
         let Some(screen) = shared.screen() else {
             return;
         };

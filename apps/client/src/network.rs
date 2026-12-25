@@ -1,7 +1,7 @@
 //! The network thread: receiving and reassembling video, clock sync,
 //! feedback, keyframe requests and the overlay's numbers.
 
-use std::net::UdpSocket;
+use std::net::{SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -67,6 +67,10 @@ pub(crate) fn send_packet(socket: &UdpSocket, crypto: Option<(&Transport, u32)>,
 
 /// What the network thread learned during the run.
 pub(crate) struct NetOutcome {
+    /// The host's address.
+    pub(crate) host: String,
+    /// Where else it said it is reached.
+    pub(crate) elsewhere: Option<SocketAddrV4>,
     pub(crate) receiver: ReceiverStats,
     pub(crate) overflowed: u64,
     pub(crate) session: Option<(u32, Codec)>,
@@ -122,6 +126,7 @@ pub(crate) struct Net {
     loss: LossSim,
     /// The session and its codec, once the host acked.
     session: Option<(u32, Codec)>,
+    elsewhere: Option<SocketAddrV4>,
     /// The host's frame interval, from its HelloAck.
     frame_interval: Duration,
     keyframe_asks: Asks,
@@ -154,8 +159,10 @@ impl Net {
         self.session.is_some()
     }
 
-    pub(crate) fn outcome(&self) -> NetOutcome {
+    pub(crate) fn outcome(&self, host: &str) -> NetOutcome {
         NetOutcome {
+            host: host.to_owned(),
+            elsewhere: self.elsewhere,
             receiver: self.reassembler.totals(),
             overflowed: self.overflowed,
             session: self.session,
@@ -295,6 +302,7 @@ pub(crate) fn start(cfg: &ClientConfig, take_over: bool) -> anyhow::Result<Net> 
         clock: ClockSync::new(),
         loss: LossSim::new(cfg.loss, 0xF00D),
         session: None,
+        elsewhere: None,
         frame_interval: Duration::from_millis(16),
         keyframe_asks: Asks::default(),
         last_hello: None,
@@ -723,6 +731,11 @@ fn on_packet(
                     high: r.high,
                     ms: u32::from(r.duration_ms),
                 });
+            }
+        }
+        Packet::HostAddress(a) => {
+            if ours(a.session_id) {
+                net.elsewhere = Some(a.addr);
             }
         }
         Packet::Bye(_) => {

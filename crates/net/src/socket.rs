@@ -400,13 +400,19 @@ pub fn local_for(peer: &SocketAddr) -> SocketAddr {
     }
 }
 
+/// The address of a name to talk to: IPv4 where it has one, because that is
+/// what a host listens on unless told otherwise (`--bind 0.0.0.0`; one on
+/// `[::]` hears IPv4 as well). The resolver puts IPv6 first (RFC 6724), and
+/// routers and tailnets give their names both.
+fn preferred(addrs: impl Iterator<Item = SocketAddr>) -> Option<SocketAddr> {
+    // The first of the lowest: the resolver's order within a family.
+    addrs.min_by_key(SocketAddr::is_ipv6)
+}
+
 /// A UDP socket ([`bind_udp`]) connected to `host` (`name:port`,
-/// `1.2.3.4:port` or `[v6]:port`), of the address family `host` resolves
-/// to.
+/// `1.2.3.4:port` or `[v6]:port`), at the address [`preferred`] picks.
 pub fn connect_udp(host: &str) -> io::Result<UdpSocket> {
-    let peer = host
-        .to_socket_addrs()?
-        .next()
+    let peer = preferred(host.to_socket_addrs()?)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{host}: no address")))?;
     let socket = bind_udp(local_for(&peer))?;
     socket.connect(peer)?;
@@ -431,6 +437,16 @@ mod tests {
         let v6: SocketAddr = "[fe80::1]:47800".parse().unwrap();
         assert_eq!(local_for(&v4), "0.0.0.0:0".parse().unwrap());
         assert_eq!(local_for(&v6), "[::]:0".parse().unwrap());
+    }
+
+    #[test]
+    fn a_name_with_both_families_is_reached_over_v4() {
+        let of = |list: &[&str]| preferred(list.iter().map(|a| a.parse().unwrap()));
+        let want = |a: &str| Some(a.parse().unwrap());
+        let (six, four) = ("[fd7a::1]:1", "100.64.0.1:1");
+        assert_eq!(of(&[six, four, "100.64.0.2:1"]), want(four));
+        assert_eq!(of(&[six, "[fd7a::2]:1"]), want(six));
+        assert_eq!(of(&[]), None);
     }
 
     #[test]

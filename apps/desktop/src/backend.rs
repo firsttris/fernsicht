@@ -43,6 +43,8 @@ pub struct Device {
     /// bring it back.
     pub wakeable: bool,
     pub address: Option<String>,
+    /// Found through Tailscale only: it, or this computer, is not at home.
+    pub remote: bool,
 }
 
 /// How a session should look, from the settings page.
@@ -362,6 +364,7 @@ impl Backend {
             busy: false,
             wakeable: false,
             address: peer.address,
+            remote: false,
         })
     }
 
@@ -608,6 +611,8 @@ pub fn merge(trusted: &Trusted, found: &[FoundHost]) -> Vec<Device> {
                 busy: f.is_some_and(|f| f.busy),
                 wakeable: f.is_none() && p.mac.is_some(),
                 address: f.map(|f| f.addr.to_string()).or_else(|| p.address.clone()),
+                remote: f
+                    .is_some_and(|f| fernsicht_client::is_tailnet_address(&f.addr.to_string())),
             }
         })
         .collect();
@@ -624,6 +629,7 @@ pub fn merge(trusted: &Trusted, found: &[FoundHost]) -> Vec<Device> {
                 busy: f.busy,
                 wakeable: false,
                 address: Some(f.addr.to_string()),
+                remote: false,
             });
         }
     }
@@ -661,6 +667,7 @@ mod tests {
             key: PublicKey([key; 32]),
             address: Some(addr.into()),
             mac: None,
+            tailnet: None,
             view_only: false,
             paired_at: 0,
         }
@@ -672,6 +679,7 @@ mod tests {
         t.add(peer("zentrale", 1, "192.168.178.87:47800"));
         t.add(Peer {
             mac: Some("b4:2e:99:0a:0b:0c".into()),
+            tailnet: None,
             ..peer("buero", 2, "192.168.178.50:47800")
         });
         let list = merge(

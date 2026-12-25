@@ -30,7 +30,7 @@ mod rate;
 mod rtc;
 mod server;
 
-pub(crate) use offer::{WebSetup, accept};
+pub(crate) use offer::{WebSetup, accept, local_ip_towards};
 pub(crate) use rtc::spawn;
 pub(crate) use server::{check_pin, serve};
 

@@ -46,13 +46,24 @@ pub(crate) fn spawn(
     })
 }
 
+/// What the estimate of the path may reach, in percent of the bitrate the
+/// session started with. str0m sends at 1.1 × the estimate
+/// (`pacer/control.rs`), so with an estimate no higher than the video's
+/// bitrate, a large picture (a new scene, a keyframe) takes several
+/// frames' time to leave. libwebrtc sends at 2.5 × (`kDefaultPaceMultiplier`,
+/// goog_cc_network_control.cc): the same here, once str0m's probes showed
+/// that the path carries it. Starting that high instead floods a narrow
+/// path before the first feedback. The video's bitrate stays below the
+/// session's (`WebRate`).
+const HEADROOM_PERCENT: u64 = 227;
+
 struct RtcSession {
     rtc: Rtc,
     socket: UdpSocket,
     shared: Arc<Shared>,
     input: Option<Box<dyn InputSink>>,
     connected: bool,
-    /// What the encoder makes: H.264 or AV1.
+    /// What the encoder makes: H.264, HEVC or AV1.
     codec: Codec,
     video: Option<(Mid, Pt)>,
     audio: Option<(Mid, Pt)>,
@@ -85,7 +96,8 @@ impl RtcSession {
         rtc.bwe().reset(start);
         // No minimum: no padding to hold a rate the video does not use
         // (str0m 0.26 `set_bitrate`, the old `set_desired_bitrate`).
-        rtc.bwe().set_bitrate(Bitrate::ZERO, start);
+        let up_to = Bitrate::kbps(u64::from(ceiling) * HEADROOM_PERCENT / 100);
+        rtc.bwe().set_bitrate(Bitrate::ZERO, up_to);
         Self {
             rate: WebRate::new(ceiling, Instant::now()),
             rtc,
@@ -272,6 +284,13 @@ impl RtcSession {
                 let Some((mid, pt)) = self.video else { return };
                 if let Some(w) = self.rtc.writer(mid) {
                     let time = MediaTime::new(capture_us * 9 / 100, Frequency::NINETY_KHZ);
+                    // Shown as soon as it is decoded: with a playout delay of
+                    // 0 to 0, libwebrtc skips the render time it smooths
+                    // jitter with, and the wait for the sound
+                    // (`UseLowLatencyRendering` in video_coding/timing/
+                    // timing.cc, `UpdatePlayoutDelays` in
+                    // video/video_receive_stream2.cc).
+                    let w = w.playout_delay(MediaTime::ZERO, MediaTime::ZERO);
                     if let Err(e) = w.write(pt, Instant::now(), time, data) {
                         log::debug!("web video: {e}");
                     }
@@ -365,10 +384,15 @@ fn receive_thread(
 /// The payload type to send `codec` with. For H.264: High if the browser
 /// takes it, else any packetization-mode-1 H.264.
 fn pick_video(params: &[str0m::format::PayloadParams], codec: Codec) -> Option<Pt> {
-    if codec == Codec::Av1 {
+    let only = match codec {
+        Codec::Av1 => Some(RtcCodec::Av1),
+        Codec::Hevc => Some(RtcCodec::H265),
+        _ => None,
+    };
+    if let Some(only) = only {
         return params
             .iter()
-            .find(|p| p.spec().codec == RtcCodec::Av1)
+            .find(|p| p.spec().codec == only)
             .map(|p| p.pt());
     }
     let h264 = |p: &&str0m::format::PayloadParams| {

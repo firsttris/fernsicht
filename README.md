@@ -70,7 +70,7 @@ Briefly per area; the details are on the linked page of the [documentation](http
 | 🎞️ [AV1, HEVC, H.264](https://firsttris.github.io/fernsicht/video.html#codecs) | Each session takes the best codec both sides do in hardware, switchable in the settings; 10-bit desktops stream in 10 bit (HEVC Main 10, AV1) without banding; HDR desktops are recognised and tone-mapped for the client's display |
 | 🔊 [Sound](https://firsttris.github.io/fernsicht/protocol.html) | What the host plays, Opus with 5 ms frames, a 15 ms jitter buffer that hides loss |
 | 🔐 [Pairing and encryption](https://firsttris.github.io/fernsicht/security.html) | Pair once with a PIN (SPAKE2, no offline guessing), Noise IK per session, ChaCha20-Poly1305 for every packet, only paired devices get in; each can be limited to watching |
-| 🌐 [Web viewer](https://firsttris.github.io/fernsicht/web-viewer.html) | The host serves it itself: any browser in the LAN, PIN once (it can be remembered), over HTTP or HTTPS, WebRTC with AV1 or H.264; on phones with gestures, touchpad mode, pinch zoom and the on-screen keyboard |
+| 🌐 [Web viewer](https://firsttris.github.io/fernsicht/web-viewer.html) | The host serves it itself: any browser in the LAN, opened with a QR code, PIN once (it can be remembered), over HTTP or HTTPS (with Tailscale without a warning), WebRTC with AV1, HEVC or H.264; on phones as a home screen app, with gestures, touchpad mode, pinch zoom and the on-screen keyboard |
 | 📶 [Bad networks](https://firsttris.github.io/fernsicht/protocol.html) | Forward error correction sized from the measured loss, bitrate adaptation before packets are lost (queue delay, ECN marks); 1 % loss costs no frame |
 | 🧰 [Host as a service](https://firsttris.github.io/fernsicht/installation.html) | systemd unit, encoder picked for the GPU, GPU clocks raised during sessions, pairing and status from the app or the command line |
 
@@ -165,7 +165,7 @@ Pick the way that suits your computers:
   [installation guide](https://firsttris.github.io/fernsicht/installation.html)."
 
 Then connect from the app, or open **http://&lt;host&gt;:47800** in a browser and enter the PIN. Over the internet,
-put both devices in a VPN such as Tailscale ([Remote access](https://firsttris.github.io/fernsicht/remote-access.html));
+put both devices in Tailscale, and they find each other by themselves ([Remote access](https://firsttris.github.io/fernsicht/remote-access.html));
 logs, stopping and uninstalling are under [Log, stop, uninstall](https://firsttris.github.io/fernsicht/installation.html#log-stop-uninstall).
 
 > [!IMPORTANT]
@@ -200,7 +200,8 @@ CPU copy) and NVDEC in the client (its pictures go from CUDA to Vulkan on the GP
 <details>
 <summary><b>Can I use it over the internet?</b></summary>
 
-Today through a VPN such as Tailscale or WireGuard (or Cloudflare WARP): then it works as in the LAN. Built-in NAT
+Today through a VPN. With Tailscale on both computers there is nothing to set up: paired devices learn the host's
+address there by themselves and use it when you are away. WireGuard and Cloudflare WARP work, too. Built-in NAT
 traversal is on the [roadmap](https://firsttris.github.io/fernsicht/next-steps.html). See
 [remote access](https://firsttris.github.io/fernsicht/remote-access.html).
 </details>

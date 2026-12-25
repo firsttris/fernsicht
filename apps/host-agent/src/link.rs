@@ -1,7 +1,7 @@
 //! How a session's packets reach the client: our UDP protocol (sealed in a
 //! secure session, video in GSO chunks) or a browser's WebRTC thread.
 
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -9,7 +9,7 @@ use crossbeam_channel::Sender;
 use fernsicht_net::fec::FecConfig;
 use fernsicht_net::socket;
 use fernsicht_proto::{
-    AudioHeader, MAX_DATAGRAM, Monitor, Monitors, SEALED_OVERHEAD, SealedHeader,
+    AudioHeader, HostAddress, MAX_DATAGRAM, Monitor, Monitors, SEALED_OVERHEAD, SealedHeader,
 };
 use fernsicht_secure::session::{SessionError, Transport};
 
@@ -86,6 +86,20 @@ impl Link {
                 let n = Monitors::encode(l.session_id, current, list, &mut buf);
                 let _ = l.send(&buf[..n]);
             }
+        }
+    }
+
+    /// Tells the client where else this host is reached. A browser cannot
+    /// use it: it opens the address its page came from.
+    pub(crate) fn send_host_address(&self, addr: SocketAddrV4) {
+        if let Link::Udp(l) = self {
+            let mut buf = [0u8; HostAddress::LEN];
+            let n = HostAddress {
+                session_id: l.session_id,
+                addr,
+            }
+            .encode(&mut buf);
+            let _ = l.send(&buf[..n]);
         }
     }
 

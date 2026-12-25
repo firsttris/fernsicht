@@ -134,6 +134,8 @@ const host = (over: Partial<HostStatus> = {}): HostStatus => ({
   session: null,
   pairing: null,
   gpu_boost: true,
+  tailnet: null,
+  viewer: null,
   ...over,
 });
 
@@ -165,6 +167,7 @@ describe("Desktop-App", () => {
     expect(within(card).getByRole("button", { name: "Desktop" })).toBeEnabled();
     const buero = screen.getByText("buero").closest("article")!;
     expect(within(buero).getByRole("button", { name: "Desktop" })).toBeDisabled();
+    expect(within(card).queryByText("Über Tailscale")).not.toBeInTheDocument();
     // No account-id connect without the rendezvous server.
     expect(screen.queryByRole("button", { name: "Verbinden" })).not.toBeInTheDocument();
   });
@@ -180,6 +183,13 @@ describe("Desktop-App", () => {
     expect(
       screen.getAllByRole("article").map((a) => within(a).getByRole("heading").textContent),
     ).toEqual(["buero"]);
+  });
+
+  it("says when a host is reached through Tailscale", async () => {
+    backend.devices = [zentrale({ address: "100.101.102.103:47800", remote: true })];
+    await renderApp("/devices");
+    const card = (await screen.findByText("zentrale")).closest("article")!;
+    expect(within(card).getByText("Über Tailscale")).toBeInTheDocument();
   });
 
   it("says when no host answers", async () => {

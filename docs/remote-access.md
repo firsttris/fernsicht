@@ -35,13 +35,25 @@ On a phone, install the Tailscale app and sign in with the same account.
 
 With Fernsicht:
 
-- **The app:** pair once with the host's Tailscale name or address (`zentrale` or `100.x.y.z`).
-  Discovery does not pass through Tailscale (no broadcasts), but the app asks paired hosts directly,
-  by address or by name, so it is listed from then on.
-- **The web viewer:** open `http://zentrale:47800` or `http://100.x.y.z:47800`. The host answers the
-  browser with the address it reaches it by – its Tailscale address – so WebRTC should connect. Not
-  tried live yet. With a certificate from `tailscale cert` the page comes over HTTPS without a warning
-  ([HTTPS](web-viewer.md#https)).
+- **The app:** nothing to set up. A host with Tailscale tells every paired device its Tailscale address
+  during a session, encrypted, and the device keeps it. When connecting, the app asks at every address
+  it knows at the same time and takes the one in the LAN if it answers, else Tailscale's; the device
+  list says “Über Tailscale” (over Tailscale) then. The same happens when a session breaks off because
+  the laptop left the house: it comes back through Tailscale. A device never connected at home since
+  the host got Tailscale can be paired with the host's Tailscale name or address (`zentrale` or
+  `100.x.y.z`).
+- **The web viewer:** the app shows its addresses, with a QR code for the phone's camera, under
+  “Einstellungen” → “Dieser Rechner als Host” (settings, this computer as a host). The code holds the
+  address only; the PIN is shown by “Gerät koppeln” (pair device).
+- **HTTPS without a warning:** switch on “HTTPS Certificates” under
+  [DNS in the Tailscale admin console](https://login.tailscale.com/admin/dns), once. The host then gets
+  a certificate for its Tailscale name by itself and renews it
+  ([HTTPS](web-viewer.md#https)). The name is then in public certificate logs, as with every
+  certificate.
+
+The host asks the Tailscale on its machine (`/run/tailscale/tailscaled.sock`) every 30 s; nothing goes
+to anyone else. `--no-tailscale` turns that off. This was tested against a stand-in for Tailscale, not
+in a real tailnet yet.
 
 !!! note "Packet size"
     Tailscale carries 1,280 bytes per packet. The host asks the route's MTU towards the client and

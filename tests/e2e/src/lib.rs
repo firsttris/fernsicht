@@ -458,8 +458,13 @@ pub struct Host {
 
 impl Host {
     pub fn start(cfg: HostConfig) -> Self {
+        Self::start_at("127.0.0.1:0", cfg)
+    }
+
+    /// A host that listens on `bind`.
+    pub fn start_at(bind: &str, cfg: HostConfig) -> Self {
         let agent = HostAgent::bind(HostConfig {
-            bind: "127.0.0.1:0".into(),
+            bind: bind.into(),
             ..cfg
         })
         .expect("bind host");

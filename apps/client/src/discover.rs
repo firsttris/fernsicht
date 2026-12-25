@@ -8,6 +8,7 @@
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
+use fernsicht_net::tailnet::is_tailnet;
 use fernsicht_proto::{Discover, MAX_DATAGRAM, Packet};
 use fernsicht_secure::{PublicKey, Trusted};
 
@@ -78,7 +79,7 @@ pub fn paired_targets(trusted: &Trusted) -> Vec<SocketAddr> {
     let (known, names): (Vec<_>, Vec<_>) = trusted
         .peers
         .iter()
-        .filter_map(|p| p.address.clone())
+        .flat_map(|p| p.address.iter().chain(&p.tailnet).cloned())
         .map(|a| a.parse::<SocketAddr>().map_err(|_| a))
         .partition(Result::is_ok);
     let mut targets: Vec<SocketAddr> = known.into_iter().filter_map(Result::ok).collect();
@@ -165,7 +166,14 @@ pub fn discover(targets: &[SocketAddr], wait: Duration) -> std::io::Result<Vec<F
         let Ok(Packet::Announce(a)) = Packet::decode(&buf[..n]) else {
             continue;
         };
-        if a.nonce != nonce || found.iter().any(|f| f.key.0 == a.key) {
+        if a.nonce != nonce {
+            continue;
+        }
+        if let Some(known) = found.iter_mut().find(|f| f.key.0 == a.key) {
+            // Reached both ways: the LAN is the shorter one.
+            if is_tailnet(known.addr.ip()) && !is_tailnet(from.ip()) {
+                known.addr = from;
+            }
             continue;
         }
         found.push(FoundHost {
@@ -257,6 +265,7 @@ mod tests {
             key: PublicKey([key; 32]),
             address: address.map(Into::into),
             mac: None,
+            tailnet: None,
             view_only: false,
             paired_at: 0,
         };

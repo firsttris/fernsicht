@@ -25,8 +25,8 @@ network. The host serves the page itself.
   `fernsicht-host-agent unpair`; “Browser vergessen” on the page forgets
   the host in this browser only. How that is safe over plain HTTP:
   [security](security.md#the-web-viewer).
-- **Transport:** Video (AV1 if the browser and the host's graphics card
-  support it, otherwise H.264), audio and input are sent encrypted over
+- **Transport:** Video (AV1, HEVC or H.264: the best that the host's
+  graphics card and the browser do, [details](video.md#codecs)), audio and input are sent encrypted over
   WebRTC. Input takes two data channels: pointer moves an unordered one
   without retransmits (a lost move is not waited for, the next one
   replaces it), everything else a reliable, ordered one. Positions are
@@ -36,6 +36,11 @@ network. The host serves the page itself.
   it, never more than the session started with. It drops at once when the
   path narrows (Wi-Fi, a phone on mobile data) and climbs back after 5 s
   in steps of at most 1.5×, as each change costs the encoder a keyframe.
+  Single large pictures leave faster than that, at up to 2.5× the session's
+  bitrate, once the path has shown that it carries it.
+- **Latency:** each picture tells the browser to show it as soon as it is
+  decoded (the playout-delay RTP extension, 0 to 0 ms); without it, Chrome
+  smooths jitter with a render time of its own and waits for the sound.
 - **Input:** In **Desktop** mode the mouse controls the host directly, and
   the host's pointer image is the browser's own pointer (it moves at once,
   without the round trip) as soon as the host knows its tip. In
@@ -59,8 +64,13 @@ network. The host serves the page itself.
 - **Toolbar by keyboard:** Ctrl+Alt+T moves the keyboard into the toolbar,
   Esc gives it back to the host; Ctrl+Alt+F shows and hides the toolbar.
 - **What does not work:** Keys that the browser keeps for itself (for
-  example Ctrl+W) do not reach the host. Use the app for that. On the
-  iPhone there is no full screen for web pages.
+  example Ctrl+W) do not reach the host. Use the app for that.
+- **As an app on the phone:** iPhones have no full screen for web pages.
+  Add the page to the home screen (Safari: Share → “Add to Home Screen”)
+  and open it from there: then the browser's bars are gone. It keeps its
+  own memory, so tick “Diesen Browser merken” there once more. Chrome and
+  Edge install the page like an app, too, from their menu, but only over
+  [HTTPS without a warning](#https).
 
 ## HTTPS
 
@@ -80,18 +90,18 @@ certificate's SHA-256 fingerprint with the one in the host's log:
 journalctl -u fernsicht-host-agent | grep "certificate SHA-256"
 ```
 
-**Without a warning:** give the host a certificate the browser trusts, for a
-name it is reached by. [Tailscale](remote-access.md#tailscale-recommended)
-makes one for the machine's name in your tailnet:
+**Without a warning:** the browser wants a certificate it trusts, for a
+name. With [Tailscale](remote-access.md#tailscale-recommended) on the host,
+switch on “HTTPS Certificates” in its admin console and open
+`https://zentrale.tail1234.ts.net:47800` (the app shows the address and a QR
+code): the host gets the certificate from the Tailscale on its machine, asks
+twice a day for a renewed one, and shows it to browsers that ask for that
+name. The first one takes up to a minute; when it fails, the log says why,
+and the host tries again after an hour. That needs the service (it runs as
+root) or `sudo tailscale set --operator=$USER`.
 
-```sh
-sudo tailscale cert --cert-file /var/lib/fernsicht/ts.crt --key-file /var/lib/fernsicht/ts.key zentrale.tail1234.ts.net
-```
-
-Then start the host with `--web-cert /var/lib/fernsicht/ts.crt --web-key
-/var/lib/fernsicht/ts.key` and open `https://zentrale.tail1234.ts.net:47800`.
-Such a certificate lasts 90 days; run the command again (a timer does), the
-host reads the new one without a restart. Not tried with a real tailnet yet.
+A certificate from elsewhere goes in with `--web-cert chain.pem --web-key
+key.pem`; the host reads a new one without a restart.
 
 The browser keeps what it remembers per address: one remembered over
 `http://` is asked for a PIN once more over `https://`.

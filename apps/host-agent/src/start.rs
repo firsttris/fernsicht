@@ -35,6 +35,7 @@ use crate::pointer::CursorSender;
 use crate::send::send_loop;
 use crate::session::{Session, codec_label, new_session_id};
 use crate::shared::{HostStats, Shared};
+use crate::tailscale::Reach;
 use crate::web::WebOut;
 
 /// Raw frame buffers: producer, slot, consumer.
@@ -141,6 +142,7 @@ impl HostAgent {
             slot: &frame_slot,
             link: &link,
             params,
+            reach: &self.reach,
         };
         let is_web = web.is_some();
         // Only for a client that may control the desktop anyway.
@@ -370,6 +372,7 @@ struct Pipe<'a> {
     slot: &'a Arc<Slot<Frame>>,
     link: &'a Link,
     params: SessionParams,
+    reach: &'a Arc<Reach>,
 }
 
 fn new_shared(stats: &Arc<HostStats>, params: &SessionParams, loss: &LossEstimator) -> Shared {
@@ -432,7 +435,7 @@ fn spawn_capture(
         pipe.params.session_id,
         (source.width(), source.height()),
     );
-    let monitors = MonitorSender::new(pipe.link.clone());
+    let monitors = MonitorSender::new(pipe.link.clone(), pipe.reach.clone());
     spawn_hot("capture", move || {
         let _guard = StopOnExit {
             running: &shared.running,
