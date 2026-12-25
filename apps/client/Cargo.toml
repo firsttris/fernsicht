@@ -57,6 +57,7 @@ fernsicht-proto.workspace = true
 fernsicht-secure.workspace = true
 fernsicht-render.workspace = true
 log.workspace = true
+socket2.workspace = true
 winit = { workspace = true, optional = true }
 raw-window-handle = { workspace = true, optional = true }
 

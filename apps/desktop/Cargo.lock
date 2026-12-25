@@ -1381,6 +1381,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "socket2",
  "ts-rs",
  "windows-sys 0.61.2",
 ]
