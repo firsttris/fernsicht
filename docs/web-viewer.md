@@ -25,8 +25,8 @@ network. The host serves the page itself.
   `fernsicht-host-agent unpair`; “Browser vergessen” on the page forgets
   the host in this browser only. How that is safe over plain HTTP:
   [security](security.md#the-web-viewer).
-- **Transport:** Video (AV1 if the browser and the host's graphics card
-  support it, otherwise H.264), audio and input are sent encrypted over
+- **Transport:** Video (AV1, HEVC or H.264: the best that the host's
+  graphics card and the browser do, [details](video.md#codecs)), audio and input are sent encrypted over
   WebRTC. Input takes two data channels: pointer moves an unordered one
   without retransmits (a lost move is not waited for, the next one
   replaces it), everything else a reliable, ordered one. Positions are
@@ -64,8 +64,13 @@ network. The host serves the page itself.
 - **Toolbar by keyboard:** Ctrl+Alt+T moves the keyboard into the toolbar,
   Esc gives it back to the host; Ctrl+Alt+F shows and hides the toolbar.
 - **What does not work:** Keys that the browser keeps for itself (for
-  example Ctrl+W) do not reach the host. Use the app for that. On the
-  iPhone there is no full screen for web pages.
+  example Ctrl+W) do not reach the host. Use the app for that.
+- **As an app on the phone:** iPhones have no full screen for web pages.
+  Add the page to the home screen (Safari: Share → “Add to Home Screen”)
+  and open it from there: then the browser's bars are gone. It keeps its
+  own memory, so tick “Diesen Browser merken” there once more. Chrome and
+  Edge install the page like an app, too, from their menu, but only over
+  [HTTPS without a warning](#https).
 
 ## HTTPS
 

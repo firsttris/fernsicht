@@ -336,6 +336,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("png") => "image/png",
         Some("ico") => "image/x-icon",
         Some("json") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }
@@ -443,6 +444,10 @@ mod tests {
         assert_eq!(
             content_type(Path::new("a.html")),
             "text/html; charset=utf-8"
+        );
+        assert_eq!(
+            content_type(Path::new("m.webmanifest")),
+            "application/manifest+json"
         );
         assert_eq!(content_type(Path::new("a")), "application/octet-stream");
         let _ = std::fs::remove_dir_all(&root);

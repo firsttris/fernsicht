@@ -56,6 +56,11 @@ const ENGLISH = {
     "The session could not start. The host's log has the details.",
   "Der Host antwortet nur unter seiner Adresse oder seinem Namen. Bitte die Seite darüber öffnen.":
     "The host answers only at its address or its name. Please open the page that way.",
+  "Dieser Browser zeigt HEVC nicht an. Ab jetzt nimmt Fernsicht hier ein anderes Format.":
+    "This browser does not show HEVC. From now on, Fernsicht uses another format here.",
+  "Den ganzen Bildschirm nutzen": "Use the whole screen",
+  "In Safari auf „Teilen“ und dann „Zum Home-Bildschirm“ tippen. Von dort geöffnet, hat Fernsicht den ganzen Bildschirm für sich. Diese App merkt sich den Host getrennt von Safari: „Diesen Browser merken“ dort noch einmal ankreuzen.":
+    "In Safari, tap “Share”, then “Add to Home Screen”. Opened from there, Fernsicht has the whole screen to itself. That app keeps its own memory apart from Safari's: tick “Remember this browser” there once more.",
   "Diese Anfrage kam nicht von der Seite des Hosts.":
     "This request did not come from the host's page.",
   "Der Host hat die Anfrage nicht verstanden. Bitte die Seite neu laden.":

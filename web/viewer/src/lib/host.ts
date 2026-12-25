@@ -13,6 +13,7 @@ import type { Info } from "./bindings/Info";
 import type { ToBrowser } from "./bindings/ToBrowser";
 import type { WebError } from "./bindings/WebError";
 import { type Remembered, browserName, isRemembered, prove, saveRemembered } from "./browser";
+import { chooseCodecs } from "./codecs";
 
 export type { FromBrowser, ToBrowser };
 
@@ -233,7 +234,7 @@ export async function connect(
 ): Promise<ConnectResult> {
   const pc = new RTCPeerConnection();
   const stream = new MediaStream();
-  pc.addTransceiver("video", { direction: "recvonly" });
+  const video = pc.addTransceiver("video", { direction: "recvonly" });
   pc.addTransceiver("audio", { direction: "recvonly" });
   // As little buffering as the browser allows: this is remote control,
   // not a film.
@@ -247,6 +248,7 @@ export async function connect(
   // Pointer moves: one lost on the network must not hold up the next.
   const moves = pc.createDataChannel("moves", { ordered: false, maxRetransmits: 0 });
   try {
+    await chooseCodecs(video);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     let r: Response;

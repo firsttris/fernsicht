@@ -35,6 +35,7 @@ import {
   parseToBrowser,
   summarize,
 } from "../lib/host";
+import { avoidHevc, showsNoHevc } from "../lib/codecs";
 import { useFullscreen } from "../lib/fullscreen";
 import { NO_PADS, padStep } from "../lib/gamepad";
 import {
@@ -62,6 +63,7 @@ export function LiveSessionPage({
   onEnd: () => void;
 }) {
   const [stats, setStats] = useState<SessionStats>();
+  const [noHevc, setNoHevc] = useState(false);
   const phase = useConnectionPhase(session);
   const [size, setSize] = useState({ width: session.width, height: session.height });
   const [fullscreen, setFullscreen] = useFullscreen();
@@ -99,6 +101,11 @@ export function LiveSessionPage({
         );
         previous = r.sample;
         setStats(r.stats);
+        if (showsNoHevc(host?.codec, r.sample)) {
+          avoidHevc();
+          setNoHevc(true);
+          session.close();
+        }
       });
     }, 1000);
     return () => {
@@ -107,10 +114,16 @@ export function LiveSessionPage({
     };
   }, [session]);
 
-  if (phase === "ended") {
+  if (phase === "ended" || noHevc) {
     return (
       <SessionEnded
-        title={t("Verbindung mit {name} beendet", { name: session.hostName })}
+        title={
+          noHevc
+            ? t(
+                "Dieser Browser zeigt HEVC nicht an. Ab jetzt nimmt Fernsicht hier ein anderes Format.",
+              )
+            : t("Verbindung mit {name} beendet", { name: session.hostName })
+        }
         action={t("Neu verbinden")}
         onAction={onEnd}
       />

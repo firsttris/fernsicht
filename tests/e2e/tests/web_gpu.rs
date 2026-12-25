@@ -1,7 +1,8 @@
 //! The web viewer with a real GPU encoder: a WebRTC peer plays a browser
-//! that offers AV1 and H.264, like Chrome and Firefox. The host must send
-//! AV1 where its GPU encodes it (RX 7800 XT) and H.264 where not (GTX
-//! 1080), and what arrives must decode. `FERNSICHT_GPU=amd|intel|nvidia`;
+//! that offers AV1 and H.264, like Chrome and Firefox, or HEVC and H.264,
+//! like Safari. The host must send AV1 where its GPU encodes it (RX 7800
+//! XT) and H.264 where not (GTX 1080), HEVC on both where it is offered,
+//! and what arrives must decode. `FERNSICHT_GPU=amd|intel|nvidia`;
 //! skips otherwise.
 #![cfg(any(feature = "vaapi", feature = "nvidia"))]
 
@@ -84,6 +85,22 @@ fn http(addr: SocketAddr, path: &str, body: &Value) -> (u16, Value) {
 #[test]
 fn the_browser_gets_the_best_codec_the_gpu_encodes() {
     let Some(gpu) = gpu() else { return };
+    // What Chrome and Firefox offer for video, in this order.
+    let offers = |c: RtcConfig| c.enable_av1(true).enable_h264(true);
+    let expected = gpu.expected;
+    plays(&gpu, offers, expected);
+}
+
+#[test]
+fn a_browser_with_hevc_gets_it() {
+    let Some(gpu) = gpu() else { return };
+    let offers = |c: RtcConfig| c.enable_h264(true).enable_h265(true);
+    plays(&gpu, offers, Codec::Hevc);
+}
+
+/// A session of a browser that `offers` codecs: the host sends `expected`,
+/// and it decodes.
+fn plays(gpu: &Gpu, offers: impl Fn(RtcConfig) -> RtcConfig, expected: Codec) {
     let _serial = exclusive();
     let sec = Arc::new(HostSecurity::new(
         Identity::generate(),
@@ -99,13 +116,8 @@ fn the_browser_gets_the_best_codec_the_gpu_encodes() {
     });
     let web = host.web_addr().expect("web server");
 
-    // What Chrome and Firefox offer for video, in this order.
-    let mut rtc = RtcConfig::new()
-        .clear_codecs()
-        .enable_opus(true, false)
-        .enable_av1(true)
-        .enable_h264(true)
-        .build(Instant::now());
+    let cfg = RtcConfig::new().clear_codecs().enable_opus(true, false);
+    let mut rtc = offers(cfg).build(Instant::now());
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let local = socket.local_addr().unwrap();
     rtc.add_local_candidate(Candidate::host(local, "udp").unwrap());
@@ -168,8 +180,9 @@ fn the_browser_gets_the_best_codec_the_gpu_encodes() {
     }
     host.stop();
 
-    let (want_rtc, label) = match gpu.expected {
+    let (want_rtc, label) = match expected {
         Codec::Av1 => (RtcCodec::Av1, "AV1"),
+        Codec::Hevc => (RtcCodec::H265, "HEVC"),
         _ => (RtcCodec::H264, "H.264"),
     };
     assert!(
@@ -181,7 +194,7 @@ fn the_browser_gets_the_best_codec_the_gpu_encodes() {
 
     // What the browser received decodes, from the first frame on (the
     // stream starts with a keyframe).
-    let mut dec = (gpu.decoder)(gpu.expected);
+    let mut dec = (gpu.decoder)(expected);
     let mut d = DecodedFrame::default();
     let mut decoded = 0;
     for (i, (_, data)) in frames.iter().enumerate() {

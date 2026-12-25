@@ -236,6 +236,20 @@ describe("Web-Viewer am Host", () => {
     });
   });
 
+  it("ends a session whose HEVC never shows, and asks for no more of it", async () => {
+    const { pc } = await connected();
+    const video = { type: "inbound-rtp", kind: "video", framesReceived: 200, framesDecoded: 0 };
+    pc.report.set("in", video);
+    const stats = { captureUs: 1, encodeUs: 1, fps: 60, bitrateBps: 1, width: 1, height: 1 };
+    act(() => pc.channel.receive(JSON.stringify({ type: "stats", ...stats, codec: "HEVC" })));
+    expect(
+      await screen.findByRole("heading", { name: /zeigt HEVC nicht an/ }, { timeout: 3000 }),
+    ).toBeVisible();
+    await waitFor(() => expect(pc.closed).toBe(true));
+    expect(localStorage.getItem("fernsicht.no-hevc")).toBe("1");
+    localStorage.removeItem("fernsicht.no-hevc");
+  });
+
   it("sends mouse and keyboard to the host", async () => {
     const { pc, screenEl } = await connected();
     const sent = () => pc.channel.sent;

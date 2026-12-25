@@ -63,7 +63,7 @@ struct RtcSession {
     shared: Arc<Shared>,
     input: Option<Box<dyn InputSink>>,
     connected: bool,
-    /// What the encoder makes: H.264 or AV1.
+    /// What the encoder makes: H.264, HEVC or AV1.
     codec: Codec,
     video: Option<(Mid, Pt)>,
     audio: Option<(Mid, Pt)>,
@@ -384,10 +384,15 @@ fn receive_thread(
 /// The payload type to send `codec` with. For H.264: High if the browser
 /// takes it, else any packetization-mode-1 H.264.
 fn pick_video(params: &[str0m::format::PayloadParams], codec: Codec) -> Option<Pt> {
-    if codec == Codec::Av1 {
+    let only = match codec {
+        Codec::Av1 => Some(RtcCodec::Av1),
+        Codec::Hevc => Some(RtcCodec::H265),
+        _ => None,
+    };
+    if let Some(only) = only {
         return params
             .iter()
-            .find(|p| p.spec().codec == RtcCodec::Av1)
+            .find(|p| p.spec().codec == only)
             .map(|p| p.pt());
     }
     let h264 = |p: &&str0m::format::PayloadParams| {
