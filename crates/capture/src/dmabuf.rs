@@ -152,8 +152,11 @@ pub struct BufferIdentity {
 mod tests {
     use super::*;
 
+    /// Any open file will do.
+    const NOTHING: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
     fn fd() -> Arc<Handle> {
-        Arc::new(std::fs::File::open("/dev/null").unwrap().into())
+        Arc::new(std::fs::File::open(NOTHING).unwrap().into())
     }
 
     fn image() -> DmaBuf {
