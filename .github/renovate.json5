@@ -138,7 +138,9 @@
       ],
       schedule: ["at any time"],
       automerge: false,
-      dependencyDashboardApproval: false,
+      // The next Fedora's image is there half a year before the release, and RPM Fusion does not
+      // fit it yet: on request in the dashboard, once Bazzite is on it.
+      dependencyDashboardApproval: true,
     },
     {
       // Bun: packageManager in package.json and the dev image's (dev/Containerfile, COPY --from
