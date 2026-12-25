@@ -24,6 +24,7 @@ pub mod files;
 mod hosts;
 mod hud;
 mod input;
+mod microphone;
 mod monitors;
 mod network;
 mod present;
@@ -43,6 +44,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use crossbeam_channel::{Receiver, Sender, bounded};
+use fernsicht_audio::stream;
 use fernsicht_core::latency::Stage;
 use fernsicht_core::thread::{make_current_hot, spawn_hot};
 pub use fernsicht_input::{InputEvent, buttons};
@@ -50,16 +52,17 @@ use fernsicht_render::overlay::StreamInfo;
 use fernsicht_render::{HeadlessPresenter, Presenter};
 pub use fernsicht_secure::{Identity, Peer, PublicKey, Trusted};
 
-use crate::audio::{AudioPacket, audio_loop};
+use crate::audio::audio_sink;
 use crate::network::{NetOutcome, Pipe, ReceivedFrame};
 use crate::present::{Hw, PresentResult, WindowShare, present_loop};
 
 pub use config::{
-    AudioOutput, ClientConfig, ClientSecurity, CodecChoice, DecoderChoice, OverlayOutput,
-    offered_codecs,
+    AudioOutput, ClientConfig, ClientSecurity, CodecChoice, DecoderChoice, MicrophoneInput,
+    OverlayOutput, offered_codecs,
 };
 pub use cursor::{LocalPointer, PointerShare, system_cursor};
 pub use failure::{Failure, FailureCode, failure_of};
+pub use fernsicht_audio::stream::AudioSummary;
 pub use hosts::{
     DEFAULT_PORT, PAIR_TIMEOUT, default_state_dir, find_host, is_address, is_tailnet_address,
     known_addresses, pair, printable, reject_text, remember_address, with_default_port,
@@ -71,7 +74,7 @@ pub use input::{
 };
 pub use monitors::{Monitor, MonitorControl, MonitorList, MonitorRequest, parse_monitor_command};
 pub use present::{AppLine, AppStats};
-pub use summary::{AudioSummary, RunSummary};
+pub use summary::RunSummary;
 
 /// Completed frames waiting for the decoder.
 const DECODE_QUEUE: usize = 4;
@@ -128,13 +131,13 @@ pub fn run_with(
     // Receives the picture and sends the input.
     make_current_hot("network");
     // Sound plays on its own thread, paced by the sound card.
-    let (audio_tx, audio_rx) = bounded::<AudioPacket>(64);
+    let (audio_tx, audio_rx) = bounded::<stream::AudioPacket>(64);
     let audio = match cfg.audio.clone() {
         AudioOutput::Off => None,
         out => {
             let muted = cfg.muted.clone();
             Some(spawn_hot("audio", move || {
-                audio_loop(&audio_rx, &out, &muted)
+                stream::play(&audio_rx, || audio_sink(&out), &muted)
             })?)
         }
     };

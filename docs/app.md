@@ -88,7 +88,7 @@ combinations for itself:
 | Ctrl+Alt+Shift+Q | end the session |
 
 The window has a toolbar of its own, drawn over the picture: Gaming, the host's next monitor
-(“Bildschirm 1/2”, with two or more), sound, the latency panel (“Latenz”), fullscreen and “Trennen”
+(“Bildschirm 1/2”, with two or more), sound, the microphone (“Mikrofon”), the latency panel (“Latenz”), fullscreen and “Trennen”
 (disconnect). It opens in two ways:
 
 - **Ctrl+Alt+Shift+T:** the toolbar has the keyboard until it closes: ← / → or Tab choose, Enter
@@ -183,6 +183,16 @@ COSMIC. GNOME does not offer it, and then there is no shared clipboard. Only ses
 control the host share it; a view-only session does not. In the browser it works a little
 differently ([web viewer](web-viewer.md#clipboard-and-files)). `--no-clipboard` (client
 and host) turns it off.
+
+### Microphone
+
+Programs on the host can hear this computer's microphone: for a call there, or voice chat in a game.
+It is off until you switch it on, with “Mikrofon” in the window's toolbar, or for every session in the
+settings. Only while it is on does Fernsicht open the microphone, and the desktop shows it as in use.
+On the host it is a microphone called “Fernsicht Microphone”, from the first sound to the end of the
+session; choose it in the program, unless the host has no other. That takes PipeWire on the host. Use
+headphones: the host's sound from your speakers would go back. A view-only session and the web viewer
+have none; `--no-microphone` on the host refuses it.
 
 ### Files
 

@@ -52,6 +52,11 @@ pub struct ClientConfig {
     pub audio: AudioOutput,
     /// Sound muted (silence is played instead, so the timing stays).
     pub muted: Arc<AtomicBool>,
+    /// The microphone the host may hear, while `talking`. Off by default
+    /// here; the program offers the desktop's.
+    pub microphone: MicrophoneInput,
+    /// The microphone is switched on.
+    pub talking: Arc<AtomicBool>,
     /// The host's monitors as it reports them, and switches asked for.
     pub monitors: Arc<MonitorControl>,
     /// What the window shows over the picture.
@@ -100,6 +105,8 @@ impl Default for ClientConfig {
             input: None,
             audio: AudioOutput::Off,
             muted: Arc::default(),
+            microphone: MicrophoneInput::Off,
+            talking: Arc::default(),
             monitors: Arc::default(),
             hud: Arc::default(),
             gaming: Arc::default(),
@@ -111,6 +118,17 @@ impl Default for ClientConfig {
             downloads: fernsicht_files::place::Folder::Off,
         }
     }
+}
+
+/// What the host hears as this computer's microphone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MicrophoneInput {
+    #[default]
+    Off,
+    /// The desktop's microphone (PipeWire/PulseAudio).
+    Default,
+    /// A 440 Hz test tone.
+    Tone,
 }
 
 /// How the overlay is printed.

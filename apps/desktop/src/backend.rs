@@ -67,6 +67,9 @@ pub struct StreamSettings {
     /// After a loss, keep the picture going (intra refresh, NVIDIA hosts)
     /// instead of waiting for a keyframe.
     pub smooth: bool,
+    /// Start with this computer's microphone on (programs on the host hear
+    /// it).
+    pub microphone: bool,
     /// End another device's session with the host.
     pub take_over: bool,
     /// What the video window speaks; the system's language if left out.
@@ -126,6 +129,9 @@ impl StreamSettings {
         }
         if self.smooth {
             a.push("--smooth".into());
+        }
+        if self.microphone {
+            a.push("--microphone".into());
         }
         if self.take_over {
             a.push("--take-over".into());
@@ -759,6 +765,7 @@ mod tests {
             gaming: true,
             codec: CodecSetting::Hevc,
             smooth: true,
+            microphone: true,
             take_over: true,
             language: Some(LanguageSetting::En),
         };
@@ -777,6 +784,7 @@ mod tests {
                 "hevc",
                 "--gaming",
                 "--smooth",
+                "--microphone",
                 "--take-over",
                 "--language",
                 "en"

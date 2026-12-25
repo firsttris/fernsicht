@@ -1,5 +1,6 @@
 //! What a session reports when it ends.
 
+use fernsicht_audio::stream::AudioSummary;
 use fernsicht_core::latency::{Stage, Summary};
 use fernsicht_net::ReceiverStats;
 use fernsicht_proto::Codec;
@@ -37,19 +38,6 @@ pub struct RunSummary {
     pub cursor_positions: u64,
     pub cursor_shapes: u64,
     pub audio: AudioSummary,
-}
-
-/// How the sound went.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct AudioSummary {
-    /// 5 ms frames played from what arrived.
-    pub played: u64,
-    /// Frames lost and bridged by the decoder.
-    pub concealed: u64,
-    /// Frames dropped to keep the delay down.
-    pub dropped: u64,
-    /// From the host's speakers to ours, average (µs).
-    pub delay_us: u64,
 }
 
 impl RunSummary {

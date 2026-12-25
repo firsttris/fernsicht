@@ -174,8 +174,8 @@ impl FileShare {
     }
 }
 
-/// The session's way to the host for files, which wait behind everything
-/// else on Wi-Fi.
+/// The session's way to the host for other threads than the network's:
+/// files, which wait behind everything else on Wi-Fi, and the microphone.
 #[derive(Clone)]
 pub(crate) struct FileLink {
     pub(crate) socket: Arc<UdpSocket>,
@@ -185,11 +185,15 @@ pub(crate) struct FileLink {
 
 impl FileLink {
     pub(crate) fn send(&self, packet: &[u8]) {
+        self.send_as(packet, Dscp::Background);
+    }
+
+    pub(crate) fn send_as(&self, packet: &[u8], dscp: Dscp) {
         let Ok(host) = self.socket.peer_addr() else {
             return;
         };
         // What does not go out is sent again like a lost packet.
-        let send = |p: &[u8]| drop(send_marked(&self.socket, host, p, Dscp::Background));
+        let send = |p: &[u8]| drop(send_marked(&self.socket, host, p, dscp));
         let Some(crypto) = &self.crypto else {
             return send(packet);
         };

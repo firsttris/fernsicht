@@ -150,6 +150,9 @@ const ENGLISH = {
     "When packets get lost over Wi-Fi, the picture normally waits a moment for a fresh full frame and is sharp again at once. “Smooth” lets it go on; smeared parts heal in about half a second, and the bitrate does not jump. Works with hosts that have NVIDIA graphics.",
   Scharf: "Sharp",
   Flüssig: "Smooth",
+  Mikrofon: "Microphone",
+  "Programme auf dem Host hören das Mikrofon dieses Rechners, von Beginn der Sitzung an. In der Leiste des Videofensters lässt es sich jederzeit an- und ausschalten.":
+    "Programs on the host hear this computer's microphone from the start of the session. The toolbar of the video window switches it on and off at any time.",
   "Auf Standard zurücksetzen": "Reset to defaults",
   "Grafikkarte während Sitzungen hochtakten": "Raise the graphics card's clocks during sessions",
   "Zwischen zwei Bildern taktet die Grafikkarte herunter, und das nächste Bild braucht zum Kodieren länger. Während eine Sitzung läuft, hält der Host sie deshalb auf vollem Takt und stellt danach alles zurück. Kostet nur in Sitzungen mehr Strom. Gilt für AMD und Intel.":

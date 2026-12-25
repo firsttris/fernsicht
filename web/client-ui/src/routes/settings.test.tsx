@@ -27,6 +27,7 @@ describe("Einstellungen", () => {
     await user.click(screen.getByRole("radio", { name: "50" }));
     await user.click(group("Videoformat").getByRole("radio", { name: "H.264" }));
     await user.click(screen.getByRole("radio", { name: "Flüssig" }));
+    await user.click(screen.getByRole("switch", { name: "Mikrofon" }));
     expect(loadSettings()).toEqual({
       width: 1280,
       height: 720,
@@ -34,6 +35,7 @@ describe("Einstellungen", () => {
       bitrateMbit: 50,
       codec: "h264",
       smooth: true,
+      microphone: true,
     });
     await user.click(screen.getByRole("radio", { name: "Wie der Host" }));
     expect(loadSettings()).toMatchObject({ width: 0, height: 0 });

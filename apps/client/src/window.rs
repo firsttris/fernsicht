@@ -127,6 +127,7 @@ struct App {
     redraw: bool,
     hud: Arc<fernsicht_client::HudShare>,
     muted: Arc<AtomicBool>,
+    talking: Arc<AtomicBool>,
     stats: Option<overlay::Stats>,
     /// The host is not there; the client tries to get it back.
     away: bool,
@@ -649,7 +650,7 @@ pub fn run(
     cfg.input = input.clone();
     let monitors = cfg.monitors.clone();
     let pointer = cfg.pointer.clone();
-    let (hud, muted) = (cfg.hud.clone(), cfg.muted.clone());
+    let (hud, muted, talking) = (cfg.hud.clone(), cfg.muted.clone(), cfg.talking.clone());
     let tearing = cfg.gaming.clone();
     tearing.store(options.gaming, Ordering::Relaxed);
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
@@ -735,6 +736,7 @@ pub fn run(
         redraw: true,
         hud,
         muted,
+        talking,
         stats: None,
         away: false,
         connecting: true,

@@ -77,6 +77,9 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
   session never does, and `--no-clipboard` turns it off. It travels inside the session's sealed
   packets, to a browser inside WebRTC's encryption. A page reads the browser's clipboard only when the
   user pastes or asks for it.
+- **The microphone** of a client is heard on the host only from a session that may control the desktop,
+  and only while the user at the client has it switched on (off at first). The host has no way to ask
+  for it. `--no-microphone` on the host refuses it.
 - **Files** are taken only from a session that may control the desktop. Of the name only the last part
   counts, without control or direction characters and leading dots; nothing that exists is replaced
   (“a (1).pdf”), and a file cut off is deleted. The root service writes them as the desktop's user: the

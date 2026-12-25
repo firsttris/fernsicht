@@ -7,9 +7,9 @@ use clap::Parser;
 use fernsicht_client::discover::{broadcast_targets, discover, paired_targets};
 use fernsicht_client::{
     AppLine, AudioOutput, ClientConfig, ClientSecurity, CodecChoice, DEFAULT_PORT, DecoderChoice,
-    Failure, FailureCode, Identity, OverlayOutput, Peer, RunSummary, Trusted, default_state_dir,
-    failure_of, find_host, known_addresses, pair, printable, remember_address, run, wake,
-    with_default_port,
+    Failure, FailureCode, Identity, MicrophoneInput, OverlayOutput, Peer, RunSummary, Trusted,
+    default_state_dir, failure_of, find_host, known_addresses, pair, printable, remember_address,
+    run, wake, with_default_port,
 };
 use fernsicht_core::Language;
 use fernsicht_render::overlay;
@@ -76,6 +76,10 @@ struct Args {
     /// Do not play the host's sound.
     #[arg(long)]
     no_audio: bool,
+    /// Start with this machine's microphone switched on: programs on the
+    /// host can hear it. The window's toolbar switches it either way.
+    #[arg(long)]
+    microphone: bool,
     /// Only watch: send no mouse or keyboard input (the host also needs
     /// --input to accept it).
     #[arg(long)]
@@ -478,6 +482,8 @@ fn session_config(args: &Args, wanted: &str, host: &Peer, identity: Identity) ->
         } else {
             AudioOutput::Speakers
         },
+        microphone: MicrophoneInput::Default,
+        talking: Arc::new(AtomicBool::new(args.microphone)),
         ..ClientConfig::default()
     }
 }

@@ -31,6 +31,7 @@ fernsicht-host-agent disconnect  # end the running session (a device's or a brow
 | `--kms-connector` | first active display | the monitor a session starts with, e.g. `DP-1`; switching during the session is possible |
 | `--audio` | `desktop` with KMS, `off` with the test pattern | `desktop` (what this computer plays), `tone` (440 Hz test tone), `off` |
 | `--input` | off | accept mouse, keyboard and gamepads from paired clients (virtual devices through `/dev/uinput`); with it the desktop's clipboard is shared |
+| `--no-microphone` | | take no sound from the clients' microphones (it appears as a microphone on the host, only with `--input`) |
 | `--no-clipboard` | | do not share the desktop's clipboard with clients |
 | `--no-files` | | take no files from clients (they go to the desktop user's download folder, only with `--input`) |
 | `--pair` | | open pairing for 5 minutes at start and show the PIN |
@@ -72,6 +73,7 @@ given).
 | `--render-node` | `/dev/dri/renderD128` | GPU render node for VAAPI |
 | `--gaming` | | gaming mode: a click captures the pointer, which then moves relatively |
 | `--view-only` | | send no mouse or keyboard input |
+| `--microphone` | off | start with this machine's microphone switched on: programs on the host hear it ([microphone](app.md#microphone)) |
 | `--no-audio` | | do not play the host's sound |
 | `--no-gamepad` | | leave this machine's gamepads out |
 | `--no-clipboard` | | do not share this machine's clipboard with the host |

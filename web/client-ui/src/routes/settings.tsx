@@ -194,6 +194,18 @@ function PictureSettings() {
             ]}
           />
         </Setting>
+        <Setting
+          title={t("Mikrofon")}
+          hint={t(
+            "Programme auf dem Host hören das Mikrofon dieses Rechners, von Beginn der Sitzung an. In der Leiste des Videofensters lässt es sich jederzeit an- und ausschalten.",
+          )}
+        >
+          <Switch
+            aria-label={t("Mikrofon")}
+            checked={s.microphone}
+            onChange={(e) => update({ ...s, microphone: e.target.checked })}
+          />
+        </Setting>
       </section>
       <div>
         <Button

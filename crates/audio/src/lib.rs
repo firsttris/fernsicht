@@ -1,4 +1,5 @@
-//! Audio streaming: what the host plays, to the client's speakers.
+//! Audio streaming: what the host plays, to the client's speakers, and the
+//! client's microphone to the host's programs.
 //!
 //! - [`pulse`]: capture of the default output's monitor and playback,
 //!   through PipeWire's PulseAudio interface.
@@ -6,6 +7,7 @@
 //!   quantum in the server instead of pipewire-pulse's four.
 //! - [`opus`]: Opus, 48 kHz stereo, 5 ms frames, low-delay mode.
 //! - [`jitter`]: the client's jitter buffer.
+//! - [`stream`]: from a source to packets and from packets to an output.
 //! - [`Tone`]: a test source (a sine), paced like real capture.
 //!
 //! The libraries (libopus, libpulse-simple) are loaded at runtime: builds
@@ -16,6 +18,7 @@ pub mod jitter;
 pub mod opus;
 pub mod pipewire;
 pub mod pulse;
+pub mod stream;
 
 use std::time::{Duration, Instant};
 

@@ -51,7 +51,7 @@ pub use backends::{
 };
 pub use config::{
     AudioKind, CaptureKind, EncoderKind, HostConfig, HostDescription, HostSettings, InputKind,
-    SessionParams,
+    MicrophoneKind, SessionParams,
 };
 pub use security::{HostSecurity, PAIRING_ATTEMPTS, PAIRING_ATTEMPTS_TOTAL, PAIRING_OPEN_FOR};
 pub use shared::HostStats;

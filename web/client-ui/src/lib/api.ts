@@ -125,6 +125,7 @@ export const DEFAULT_SETTINGS: StreamSettings = {
   bitrateMbit: 0,
   codec: "auto",
   smooth: false,
+  microphone: false,
 };
 const SETTINGS_KEY = "fernsicht.settings";
 

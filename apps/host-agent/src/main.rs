@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicBool;
 use clap::Parser;
 use fernsicht_host_agent::{
     AudioKind, CaptureKind, EncoderKind, HostAgent, HostConfig, HostDescription, HostSecurity,
-    InputKind, PAIRING_OPEN_FOR,
+    InputKind, MicrophoneKind, PAIRING_OPEN_FOR,
 };
 
 /// Fernsicht host: streams this computer's screen to paired clients.
@@ -71,6 +71,10 @@ struct Args {
     /// through /dev/uinput).
     #[arg(long)]
     input: bool,
+    /// Take no sound from the microphones of clients that control the
+    /// desktop (it appears here as a microphone of its own).
+    #[arg(long)]
+    no_microphone: bool,
     /// Do not share the desktop's clipboard with clients that control it.
     #[arg(long)]
     no_clipboard: bool,
@@ -332,6 +336,11 @@ fn main() -> anyhow::Result<()> {
             InputKind::Uinput
         } else {
             InputKind::Off
+        },
+        microphone: if args.no_microphone {
+            MicrophoneKind::Off
+        } else {
+            MicrophoneKind::Desktop
         },
         clipboard: if args.no_clipboard {
             fernsicht_clipboard::Place::Off

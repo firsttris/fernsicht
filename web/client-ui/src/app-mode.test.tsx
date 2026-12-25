@@ -268,6 +268,7 @@ describe("Desktop-App", () => {
             bitrateMbit: 0,
             codec: "auto",
             smooth: false,
+            microphone: false,
             gaming: true,
             takeOver: false,
             language: "de",
@@ -415,6 +416,7 @@ describe("Desktop-App", () => {
     await user.click(screen.getByRole("radio", { name: "20" }));
     await user.click(screen.getByRole("radio", { name: "HEVC" }));
     await user.click(screen.getByRole("radio", { name: "Flüssig" }));
+    await user.click(screen.getByRole("switch", { name: "Mikrofon" }));
     await user.click(screen.getByRole("link", { name: "Geräte" }));
     const card = (await screen.findByText("zentrale")).closest("article")!;
     await user.click(within(card).getByRole("button", { name: "Desktop" }));
@@ -431,6 +433,7 @@ describe("Desktop-App", () => {
               bitrateMbit: 20,
               codec: "hevc",
               smooth: true,
+              microphone: true,
               gaming: false,
               takeOver: false,
               language: "de",
