@@ -13,15 +13,15 @@ async function page(options) {
   return ctx.newPage();
 }
 
-const desktop = await page({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 });
+const desktop = await page({ viewport: { width: 1200, height: 750 }, deviceScaleFactor: 1.8 });
 const shot = async (p, name, opts = {}) => {
   await p.waitForTimeout(opts.wait ?? 1200);
   await p.screenshot({ path: `${OUT}/screenshot-${name}.png`, fullPage: !!opts.full });
   console.log("shot", name);
 };
 
-// The demo session has no stream; for the pictures, the remote screen shows
-// a desktop (this app's device list, taken first).
+// The demo session has no stream, only a small box in its place; for the
+// pictures a desktop (remote-desktop.html) fills the window as the video does.
 const fillVideo = (p, png) =>
   p.evaluate(
     (src) => {
@@ -34,15 +34,18 @@ const fillVideo = (p, png) =>
         padding: "0",
         border: "0",
         overflow: "hidden",
-        borderRadius: "6px",
-        aspectRatio: "16 / 10",
+        borderRadius: "0",
+        width: "100%",
+        height: "100%",
+        maxWidth: "none",
+        aspectRatio: "auto",
       });
       const img = document.createElement("img");
       Object.assign(img, { src, alt: "" });
       Object.assign(img.style, {
         width: "100%",
         height: "100%",
-        objectFit: "cover",
+        objectFit: "contain",
         display: "block",
       });
       box.append(img);
@@ -50,11 +53,14 @@ const fillVideo = (p, png) =>
     `data:image/png;base64,${png.toString("base64")}`,
   );
 
+const remote = await page({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 });
+await remote.goto(new URL("remote-desktop.html", import.meta.url).href);
+const remoteDesktop = await remote.screenshot();
+
 // The app: devices in the LAN, a session with the latency overlay, settings.
 await desktop.goto(`${CLIENT}/devices`);
 await desktop.getByRole("article").first().waitFor();
 await shot(desktop, "devices");
-const remoteDesktop = await desktop.screenshot();
 await desktop.getByRole("button", { name: "Verbinden" }).click();
 await desktop.keyboard.type("214776390");
 await shot(desktop, "connect", { wait: 500 });
@@ -102,7 +108,7 @@ const card = (
     <p style="font-size:26px;line-height:1.35;color:#d4d4d8;margin:24px 0 0">Low-latency remote desktop and game streaming for Linux.</p>
     <p style="font-size:18px;line-height:1.5;color:#a1a1aa;margin:16px 0 0">Self-hosted · Rust · Vulkan · VAAPI &amp; NVENC · AV1 / HEVC / H.264 · ~10&nbsp;ms in the LAN</p>
   </div>
-  <img src="data:image/png;base64,${session}" style="height:${Math.round(height * 0.78)}px;border-radius:14px;border:1px solid #3f3f46;box-shadow:0 20px 60px rgba(0,0,0,.6)">
+  <img src="data:image/png;base64,${session}" style="flex:1 1 0;min-width:0;max-height:${Math.round(height * 0.78)}px;object-fit:cover;object-position:top;border-radius:14px;border:1px solid #3f3f46;box-shadow:0 20px 60px rgba(0,0,0,.6)">
 </body></html>`;
 await art.setContent(card(1280, 640, true));
 await art.waitForTimeout(300);
