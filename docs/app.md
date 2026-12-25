@@ -54,7 +54,7 @@ Once per pair of devices:
 
 1. On the computer to control: “Dieser Rechner” → “Gerät koppeln” (pair a device). It shows a
    6-digit PIN for 5 minutes (“PIN für das neue Gerät”). On a host without the app:
-   `fernsicht-host-agent pair`.
+   `fernsicht-host-agent pair`. Once the device has paired, the app names it there.
 2. On the other computer: the host shows “Kopplung offen”; click “Koppeln” (pair) and enter the PIN.
 
 From then on the two know each other's keys and every session is encrypted. Three wrong PINs close

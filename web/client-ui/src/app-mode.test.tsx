@@ -521,6 +521,12 @@ describe("Desktop-App", () => {
     expect(screen.getByText("gilt noch 5:00")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(61_000));
     expect(screen.getByText("gilt noch 3:59")).toBeInTheDocument();
+    // Still there after a look at the settings.
+    await user.click(screen.getByRole("link", { name: "Einstellungen" }));
+    await screen.findByRole("heading", { level: 1, name: "Einstellungen" });
+    await user.click(screen.getByRole("link", { name: "Geräte" }));
+    expect(await screen.findByText("482 913")).toBeInTheDocument();
+    expect(screen.queryByText(/ist jetzt gekoppelt/)).not.toBeInTheDocument();
     // Paired: the host closed pairing, the PIN goes away.
     backend.thisMachine = {
       name: "zentrale",
@@ -543,6 +549,7 @@ describe("Desktop-App", () => {
       }),
     ).toBeInTheDocument();
     expect(screen.queryByText("482 913")).not.toBeInTheDocument();
+    expect(screen.getByText("„sofa“ ist jetzt gekoppelt.")).toBeInTheDocument();
   });
 
   it("shares this computer from the AppImage and stops sharing", async () => {
