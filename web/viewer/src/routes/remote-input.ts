@@ -1,0 +1,179 @@
+/** Mouse, keyboard, touch and gamepads of the page, sent to the host. */
+import type { SessionMode } from "@fernsicht/ui";
+import { type RefObject, useEffect, useRef } from "react";
+
+import { NO_PADS, padStep } from "../lib/gamepad";
+import type { LiveSession } from "../lib/host";
+import {
+  NO_WHEEL_REST,
+  contentRect,
+  linuxButton,
+  lockPointer,
+  toAbsolute,
+  wheelStep,
+} from "../lib/input";
+import { keysGoToHost, linuxKeyCode } from "../lib/keys";
+import { type TouchMode, type Zoom, createTouchController } from "../lib/touch";
+
+/** Gamepads: polled once per frame (the API has no events for changes).
+ * Some browsers keep them from plain-http pages; then there are none. */
+export function useGamepads(session: LiveSession) {
+  useEffect(() => {
+    let state = NO_PADS;
+    let frame = 0;
+    const poll = () => {
+      let pads: (Gamepad | null)[] = [];
+      try {
+        pads = navigator.getGamepads?.() ?? [];
+      } catch {
+        // Not allowed here.
+      }
+      const step = padStep(state, pads);
+      state = step.pads;
+      for (const msg of step.messages) session.send(msg);
+      frame = requestAnimationFrame(poll);
+    };
+    frame = requestAnimationFrame(poll);
+    return () => cancelAnimationFrame(frame);
+  }, [session]);
+}
+
+/** Mouse, touch and keyboard. */
+export function useRemoteInput(
+  session: LiveSession,
+  mode: SessionMode,
+  box: RefObject<HTMLDivElement | null>,
+  zoomed: RefObject<HTMLDivElement | null>,
+  video: RefObject<HTMLVideoElement | null>,
+  touchView: { touchMode: TouchMode; zoom: Zoom; onZoom: (z: Zoom) => void },
+) {
+  // The latest values for the input handlers, without re-registering them.
+  const live = useRef(touchView);
+  live.current = touchView;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let wheelRest = NO_WHEEL_REST;
+    // The picture as it is shown now, zoom included.
+    const picture = () => {
+      const r = (zoomed.current ?? el).getBoundingClientRect();
+      const v = video.current;
+      return contentRect(r, v?.videoWidth ?? 0, v?.videoHeight ?? 0);
+    };
+    const touch = createTouchController(
+      // Games want relative motion: the finger is a touchpad there.
+      () => (mode === "gaming" ? "trackpad" : live.current.touchMode),
+      (x, y) => {
+        const r = el.getBoundingClientRect();
+        return toAbsolute(x + r.left, y + r.top, picture());
+      },
+      (a) => (a.kind === "send" ? session.send(a.msg) : live.current.onZoom(a.zoom)),
+      () => el.getBoundingClientRect(),
+    );
+    touch.syncZoom(live.current.zoom);
+    const isTouch = (e: PointerEvent) => e.pointerType === "touch" || e.pointerType === "pen";
+    const local = (e: PointerEvent): [number, number] => {
+      const r = el.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+    const ticker = setInterval(() => touch.tick(performance.now()), 100);
+    const locked = () => document.pointerLockElement === el;
+    const onMove = (e: PointerEvent) => {
+      if (isTouch(e)) {
+        touch.syncZoom(live.current.zoom);
+        touch.move(e.pointerId, ...local(e), performance.now());
+        return;
+      }
+      if (locked()) {
+        session.move({ t: "r", dx: e.movementX, dy: e.movementY });
+      } else if (mode === "desktop") {
+        session.move({ t: "m", ...toAbsolute(e.clientX, e.clientY, picture()) });
+      }
+    };
+    const onButton = (e: PointerEvent) => {
+      if (isTouch(e)) {
+        e.preventDefault();
+        touch.syncZoom(live.current.zoom);
+        if (e.type === "pointerdown") touch.down(e.pointerId, ...local(e), performance.now());
+        else touch.up(e.pointerId, ...local(e), performance.now());
+        return;
+      }
+      const code = linuxButton(e.button);
+      if (code === undefined) return;
+      e.preventDefault();
+      const down = e.type === "pointerdown";
+      if (mode === "gaming" && !locked()) {
+        // The click that captures the pointer stays here; a release still
+        // goes on (the button may be down on the host since before Esc let
+        // the pointer go; releasing a button that is up does nothing).
+        if (down) {
+          void lockPointer(el);
+          return;
+        }
+        session.send({ t: "b", c: code, p: false });
+        return;
+      }
+      // The release comes here even when the mouse is let go over the
+      // toolbar (dragging a window up to the top of the screen).
+      if (down) el.setPointerCapture?.(e.pointerId);
+      if (mode === "desktop")
+        session.send({ t: "m", ...toAbsolute(e.clientX, e.clientY, picture()) });
+      session.send({ t: "b", c: code, p: e.type === "pointerdown" });
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const step = wheelStep(wheelRest, e);
+      wheelRest = step.rest;
+      const { dx, dy } = step;
+      if (dx || dy) session.send({ t: "w", dx, dy });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      // The session's own controls keep their keys.
+      if (session.viewOnly || !keysGoToHost(e.target)) return;
+      // Strg+Alt+F shows and hides the toolbar, Strg+Alt+T goes into it.
+      if (e.ctrlKey && e.altKey && (e.code === "KeyF" || e.code === "KeyT")) return;
+      const code = linuxKeyCode(e.code);
+      if (code === undefined) return;
+      e.preventDefault();
+      if (!e.repeat) session.send({ t: "k", c: code, p: e.type === "keydown" });
+    };
+    const release = () => session.send({ t: "release" });
+    const noMenu = (e: Event) => e.preventDefault();
+    const onCancel = (e: PointerEvent) => touch.cancel(e.pointerId);
+    // Raw updates come the moment the system reports a move, not with the
+    // next frame (Chrome, secure pages only). Where they come, moves are
+    // taken from them alone.
+    let raw = false;
+    const onRaw = (e: Event) => {
+      raw = true;
+      onMove(e as PointerEvent);
+    };
+    const onFrameMove = (e: PointerEvent) => {
+      if (!raw) onMove(e);
+    };
+    el.addEventListener("pointerrawupdate", onRaw);
+    el.addEventListener("pointermove", onFrameMove);
+    el.addEventListener("pointerdown", onButton);
+    el.addEventListener("pointerup", onButton);
+    el.addEventListener("pointercancel", onCancel);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("contextmenu", noMenu);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", release);
+    return () => {
+      clearInterval(ticker);
+      el.removeEventListener("pointercancel", onCancel);
+      el.removeEventListener("pointerrawupdate", onRaw);
+      el.removeEventListener("pointermove", onFrameMove);
+      el.removeEventListener("pointerdown", onButton);
+      el.removeEventListener("pointerup", onButton);
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("contextmenu", noMenu);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", release);
+      release();
+    };
+  }, [session, mode, box, zoomed, video]);
+}
