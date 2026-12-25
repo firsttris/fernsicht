@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use fernsicht_net::ReceiverStats;
-use fernsicht_proto::{Codec, CodecSet, InputHeader, MAX_DATAGRAM, Packet};
+use fernsicht_proto::{Codec, CodecSet, InputHeader, MAX_DATAGRAM, Packet, PadAxis, PadModel};
 use fernsicht_render::overlay::StreamInfo;
 
 use super::*;
@@ -25,7 +25,13 @@ use crate::present::{AppLine, AppStats, timings};
 #[test]
 fn gamepads_follow_the_focus() {
     let input = Arc::new(InputHandle::default());
-    input.set_stream((100, 100));
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.connect(socket.local_addr().unwrap()).unwrap();
+    let link = InputLink {
+        socket: Arc::new(socket),
+        session_id: 7,
+        crypto: None,
+    };
     let focused = Arc::new(AtomicBool::new(false));
     let mut send = pad_events_while_focused(input.clone(), focused.clone());
     let a = |pressed| InputEvent::PadButton {
@@ -33,12 +39,34 @@ fn gamepads_follow_the_focus() {
         code: 0x130,
         pressed,
     };
+    let model = InputEvent::PadModel {
+        pad: 0,
+        model: PadModel::DualSense,
+    };
+    let stick = |value| InputEvent::PadAxis {
+        pad: 0,
+        axis: PadAxis::LeftX,
+        value,
+    };
+    // Said before the window has the focus, and before the session.
+    send(model);
+    input.connect(Some(link.clone()));
     send(a(true));
-    assert!(input.queue.lock().unwrap().due(Instant::now()).is_none());
+    send(stick(900));
+    let later = Instant::now() + Duration::from_secs(1);
+    let events = |input: &InputHandle| -> Vec<InputEvent> {
+        let mut q = input.queue.lock().unwrap();
+        let all = q.due(later).unwrap_or_default();
+        all.iter().map(|(_, e)| *e).collect()
+    };
+    assert_eq!(events(&input), [model]);
     focused.store(true, Ordering::Release);
     send(a(true));
-    let mut q = input.queue.lock().unwrap();
-    assert_eq!(q.due(Instant::now()).unwrap(), [(1, a(true))]);
+    assert_eq!(events(&input), [model, stick(900), a(true)]);
+    // The next session's host does not know the pad.
+    input.lost();
+    input.connect(Some(link));
+    assert_eq!(events(&input), [model]);
 }
 
 #[test]
@@ -330,28 +358,25 @@ fn input_goes_out_the_moment_it_is_pushed() {
         code: 30,
         pressed: true,
     };
-    // Before the session: queued, nothing sent.
+    // Before the session: nothing sent, now or later.
     input.push(key);
     let mut buf = [0u8; MAX_DATAGRAM];
     host.set_nonblocking(true).unwrap();
     assert!(host.recv(&mut buf).is_err());
     host.set_nonblocking(false).unwrap();
-    // With the session: the next event goes at once, with the waiting one.
+    // With the session: it goes at once.
     input.connect(Some(InputLink {
         socket: Arc::new(client),
         session_id: 7,
         crypto: None,
     }));
-    input.push(InputEvent::Key {
-        code: 30,
-        pressed: false,
-    });
+    input.push(key);
     let n = host.recv(&mut buf).expect("sent without the network loop");
     let Ok(Packet::Input(h, body)) = Packet::decode(&buf[..n]) else {
         panic!("not input")
     };
     assert_eq!(h.session_id, 7);
-    assert_eq!(InputHeader::events(body).count(), 2);
+    assert_eq!(InputHeader::events(body).count(), 1);
     // After the session: nothing goes out any more.
     input.connect(None);
     input.push(key);
@@ -557,23 +582,20 @@ fn ten_bit_is_offered_for_what_the_chosen_decoder_takes() {
 }
 
 #[test]
-fn input_from_before_a_lost_session_stays_there() {
-    use crate::{InputEvent, InputHandle};
+fn what_is_typed_without_a_session_is_never_sent() {
     let input = InputHandle::default();
-    input.push(InputEvent::Key {
-        code: 17,
+    let key = |code| InputEvent::Key {
+        code,
         pressed: true,
-    });
+    };
+    let waiting = || input.queue.lock().unwrap().due(Instant::now()).is_some();
+    input.push(key(17));
+    assert!(!waiting(), "before the first session");
+    input.queue.lock().unwrap().push(key(17));
     input.lost();
-    let now = std::time::Instant::now();
-    let mut queue = input.queue.lock().unwrap();
-    assert_eq!(queue.due(now), None);
-    // Its release, after the host let go of it: nothing to say either.
-    queue.push(InputEvent::Key {
-        code: 17,
-        pressed: false,
-    });
-    assert_eq!(queue.due(now), None);
+    assert!(!waiting(), "from the lost session");
+    input.push(key(18));
+    assert!(!waiting(), "while the host is away");
 }
 
 #[test]

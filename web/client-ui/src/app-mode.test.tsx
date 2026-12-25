@@ -15,9 +15,16 @@ const backend = vi.hoisted(() => ({
   session: { active: false } as SessionState,
   fail: {} as Record<string, Failure>,
   calls: [] as [string, unknown][],
+  listeners: {} as Record<string, (e: { payload: unknown }) => void>,
 }));
 
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.1.9" }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, f: (e: { payload: unknown }) => void) => {
+    backend.listeners[name] = f;
+    return () => delete backend.listeners[name];
+  },
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => true,
   invoke: async (cmd: string, args?: unknown) => {
@@ -172,6 +179,15 @@ describe("Desktop-App", () => {
     expect(screen.queryByRole("button", { name: "Verbinden" })).not.toBeInTheDocument();
   });
 
+  it("says which dropped files did not go", async () => {
+    const { user } = await renderApp("/devices");
+    await waitFor(() => expect(backend.listeners["files-not-sent"]).toBeDefined());
+    act(() => backend.listeners["files-not-sent"]!({ payload: ["a.pdf", "Ordner"] }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nicht gesendet: a.pdf, Ordner.");
+    await user.click(screen.getByRole("button", { name: "Meldung schließen" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("finds devices by address", async () => {
     backend.devices = [
       zentrale(),
@@ -261,7 +277,7 @@ describe("Desktop-App", () => {
     ]);
     expect(await screen.findByText(/läuft in einem eigenen Fenster/)).toBeInTheDocument();
     // The session's controls reach the client.
-    await user.click(screen.getByRole("button", { name: "Ton ausschalten" }));
+    await user.click(screen.getByRole("button", { name: "Stummschalten" }));
     expect(called("set_muted")).toEqual([["set_muted", { muted: true }]]);
     await user.click(screen.getByRole("button", { name: "Desktop" }));
     expect(called("set_mode")).toEqual([["set_mode", { gaming: false }]]);
@@ -271,6 +287,29 @@ describe("Desktop-App", () => {
     await user.click(screen.getByRole("button", { name: "Trennen" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/devices"));
     expect(called("disconnect")).toHaveLength(1);
+  });
+
+  it("does not show the last session's end when the next one starts", async () => {
+    backend.devices = [zentrale()];
+    const { router, user } = await renderApp("/devices");
+    const start = async () => {
+      const card = (await screen.findByText("zentrale")).closest("article")!;
+      await user.click(within(card).getByRole("button", { name: "Desktop" }));
+      await waitFor(() => expect(router.state.location.pathname).toBe("/session/k1"));
+    };
+    await start();
+    backend.session = { ...backend.session, active: false };
+    await user.click(
+      await screen.findByRole("button", { name: "Zurück zu den Geräten" }, { timeout: 3000 }),
+    );
+    // Everything the page shows from now on.
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await start();
+    expect(await screen.findByText(/läuft in einem eigenen Fenster/)).toBeInTheDocument();
+    observer.disconnect();
+    expect(seen.filter((text) => text.includes("beendet"))).toEqual([]);
   });
 
   it("asks before it ends another device's session", async () => {
@@ -438,7 +477,10 @@ describe("Desktop-App", () => {
     expect(await screen.findByRole("region", { name: "Latenz" })).toBeInTheDocument();
     // Switched in the video window's toolbar.
     await waitFor(() => expect(router.state.location.search).toEqual({ mode: "gaming" }));
-    expect(screen.getByRole("button", { name: "Ton einschalten" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stummschalten" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(screen.getByText("H.264")).toBeInTheDocument();
     backend.session = { ...backend.session, away: true };
     expect(await screen.findByRole("status", {}, { timeout: 3000 })).toHaveTextContent(
@@ -495,6 +537,12 @@ describe("Desktop-App", () => {
     expect(screen.getByText("gilt noch 5:00")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(61_000));
     expect(screen.getByText("gilt noch 3:59")).toBeInTheDocument();
+    // Still there after a look at the settings.
+    await user.click(screen.getByRole("link", { name: "Einstellungen" }));
+    await screen.findByRole("heading", { level: 1, name: "Einstellungen" });
+    await user.click(screen.getByRole("link", { name: "Geräte" }));
+    expect(await screen.findByText("482 913")).toBeInTheDocument();
+    expect(screen.queryByText(/ist jetzt gekoppelt/)).not.toBeInTheDocument();
     // Paired: the host closed pairing, the PIN goes away.
     backend.thisMachine = {
       name: "zentrale",
@@ -517,6 +565,7 @@ describe("Desktop-App", () => {
       }),
     ).toBeInTheDocument();
     expect(screen.queryByText("482 913")).not.toBeInTheDocument();
+    expect(screen.getByText("„sofa“ ist jetzt gekoppelt.")).toBeInTheDocument();
   });
 
   it("shares this computer from the AppImage and stops sharing", async () => {

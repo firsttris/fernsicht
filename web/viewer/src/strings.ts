@@ -11,6 +11,10 @@ const ENGLISH = {
     "Pairing is not open on the host right now: choose “Pair device” there first.",
   "{name} ist gerade in Benutzung. Übernimmst du, endet die laufende Sitzung.":
     "{name} is in use right now. If you take over, the running session ends.",
+  "{name} antwortet gerade nicht. Ist der Rechner an und im selben Netz?":
+    "{name} does not answer right now. Is the computer on and in the same network?",
+  "Ist der Rechner an und im selben Netz? Sobald er antwortet, geht es hier weiter.":
+    "Is the computer on and in the same network? This page goes on once it answers.",
   "Diesen Browser merken": "Remember this browser",
   "Dann geht es nächstes Mal ohne PIN. Nur auf eigenen Geräten: Wer diesen Browser benutzt, kann den Host steuern. Am Host lässt er sich unter „Gekoppelte Geräte“ wieder entfernen.":
     "Next time it works without a PIN. Only on your own devices: whoever uses this browser can control the host. It can be removed again on the host under “Paired devices”.",
@@ -35,9 +39,15 @@ const ENGLISH = {
 
   // Session
   "Verbindung mit {name} beendet": "Connection to {name} ended",
+  "Keine Verbindung mit {name} zustande gekommen": "Could not connect to {name}",
+  "Der Host hat geantwortet, aber Bild und Ton kommen nicht durch: Sie brauchen UDP. Oft blockiert es eine Firewall (am Host oder im Netz) oder ein VPN, das nur Webseiten durchlässt.":
+    "The host answered, but picture and sound do not get through: they need UDP. Often a firewall (on the host or in the network) blocks it, or a VPN that lets only web pages through.",
+  "Zur Startseite": "To the start page",
   "Neu verbinden": "Connect again",
+  "Verbindung wird aufgebaut …": "Connecting …",
   "Verbindung unterbrochen …": "Connection interrupted …",
   "Bildschirm von {name}": "Screen of {name}",
+  "Ton einschalten": "Turn sound on",
   "Zum Starten klicken": "Click to start",
   "Text an den Host": "Text for the host",
 

@@ -1073,13 +1073,13 @@ lightbar and player LEDs (the output report carries them; nothing on the client 
 ## F. Second review (2026-12-25)
 
 A second reading of version 0.1.9: latency path, host, client, web viewer and interface. Read, not
-measured; the gains are estimates. Security findings are not listed before their fix.
+measured; the gains are estimates. Security findings were added with their fix.
 
 | ID | Finding | Where | Status |
 |---|---|---|---|
-| F1 | A second mouse button pressed while one is held arrives as `pointermove` and is not sent: no shot while aiming, and a button can stay down on the host | `web/viewer/src/routes/live.tsx` (`onMove`, `onButton`) | open |
-| F2 | Input made while the host is away is queued and typed into it after the reconnect | `apps/client/src/input.rs` (`push`, `lost`) | open |
-| F3 | A pad's model is announced once, before the window has the focus, and the focus filter drops it: PlayStation pads arrive as Xbox pads, without gyro and touchpad | `apps/client/src/input.rs`, `window.rs` | open |
+| F1 | A second mouse button pressed while one is held arrives as `pointermove` and is not sent: no shot while aiming, and a button can stay down on the host | `web/viewer/src/routes/remote-input.ts` | fixed: the whole `buttons` mask is compared with what the host has down, so a chord sends each button (`buttonStep` in `web/viewer/src/lib/input.ts`) |
+| F2 | Input made while the host is away is queued and typed into it after the reconnect | `apps/client/src/input.rs` (`push`, `lost`) | fixed: without a session nothing is queued. Test: `what_is_typed_without_a_session_is_never_sent` |
+| F3 | A pad's model is announced once, before the window has the focus, and the focus filter drops it: PlayStation pads arrive as Xbox pads, without gyro and touchpad | `apps/client/src/input.rs`, `window.rs` | fixed: the model passes the focus filter, and each session starts with the models known; a stick moved without the focus is sent when it comes back. Test: `gamepads_follow_the_focus` |
 | F4 | VAAPI's CBR asks for filler data (Mesa: `fill_data_enable`), so small changes may go out at a full frame's size | `crates/codec/src/vaapi.rs` (`open_codec`) | open |
 | F5 | Without vblank (NVIDIA) capture samples by a free timer: half a frame of age on average, which the overlay does not show | `crates/capture/src/kms.rs` (`wait_for_frame`) | open |
 | F6 | A frame waiting for its retransmission is dropped when the next one completes, and a keyframe is asked for instead | `crates/net/src/reassembly.rs` (`complete`) | open |
@@ -1087,10 +1087,19 @@ measured; the gains are estimates. Security findings are not listed before their
 | F8 | The delivery rate counts frames up to 64 KiB only: at 1440p60 and the default bitrate most are larger | `crates/net/src/delivery.rs` (`sample`) | open |
 | F9 | File transfers back off only above 8 ms of queue, after the video's own control has begun to | `crates/files/src/pace.rs` | open |
 | F10 | FEC comes on top of the bitrate and grows with loss on a full link | `crates/net/src/fec.rs`, `rate.rs` | open |
-| F11 | Without a usable decoder the window stays black and every frame tries again | `apps/client/src/present.rs` (`present_loop`) | open |
-| F12 | Sound is gone for the session after one output error | `apps/client/src/audio.rs` (`audio_loop`) | open |
-| F13 | One failed `/api/info` replaces the connect form with the demo | `web/viewer/src/lib/host.ts` (`fetchHostInfo`) | open |
+| F11 | Without a usable decoder the window stays black and every frame tries again | `apps/client/src/present.rs` (`present_loop`) | fixed: the session ends with `no-decoder`, and the app says what is missing |
+| F12 | Sound is gone for the session after one output error | `apps/client/src/audio.rs` (`audio_loop`) | fixed: the output is opened again, after 0.5 s and then ever longer up to 8 s; the packets meanwhile are dropped. Test: `an_output_that_failed_is_opened_again` |
+| F13 | One failed `/api/info` replaces the connect form with the demo | `web/viewer/src/lib/host.ts` (`fetchHostInfo`) | fixed: the page keeps the last host it saw and says that it does not answer; the demo is only for a page without an API |
 | F14 | The interface: one long settings page, uneven device cards, no version, dark only; on a phone the toolbar and the latency panel could not be put away, and in landscape the picture was cut off | `web/client-ui`, `web/ui` | fixed: tabs, cards with the same rows and buttons, version and theme switch in the sidebar, a light theme; the toolbar goes away by its button or a finger on the picture, the latency panel has a button and starts closed on touch screens, no minimum height; errors in their own colour, removing a device asks first, "Erneut verbinden" after a failed session |
+| F15 | A browser's rights were those of the moment it asked, not of the moment its session began; one that may only watch was locked out by its own old session | `apps/host-agent/src/requests.rs` | fixed: looked up when the session starts; one rule for devices and browsers, one's own session is never in the way (`admitted`, `a_remembered_browser_needs_no_pin_until_it_is_forgotten`) |
+| F16 | `Host: <name>.attacker.example` passed the check against DNS rebinding | `apps/host-agent/src/web/server.rs` (`host_allowed`) | fixed: the bare name, domains of a home network and the ones the host's DNS searches, and its Tailscale name |
+| F17 | One address could hold all of the web server's connections, and reading an answer had no deadline | `apps/host-agent/src/http.rs` | fixed: 8 per address, 90 s per connection; the offer is parsed only for those who may come in |
+| F18 | The WebRTC thread could wait forever for its receiver at a session's end, with the channel between them full | `apps/host-agent/src/web/rtc.rs` | fixed: the channel goes first |
+| F19 | A PIN was used up by a request that then failed or was told "busy" | `apps/host-agent/src/web/server.rs` (`check_pin`) | fixed: used up when its session starts |
+| F20 | `send` could not read what the service does not see (`/tmp`, files shared by a group) and said nothing | `apps/host-agent/src/control.rs`, `handover.rs` | fixed: the caller opens the file and hands it over (`SCM_RIGHTS`); files dropped on the app that do not go are named |
+| F21 | "Stop sharing" could leave the host running (systemd 253 to 256 stop nothing if one of the units named is missing) | `apps/desktop/src/share.rs`, `packaging/` | fixed: one call per unit, and an error if one still runs |
+| F22 | A goodbye had no reason: a host that was updated ended its clients' sessions for good | `crates/proto`, `apps/client/src/reconnect.rs` | fixed: the reason is sent, and a host that stopped is tried again |
+| F23 | A lost "cancel" left a file half received for the rest of the session | `crates/files/src/inbox.rs` | fixed: given up after 20 s of silence |
 
 ## E. Clean code and consistency
 

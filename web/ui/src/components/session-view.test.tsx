@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -190,21 +190,38 @@ describe("SessionView", () => {
     expect(onDisconnect).toHaveBeenCalledOnce();
   });
 
+  it("stays above the on-screen keyboard", () => {
+    setup({ visible: { top: 40, height: 300 } });
+    const page = screen.getByRole("toolbar").closest<HTMLElement>(".h-dvh")!;
+    expect(page).toHaveStyle({ height: "300px", transform: "translateY(40px)" });
+  });
+
   it("toggles sound", async () => {
     const { user } = setup();
-    await user.click(screen.getByRole("button", { name: "Ton ausschalten" }));
-    expect(screen.getByRole("button", { name: "Ton einschalten" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    const mute = screen.getByRole("button", { name: "Stummschalten" });
+    expect(mute).toHaveAttribute("aria-pressed", "false");
+    expect(mute).toHaveAttribute("title", "Stummschalten");
+    await user.click(mute);
+    // The name stays, the state says it.
+    expect(mute).toHaveAccessibleName("Stummschalten");
+    expect(mute).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("names every icon for the mouse, too", () => {
+    setup({ onShowKeyboard: () => {}, onSendKeys: () => {}, onFullscreenChange: () => {} });
+    for (const button of within(screen.getByRole("toolbar")).getAllByRole("button")) {
+      if (!button.textContent) expect(button.title).toBe(button.getAttribute("aria-label"));
+    }
   });
 
   it("follows the sound switched elsewhere", () => {
     setup({ muted: true });
-    expect(screen.getByRole("button", { name: "Ton einschalten" })).toBeInTheDocument();
+    const pressed = () =>
+      screen.getByRole("button", { name: "Stummschalten" }).getAttribute("aria-pressed");
+    expect(pressed()).toBe("true");
     cleanup();
     setup({ muted: false });
-    expect(screen.getByRole("button", { name: "Ton ausschalten" })).toBeInTheDocument();
+    expect(pressed()).toBe("false");
   });
 
   it("hides and restores toolbar and overlay with Strg+Alt+F", () => {
@@ -244,7 +261,7 @@ describe("SessionView", () => {
       onSendKeys: vi.fn(),
       onFullscreenChange: vi.fn(),
     });
-    for (const name of ["Bildschirm wählen", "Tasten senden", "Ton ausschalten", "Vollbild"]) {
+    for (const name of ["Bildschirm wählen", "Tasten senden", "Stummschalten", "Vollbild"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
   });

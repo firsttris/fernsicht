@@ -1,7 +1,15 @@
 /** Mouse input in the browser, turned into the host's input messages. */
+import type { FromBrowser } from "./bindings/FromBrowser";
 
-/** Browser `MouseEvent.button` → Linux `BTN_*`. */
-const BUTTONS = [0x110, 0x112, 0x111, 0x113, 0x114];
+/** Browser `MouseEvent.button` → Linux `BTN_*`, and its bit in
+ * `MouseEvent.buttons` (Pointer Events, "Chorded Button Interactions"). */
+const BUTTONS = [
+  { code: 0x110, bit: 1 },
+  { code: 0x112, bit: 4 },
+  { code: 0x111, bit: 2 },
+  { code: 0x113, bit: 8 },
+  { code: 0x114, bit: 16 },
+] as const;
 
 /**
  * Captures the pointer for a game: raw movement, without the desktop's
@@ -23,8 +31,41 @@ export async function lockPointer(el: HTMLElement): Promise<void> {
   }
 }
 
-export function linuxButton(button: number): number | undefined {
-  return BUTTONS[button];
+/** A mouse button pressed or let go on the host. */
+export type ButtonMessage = Extract<FromBrowser, { t: "b" }>;
+
+/**
+ * What a pointer event changes in the buttons held on the host (`held`, a
+ * mask as in `MouseEvent.buttons`). While one button is down, others come as
+ * `pointermove`: only the mask tells of them. A press counts only in the
+ * event that names it, so a button pressed elsewhere and dragged in is not
+ * one; a release counts whenever the mask says so, so none is missed.
+ * `capture`: the click goes to the pointer lock and stays here.
+ */
+export function buttonStep(
+  held: number,
+  e: { type: string; button: number; buttons: number },
+  capture: boolean,
+): { held: number; messages: ButtonMessage[]; lock: boolean } {
+  const named = BUTTONS[e.button];
+  const bit = named?.bit ?? 0;
+  const down =
+    e.type === "pointerdown"
+      ? e.buttons | bit
+      : e.type === "pointerup"
+        ? e.buttons & ~bit
+        : e.buttons;
+  const released = BUTTONS.filter((b) => held & b.bit && !(down & b.bit));
+  const pressed = named && down & bit && !(held & bit) ? named : undefined;
+  const send = pressed && !capture ? pressed : undefined;
+  return {
+    held: (held & down) | (send?.bit ?? 0),
+    messages: [
+      ...released.map((b): ButtonMessage => ({ t: "b", c: b.code, p: false })),
+      ...(send ? [{ t: "b", c: send.code, p: true } as const] : []),
+    ],
+    lock: pressed !== undefined && capture,
+  };
 }
 
 /** The part of an element a video with `object-fit: contain` covers. */

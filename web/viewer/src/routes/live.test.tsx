@@ -2,19 +2,21 @@
  * The viewer served by a host: PIN, a live WebRTC session (with fakes for
  * the browser's WebRTC objects), input to the host, the host's pointer.
  */
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadRemembered, prove, saveRemembered } from "../lib/browser";
 import { currentSession } from "../lib/host";
 import { FakePeerConnection, installFakes } from "../test-rtc";
 import { renderViewer } from "../test-utils";
+import { toggleKeyboard } from "./text-input";
 
 let pinOk = true;
 let pairing = true;
 let busy = false;
 let refusal: string | null = null;
 let viewOnly = false;
+let offline = false;
 let api: ReturnType<typeof installFakes>;
 
 beforeEach(() => {
@@ -23,7 +25,9 @@ beforeEach(() => {
   busy = false;
   refusal = null;
   viewOnly = false;
+  offline = false;
   api = installFakes((path) => {
+    if (offline) return "offline";
     if (path === "/api/info") return { status: 200, body: { name: "zentrale", pairing, busy } };
     if (path === "/api/challenge") return { status: 200, body: { challenge: "c1" } };
     if (refusal) return { status: 403, body: { error: refusal } };
@@ -44,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   currentSession()?.close();
+  FakePeerConnection.initial = "connected";
   localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -97,6 +102,29 @@ describe("Web-Viewer am Host", () => {
     const post = api.mock.calls.find(([path]) => path === "/api/connect")!;
     expect(JSON.parse(post[1]!.body as string)).toMatchObject({ pin: "482913", takeOver: true });
   });
+
+  it("keeps the host's form, and what was typed, while the host does not answer", async () => {
+    const { user } = await renderViewer("/");
+    await user.type(await screen.findByLabelText("PIN"), "482");
+    offline = true;
+    expect(await screen.findByRole("status", {}, { timeout: 5000 })).toHaveTextContent(
+      "zentrale antwortet gerade nicht",
+    );
+    expect(screen.getByLabelText("PIN")).toHaveValue("482");
+    offline = false;
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument(), {
+      timeout: 5000,
+    });
+  }, 15_000);
+
+  it("waits for a host that does not answer at first instead of the demo", async () => {
+    offline = true;
+    await renderViewer("/", "status");
+    expect(screen.getByRole("heading", { name: "Der Host antwortet nicht." })).toBeVisible();
+    expect(screen.queryByLabelText("Geräte-ID")).not.toBeInTheDocument();
+    offline = false;
+    expect(await screen.findByLabelText("PIN", {}, { timeout: 5000 })).toBeVisible();
+  }, 10_000);
 
   it("is remembered if the user wants, and needs no PIN then", async () => {
     const { user } = await renderViewer("/");
@@ -266,8 +294,14 @@ describe("Web-Viewer am Host", () => {
     ]);
     // The release comes to the picture even over the toolbar.
     expect(capture).toHaveBeenCalledWith(7);
-    fireEvent.pointerUp(screenEl, { button: 2 });
-    expect(sent().at(-1)).toEqual({ t: "b", c: 0x111, p: false });
+    // The right button meanwhile: browsers tell of it in a move.
+    fireEvent.pointerMove(screenEl, { button: 2, buttons: 3 });
+    expect(sent().at(-1)).toEqual({ t: "b", c: 0x111, p: true });
+    fireEvent.pointerUp(screenEl, { button: 0, buttons: 0 });
+    expect(sent().slice(-2)).toEqual([
+      { t: "b", c: 0x110, p: false },
+      { t: "b", c: 0x111, p: false },
+    ]);
     fireEvent.pointerDown(screenEl, { button: 9 });
     expect(sent().at(-1)).toEqual({ t: "b", c: 0x111, p: false });
     fireEvent.wheel(screenEl, { deltaY: 100, deltaMode: 0 });
@@ -351,6 +385,10 @@ describe("Web-Viewer am Host", () => {
     // The same move again with the frame: taken from the raw update only.
     fireEvent.pointerMove(screenEl, { clientX: 0, clientY: 0 });
     expect(pc.moves.sent).toHaveLength(1);
+    // A button that comes with it counts all the same.
+    fireEvent.pointerDown(screenEl, { button: 2, buttons: 2 });
+    fireEvent.pointerMove(screenEl, { button: 0, buttons: 3 });
+    expect(pc.channel.sent.at(-1)).toEqual({ t: "b", c: 0x110, p: true });
   });
 
   it("captures the pointer in gaming mode", async () => {
@@ -430,6 +468,51 @@ describe("Web-Viewer am Host", () => {
     expect(sentKeys().slice(-2)).toEqual(["+28", "-28"]);
   });
 
+  it("takes text, not guessed keys, from the iPhone's keyboard", async () => {
+    const { pc } = await connected();
+    fireEvent.click(screen.getByRole("button", { name: "Bildschirmtastatur" }));
+    const field = screen.getByLabelText("Text an den Host");
+    const sentKeys = () =>
+      pc.channel.sent.filter((m) => m.t === "k").map((m) => `${m.p ? "+" : "-"}${m.c}`);
+    // Safari names a key for the character; the text field tells which it was.
+    expect(fireEvent.keyDown(field, { key: "h", code: "KeyH" })).toBe(true);
+    fireEvent.input(field, { target: { value: "\u200b\u200bh" } });
+    fireEvent.keyUp(field, { key: "h", code: "KeyH" });
+    expect(sentKeys()).toEqual(["+35", "-35"]);
+    // Enter and Backspace go as keys, once, and leave the field alone.
+    for (const [key, code] of [
+      ["Enter", 28],
+      ["Backspace", 14],
+    ] as const) {
+      expect(fireEvent.keyDown(field, { key, code: key })).toBe(false);
+      fireEvent.keyUp(field, { key, code: key });
+      expect(sentKeys().slice(2)).toEqual([`+${code}`, `-${code}`]);
+      pc.channel.sent.splice(-2);
+    }
+  });
+
+  it("opens and closes the on-screen keyboard with one button", async () => {
+    await connected();
+    const button = screen.getByRole("button", { name: "Bildschirmtastatur" });
+    const field = screen.getByLabelText("Text an den Host");
+    fireEvent.click(button);
+    expect(field).toHaveFocus();
+    fireEvent.click(button);
+    expect(field).not.toHaveFocus();
+  });
+
+  it("opens the keyboard again that Android's back button closed", () => {
+    render(<input aria-label="field" />);
+    const field = screen.getByLabelText<HTMLInputElement>("field");
+    const focused = vi.fn();
+    field.addEventListener("focus", focused);
+    toggleKeyboard(field, true, false);
+    toggleKeyboard(field, true, false);
+    expect(focused).toHaveBeenCalledTimes(2);
+    toggleKeyboard(field, true, true);
+    expect(field).not.toHaveFocus();
+  });
+
   it("keeps the keys of its own toolbar", async () => {
     const { pc } = await connected();
     const keys = () => pc.channel.sent.filter((m) => m.t === "k");
@@ -438,19 +521,73 @@ describe("Web-Viewer am Host", () => {
     fireEvent.keyDown(mode, { code: "Tab", key: "Tab" });
     fireEvent.keyDown(mode, { code: "Enter", key: "Enter" });
     expect(keys()).toEqual([]);
+    // Let go in the toolbar what was pressed on the page.
+    fireEvent.keyDown(document.body, { code: "ControlLeft" });
+    fireEvent.keyUp(mode, { code: "ControlLeft" });
+    expect(keys()).toEqual([
+      { t: "k", c: 29, p: true },
+      { t: "k", c: 29, p: false },
+    ]);
     // From the page itself they go to the host.
     fireEvent.keyDown(document.body, { code: "KeyA" });
-    expect(keys()).toEqual([{ t: "k", c: 30, p: true }]);
+    expect(keys().slice(2)).toEqual([{ t: "k", c: 30, p: true }]);
   });
 
   it("mutes the host's sound", async () => {
     const { user } = await connected();
     const picture = screen.getByLabelText<HTMLVideoElement>("Bildschirm von zentrale");
     expect(picture.muted).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Ton ausschalten" }));
+    await user.click(screen.getByRole("button", { name: "Stummschalten" }));
     expect(picture.muted).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Ton einschalten" }));
+    await user.click(screen.getByRole("button", { name: "Stummschalten" }));
     expect(picture.muted).toBe(false);
+  });
+
+  describe("where the browser refuses to play by itself", () => {
+    const refused = () => new DOMException("play() without a click", "NotAllowedError");
+    const play = (as: (this: HTMLVideoElement) => Promise<void>) =>
+      vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(as as () => Promise<void>);
+    afterEach(() => void vi.restoreAllMocks());
+
+    it("shows the picture without sound and offers the sound", async () => {
+      let clicked = false;
+      play(async function () {
+        if (!this.muted && !clicked) throw refused();
+      });
+      const { pc, user } = await connected();
+      const picture = screen.getByLabelText<HTMLVideoElement>("Bildschirm von zentrale");
+      const offer = await screen.findByText("Ton einschalten");
+      expect(picture.muted).toBe(true);
+      const before = pc.channel.sent.length;
+      clicked = true;
+      await user.click(offer);
+      expect(picture.muted).toBe(false);
+      expect(offer).not.toBeInTheDocument();
+      // The click was for the page, not for the host.
+      expect(pc.channel.sent.slice(before).filter((m) => m.t === "b")).toEqual([]);
+    });
+
+    it("waits for a click if not even the picture may play", async () => {
+      let clicked = false;
+      play(async () => {
+        if (!clicked) throw refused();
+      });
+      const { user } = await connected();
+      const start = await screen.findByRole("button", { name: "Zum Starten klicken" });
+      clicked = true;
+      await user.click(start);
+      expect(start).not.toBeInTheDocument();
+      const picture = screen.getByLabelText<HTMLVideoElement>("Bildschirm von zentrale");
+      expect(picture.muted).toBe(false);
+    });
+  });
+
+  it("asks before the page goes while the session runs", async () => {
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const { pc } = await connected();
+    expect(asks()).toBe(true);
+    act(() => pc.drop());
+    expect(asks()).toBe(false);
   });
 
   it("disconnects with a goodbye", async () => {
@@ -471,6 +608,58 @@ describe("Web-Viewer am Host", () => {
     expect(currentSession()).toBeNull();
     await user.click(screen.getByRole("button", { name: "Neu verbinden" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
+  it("connects a remembered browser again at once, in the same mode", async () => {
+    const first = await connected("gaming");
+    const { router, user } = first;
+    saveRemembered({ id: "web-1", secret: "07".repeat(32) });
+    act(() => first.pc.drop());
+    await user.click(await screen.findByRole("button", { name: "Neu verbinden" }));
+    expect(await screen.findByTestId("remote-screen")).toBeInTheDocument();
+    const next = FakePeerConnection.last!;
+    expect(next).not.toBe(first.pc);
+    expect(router.state.location.pathname).toBe("/session/host");
+    expect(screen.getByRole("button", { name: "Gaming" })).toHaveAttribute("aria-pressed", "true");
+    // The first one's end does not touch the second.
+    await waitFor(() => expect(first.pc.closed).toBe(true));
+    expect(next.closed).toBe(false);
+    expect(currentSession()?.pc).toBe(next as unknown as RTCPeerConnection);
+  });
+
+  it("says why it could not connect again, and leaves taking over to the start page", async () => {
+    const { pc, router, user } = await connected();
+    saveRemembered({ id: "web-1", secret: "07".repeat(32) });
+    act(() => pc.drop());
+    offline = true;
+    await user.click(await screen.findByRole("button", { name: "Neu verbinden" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Der Host antwortet nicht.");
+    expect(screen.getByRole("button", { name: "Zur Startseite" })).toBeVisible();
+    offline = false;
+    refusal = "busy";
+    await user.click(screen.getByRole("button", { name: "Neu verbinden" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
+  it("says that it connects, until it does", async () => {
+    FakePeerConnection.initial = "new";
+    const { pc } = await connected();
+    expect(screen.getByRole("status")).toHaveTextContent("Verbindung wird aufgebaut");
+    act(() => pc.setState("connecting"));
+    expect(screen.getByRole("status")).toHaveTextContent("Verbindung wird aufgebaut");
+    act(() => pc.setState("connected"));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("says why when no connection comes to be", async () => {
+    FakePeerConnection.initial = "connecting";
+    const { pc } = await connected();
+    act(() => pc.drop());
+    expect(
+      screen.getByRole("heading", { name: "Keine Verbindung mit zentrale zustande gekommen" }),
+    ).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(/UDP.*Firewall.*VPN/);
+    await waitFor(() => expect(pc.closed).toBe(true));
   });
 
   it("rides out a short interruption", async () => {

@@ -346,7 +346,7 @@ fn sigterm_ends_the_host_cleanly_and_tells_the_client() {
         String::from_utf8_lossy(&out.stderr)
     );
     // A session that would last 20 s …
-    let client = bin("fernsicht-client")
+    let mut client = bin("fernsicht-client")
         .args([&host.addr, "--duration", "20", "--no-audio", "--state-dir"])
         .arg(&client_dir)
         .env("RUST_LOG", "info")
@@ -364,13 +364,19 @@ fn sigterm_ends_the_host_cleanly_and_tells_the_client() {
     assert!(kill.success());
     let status = host.child.wait().unwrap();
     assert!(status.success(), "host ended with {status}");
-    let out = client.wait_with_output().unwrap();
-    let log = String::from_utf8_lossy(&out.stderr);
+    // It hears why, and tries again: the host may only have been updated.
+    let log = std::io::BufReader::new(client.stderr.take().unwrap());
+    let heard = std::io::BufRead::lines(log)
+        .map_while(Result::ok)
+        .find(|l| l.contains("host closed the session"));
+    assert!(heard.is_some_and(|l| l.contains("Stopped")));
     assert!(
         stopped.elapsed() < Duration::from_secs(5),
-        "the client waited for its timeout: {log}"
+        "the client waited for its timeout"
     );
-    assert!(log.contains("host closed the session"), "{log}");
+    assert!(client.try_wait().unwrap().is_none(), "gave up at once");
+    client.kill().unwrap();
+    client.wait().unwrap();
 }
 
 #[test]

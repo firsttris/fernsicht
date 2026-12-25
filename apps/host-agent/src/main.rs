@@ -147,7 +147,9 @@ enum AccessArg {
 
 /// Commands for a running host.
 fn command(cmd: Command, control: Option<std::path::PathBuf>) -> anyhow::Result<()> {
-    use fernsicht_host_agent::control::{PairingOpened, Request, Status, ask, request};
+    use fernsicht_host_agent::control::{
+        PairingOpened, Request, Status, ask, request, request_with,
+    };
     let path = control.unwrap_or_else(fernsicht_host_agent::control::running_host_path);
     match cmd {
         Command::Pair => {
@@ -218,7 +220,9 @@ fn command(cmd: Command, control: Option<std::path::PathBuf>) -> anyhow::Result<
                 let file_path =
                     std::path::absolute(&file).with_context(|| format!("{}", file.display()))?;
                 anyhow::ensure!(file_path.is_file(), "{} is not a file", file.display());
-                request(&path, &Request::Send { path: file_path })?;
+                let open = std::fs::File::open(&file_path)
+                    .with_context(|| format!("{}", file.display()))?;
+                request_with(&path, &Request::Send { path: file_path }, Some(&open))?;
                 println!("{} is on its way.", file.display());
             }
         }

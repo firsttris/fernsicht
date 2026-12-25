@@ -54,7 +54,7 @@ Once per pair of devices:
 
 1. On the computer to control: “Dieser Rechner” → “Gerät koppeln” (pair a device). It shows a
    6-digit PIN for 5 minutes (“PIN für das neue Gerät”). On a host without the app:
-   `fernsicht-host-agent pair`.
+   `fernsicht-host-agent pair`. Once the device has paired, the app names it there.
 2. On the other computer: the host shows “Kopplung offen”; click “Koppeln” (pair) and enter the PIN.
 
 From then on the two know each other's keys and every session is encrypted. Three wrong PINs close
@@ -162,8 +162,9 @@ If the host is not heard from for a second and a half (Wi-Fi gone, this computer
 restarted), the window keeps the last picture and says so; the app's session page does, too. A short
 gap just ends. After five seconds the client starts over with a new socket and a new handshake, again
 and again for two minutes, and goes on in the same window when the host answers. What was typed
-meanwhile is dropped. A session the host ended (“Trennen” there, another device took over, this
-device was unpaired) is not taken up again.
+meanwhile, or before the first session began, is dropped. A session the host ended (“Trennen” there, another device took over, this
+device was unpaired) is not taken up again, and the app says which it was. One the host ended because
+it stops, was updated or changed this device's rights is.
 
 ### No sleep during a session
 

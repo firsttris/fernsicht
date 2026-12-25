@@ -15,31 +15,60 @@ import {
   isPin,
   sessionModes,
 } from "@fernsicht/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowRight, Lock } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { loadRemembered, saveRemembered } from "../lib/browser";
 import { currentDisplay, wantsHomeScreen } from "../lib/homescreen";
-import { type HostInfo, connect, connectErrorText, fetchHostInfo } from "../lib/host";
+import {
+  type ConnectErrorCode,
+  type HostInfo,
+  type HostView,
+  connect,
+  connectErrorText,
+  fetchHostInfo,
+  hostView,
+} from "../lib/host";
 import { currentPage, secureUrl } from "../lib/secure";
 import { rich, t } from "../strings";
 
 /** The host serving this page, if any (otherwise the demo). */
-export const hostInfoQuery = {
+export const hostInfoQuery = queryOptions({
   queryKey: ["host-info"],
-  queryFn: fetchHostInfo,
+  queryFn: async ({ client, queryKey }): Promise<HostView> =>
+    hostView(client.getQueryData<HostView>(queryKey), await fetchHostInfo()),
   staleTime: Infinity,
   retry: false,
   // Whether the host shows a PIN changes while the page is open.
   refetchInterval: 3000,
-} as const;
+});
 
 export function ConnectPage() {
-  const { data: host, isPending } = useQuery(hostInfoQuery);
-  if (isPending) return null;
-  return <Page>{host ? <HostForm host={host} /> : <DemoForm />}</Page>;
+  const { data: view } = useQuery(hostInfoQuery);
+  if (!view) return null;
+  return (
+    <Page>
+      {view.kind === "host" && <HostForm host={view.host} answers={view.answers} />}
+      {view.kind === "none" && <DemoForm />}
+      {view.kind === "failed" && <NoHost error={view.error} />}
+    </Page>
+  );
+}
+
+/** The page is here, its host is not (yet). */
+function NoHost({ error }: { error: ConnectErrorCode }) {
+  return (
+    <div role="status" className={formClass}>
+      <h1 className="m-0 text-[22px] font-semibold tracking-tight">{connectErrorText(error)}</h1>
+      {error === "unreachable" && (
+        <p className="m-0 leading-normal text-muted-foreground">
+          {t("Ist der Rechner an und im selben Netz? Sobald er antwortet, geht es hier weiter.")}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function Page({ children }: { children: ReactNode }) {
@@ -95,7 +124,7 @@ const formClass =
 
 /** Served by a host: its PIN starts a WebRTC session, or none if the host
  * remembers this browser. */
-function HostForm({ host }: { host: HostInfo }) {
+function HostForm({ host, answers }: { host: HostInfo; answers: boolean }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [remembered, setRemembered] = useState(loadRemembered);
@@ -174,7 +203,15 @@ function HostForm({ host }: { host: HostInfo }) {
 
       <ModeChoice mode={mode} onChange={setMode} />
 
-      {host.busy && (
+      {!answers && (
+        <p role="status" className="m-0 leading-normal">
+          {t("{name} antwortet gerade nicht. Ist der Rechner an und im selben Netz?", {
+            name: host.name,
+          })}
+        </p>
+      )}
+
+      {answers && host.busy && (
         <p role="status" className="m-0 leading-normal">
           {t("{name} ist gerade in Benutzung. Übernimmst du, endet die laufende Sitzung.", {
             name: host.name,

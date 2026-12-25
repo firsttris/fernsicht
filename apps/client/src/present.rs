@@ -2,7 +2,7 @@
 //! presenter.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender, select};
@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{DecoderChoice, OverlayOutput};
 use crate::cursor::PointerShare;
+use crate::failure::{Failure, FailureCode};
 use crate::hud::HudShare;
 use crate::input::InputHandle;
 use crate::monitors::{MonitorControl, MonitorList};
@@ -242,7 +243,7 @@ pub(crate) fn present_loop(
     info: &Mutex<StreamInfo>,
     free_tx: &Sender<ReceivedFrame>,
     need_keyframe: &AtomicBool,
-    gpu_lost: &AtomicBool,
+    broken: &OnceLock<Failure>,
     print_overlay: OverlayOutput,
     hw: &Hw,
     mut record: Option<&mut dyn std::io::Write>,
@@ -282,22 +283,29 @@ pub(crate) fn present_loop(
         };
         let stream = (rf.codec, rf.header.session_id);
         if decoder.as_ref().is_none_or(|(s, _)| *s != stream) {
-            let made = make_decoder(rf.codec, hw, &*presenter)
-                .inspect_err(|e| {
-                    log::error!("no decoder for {}: {e}", overlay::codec_label(rf.codec))
-                })
-                .ok();
-            r.decoder = made.as_ref().and_then(|(_, name)| *name);
+            let (made, name) = match make_decoder(rf.codec, hw, &*presenter) {
+                Ok(made) => made,
+                Err(e) => {
+                    // No later frame would find one either: the session
+                    // ends and says so, instead of a black window.
+                    let label = overlay::codec_label(rf.codec);
+                    log::error!("no decoder for {label}: {e}");
+                    let _ = broken.set(Failure::new(
+                        FailureCode::NoDecoder,
+                        format!("nothing here decodes {label}: {e}"),
+                    ));
+                    break;
+                }
+            };
+            r.decoder = name;
             if let Ok(mut i) = info.lock() {
                 i.decoder = r.decoder;
             }
-            decoder = made.map(|(d, _)| (stream, d));
+            decoder = Some((stream, made));
             chain = RefChain::default();
         }
         chain.set_refresh(rf.refresh);
         let Some((_, decoder)) = decoder.as_mut() else {
-            r.decode_errors += 1;
-            let _ = free_tx.send(rf);
             continue;
         };
         if !chain.accept(rf.header.frame_id, rf.header.keyframe) {
@@ -343,12 +351,12 @@ pub(crate) fn present_loop(
                         r.stats.record(&timings(&rf, decoded_us, now_us()));
                     } else if presenter.gpu_lost() {
                         // Nothing will show any more: the session ends.
-                        gpu_lost.store(true, Ordering::Relaxed);
+                        let _ = broken.set(gpu_lost());
                         break;
                     }
                 }
                 Err(CodecError::GpuLost) => {
-                    gpu_lost.store(true, Ordering::Relaxed);
+                    let _ = broken.set(gpu_lost());
                     break;
                 }
                 Err(e) => {
@@ -371,6 +379,15 @@ pub(crate) fn present_loop(
         }
     }
     r
+}
+
+/// The GPU was given up: nothing will show any more.
+fn gpu_lost() -> Failure {
+    Failure::new(
+        FailureCode::GpuLost,
+        "this computer's GPU stopped responding; the session ended \
+         (on NVIDIA the kernel log shows an Xid)",
+    )
 }
 
 /// Shows a decoded frame (the decoder's GPU picture where the presenter

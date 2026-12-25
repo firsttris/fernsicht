@@ -164,6 +164,20 @@ fn a_remembered_browser_needs_no_pin_until_it_is_forgotten() {
     }))
     .unwrap();
 
+    // Another browser. That a session is in the way costs the PIN nothing;
+    // it opens one session.
+    sec.open_pairing("111111");
+    let mut other = peer();
+    let mut ask = json!({"pin": "111111", "offer": other.offer});
+    assert_eq!(connect(web, &ask), (403, json!({"error": "busy"})));
+    ask["takeOver"] = json!(true);
+    let (status, reply) = connect(web, &ask);
+    assert_eq!(status, 200, "{reply}");
+    let closed = (403, json!({"error": "pairing-closed"}));
+    assert_eq!(connect(web, &ask), closed);
+    other.accept(&reply);
+    other.run(None, "stats");
+
     // Without a PIN. The session that runs ends only if its user said so.
     let mut second = peer();
     let ask = proved(web, &browser, &second.offer, false);
@@ -194,6 +208,12 @@ fn a_remembered_browser_needs_no_pin_until_it_is_forgotten() {
     assert_eq!((status, &reply["viewOnly"]), (200, &json!(true)), "{reply}");
     third.accept(&reply);
     third.run(None, "stats");
+    // Its own session from before is not in its way.
+    let mut again = peer();
+    let (status, reply) = connect(web, &proved(web, &browser, &again.offer, false));
+    assert_eq!(status, 200, "{reply}");
+    again.accept(&reply);
+    again.run(None, "stats");
 
     // Forgotten on the host: its session ends, and it is a stranger.
     sec.unpair(&browser.id).unwrap();

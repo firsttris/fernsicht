@@ -1,6 +1,7 @@
 import { SessionView, demoDevices, demoStats, formatDeviceId } from "@fernsicht/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { currentSession } from "../lib/host";
 import { LiveSessionPage } from "./live";
@@ -14,16 +15,19 @@ export function ViewerSessionPage() {
   const { deviceId } = useParams({ from: "/session/$deviceId" });
   const { mode } = useSearch({ from: "/session/$deviceId" });
   const navigate = useNavigate();
-  const live = currentSession();
+  // The number tells one session from the next: the page starts afresh.
+  const [{ live, n }, setLive] = useState(() => ({ live: currentSession(), n: 0 }));
   const setMode = (m: typeof mode) =>
     void navigate({ to: ".", search: { mode: m }, replace: true });
 
   if (live) {
     return (
       <LiveSessionPage
+        key={n}
         session={live}
         mode={mode}
         onModeChange={setMode}
+        onReconnected={(next) => setLive({ live: next, n: n + 1 })}
         onEnd={() => void navigate({ to: "/" })}
       />
     );

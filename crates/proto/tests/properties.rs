@@ -112,7 +112,7 @@ proptest! {
         let ack = HelloAck { session_id, width, height, fps, codec, refresh, view_only: take_over };
         let n = ack.encode(&mut buf);
         prop_assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::HelloAck(ack)));
-        let bye = Bye { session_id };
+        let bye = Bye { session_id, reason: None };
         let n = bye.encode(&mut buf);
         prop_assert_eq!(Packet::decode(&buf[..n]), Ok(Packet::Bye(bye)));
     }

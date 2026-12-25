@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -534,17 +534,33 @@ impl Backend {
     }
 
     /// Sends files, one after the other: to the host of the running session,
-    /// else to the device connected with this computer's host.
-    pub fn send_files(&self, paths: &[PathBuf]) -> anyhow::Result<()> {
+    /// else to the device connected with this computer's host. The names of
+    /// those that do not go; one that cannot holds up no other.
+    pub fn send_files(&self, paths: &[PathBuf]) -> Vec<String> {
         let to_host = self.session().active;
-        paths.iter().try_for_each(|p| {
-            if !to_host {
-                let request = Request::Send { path: p.clone() };
-                return control::request(&self.control_path(), &request).map(|_| ());
-            }
-            let path = p.to_str().context("a file name that is not UTF-8")?;
-            self.command(&send_command(path))
-        })
+        let refused = |p: &&PathBuf| {
+            self.send_file(p, to_host)
+                .inspect_err(|e| log::warn!("{} not sent: {e:#}", p.display()))
+                .is_err()
+        };
+        let name = |p: &PathBuf| p.file_name().unwrap_or(p.as_os_str()).to_owned();
+        paths
+            .iter()
+            .filter(refused)
+            .map(|p| name(p).to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn send_file(&self, path: &Path, to_host: bool) -> anyhow::Result<()> {
+        // Looked at before: opening a pipe waits for its other end.
+        anyhow::ensure!(path.is_file(), "not a file");
+        if to_host {
+            let path = path.to_str().context("a file name that is not UTF-8")?;
+            return self.command(&send_command(path));
+        }
+        let file = std::fs::File::open(path)?;
+        let request = Request::Send { path: path.into() };
+        control::request_with(&self.control_path(), &request, Some(&file)).map(drop)
     }
 
     /// Ends the session (the client's window closes).

@@ -93,8 +93,8 @@ pub(crate) struct WebRequest {
 pub(crate) enum Login {
     /// The PIN the host shows, still to be checked.
     Pin(String),
-    /// A browser the host remembers, which proved it.
-    Known(Browser),
+    /// The id of a browser the host remembers, which proved it.
+    Known(String),
 }
 
 pub(crate) struct WebAccepted {

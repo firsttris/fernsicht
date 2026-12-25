@@ -22,13 +22,15 @@ const NO_NETWORK_WAIT: Duration = Duration::from_millis(500);
 /// Each try opens the host's screen and encoder; they may take a moment
 /// after it started.
 const UNAVAILABLE_WAIT: Duration = Duration::from_secs(2);
+/// A session this long was one.
+const LASTED: Duration = Duration::from_secs(10);
 
 /// Whether to try again after a session (or a try to get it back) ended
 /// with `code`, and how long to wait before. `None`: it stays ended.
 pub(crate) fn wait_before_retry(code: FailureCode) -> Option<Duration> {
     match code {
         FailureCode::HostSilent => Some(Duration::ZERO),
-        FailureCode::Unavailable => Some(UNAVAILABLE_WAIT),
+        FailureCode::Unavailable | FailureCode::HostStopped => Some(UNAVAILABLE_WAIT),
         _ => None,
     }
 }
@@ -116,7 +118,10 @@ pub(crate) fn network_loop(
             Ok(()) => return Ok(outcome.expect("just set")),
             Err(e) => e,
         };
-        if had_session {
+        // Sessions that break as soon as they begin are not a host that came
+        // back: the time to give up stays.
+        let lasted = net.acked_at.is_some_and(|t| t.elapsed() > LASTED);
+        if had_session && (lasted || give_up.is_none()) {
             give_up = cfg.reconnect_for.map(|d| Instant::now() + d);
         }
         let (Some(end), Some(wait)) = (give_up, wait_before_retry(failure_of(&error).code)) else {
@@ -160,9 +165,14 @@ mod tests {
     fn only_a_host_that_went_quiet_or_is_not_ready_is_tried_again() {
         use FailureCode as F;
         assert_eq!(wait_before_retry(F::HostSilent), Some(Duration::ZERO));
-        assert!(wait_before_retry(F::Unavailable) >= Some(Duration::from_secs(1)));
+        for code in [F::Unavailable, F::HostStopped] {
+            assert!(wait_before_retry(code) >= Some(Duration::from_secs(1)));
+        }
         for code in [
             F::Busy,
+            F::EndedByHost,
+            F::TakenOver,
+            F::NoDecoder,
             F::NotPaired,
             F::GpuLost,
             F::Other,

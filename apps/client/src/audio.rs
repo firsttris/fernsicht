@@ -1,9 +1,9 @@
 //! The sound thread: Opus packets through the jitter buffer to the output.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crossbeam_channel::Receiver;
+use crossbeam_channel::{Receiver, RecvTimeoutError};
 use fernsicht_audio::jitter::Encoded;
 use fernsicht_core::now_us;
 
@@ -64,6 +64,36 @@ fn speakers() -> Option<Box<dyn fernsicht_audio::AudioSink>> {
     }
 }
 
+/// How long to wait before an output that failed is opened again; twice as
+/// long after each try, up to [`REOPEN_AT_MOST`].
+const REOPEN_AFTER: Duration = Duration::from_millis(500);
+const REOPEN_AT_MOST: Duration = Duration::from_secs(8);
+
+/// Opens the output again, however long that takes; meanwhile the packets
+/// go nowhere, so that the network thread never waits on us. `None` when
+/// it hung up.
+fn reopen<T, P>(
+    rx: &Receiver<P>,
+    first: Duration,
+    mut open: impl FnMut() -> Option<T>,
+) -> Option<T> {
+    let mut wait = first;
+    loop {
+        let until = Instant::now() + wait;
+        loop {
+            match rx.recv_deadline(until) {
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+        if let Some(sink) = open() {
+            return Some(sink);
+        }
+        wait = (wait * 2).min(REOPEN_AT_MOST);
+    }
+}
+
 /// Plays the host's sound: jitter buffer, Opus decoding with concealment
 /// of lost frames, and a sink whose blocking writes pace the loop. The
 /// output opens with the first sound from the host. Ends when the network
@@ -93,8 +123,8 @@ pub(crate) fn audio_loop(
     let frame_us = u64::from(fernsicht_audio::FRAME_MS) * 1000;
     // The host's sound card and ours drift apart: frames a sample shorter
     // or longer keep the delay at the jitter target.
-    let mut drift =
-        fernsicht_audio::drift::DriftControl::new(AUDIO_JITTER_FRAMES as u64 * frame_us);
+    let target_us = AUDIO_JITTER_FRAMES as u64 * frame_us;
+    let mut drift = fernsicht_audio::drift::DriftControl::new(target_us);
     let mut pcm: fernsicht_audio::Frame =
         [0; fernsicht_audio::FRAME_SAMPLES * fernsicht_audio::CHANNELS];
     let mut stretched = Vec::with_capacity(pcm.len() + fernsicht_audio::CHANNELS);
@@ -116,8 +146,8 @@ pub(crate) fn audio_loop(
         if !started {
             match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(p) => take(p, &mut jitter, &mut captured),
-                Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
-                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => break,
             }
         }
         loop {
@@ -154,8 +184,18 @@ pub(crate) fn audio_loop(
         let delta = drift.step(jitter.depth() as u64 * frame_us);
         fernsicht_audio::drift::stretch(&pcm, fernsicht_audio::CHANNELS, delta, &mut stretched);
         if let Err(e) = sink.play(&stretched) {
+            // PipeWire restarted, a headset went away, the computer slept:
+            // the sound goes on once there is an output again.
             log::warn!("sound output: {e}");
-            break;
+            let Some(again) = reopen(rx, REOPEN_AFTER, || audio_sink(out)) else {
+                break;
+            };
+            sink = again;
+            jitter.restart();
+            captured = None;
+            drift = fernsicht_audio::drift::DriftControl::new(target_us);
+            started = false;
+            continue;
         }
         // Delay of the newest frame: from the host's output to ours.
         if let Some((_, t)) = captured {
@@ -177,5 +217,26 @@ fn summary_of(jitter: &fernsicht_audio::jitter::Jitter, (sum, n): (u64, u64)) ->
         concealed: jitter.concealed,
         dropped: jitter.dropped,
         delay_us: sum.checked_div(n).unwrap_or(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_output_that_failed_is_opened_again() {
+        let (tx, rx) = crossbeam_channel::bounded::<u8>(4);
+        let wait = Duration::from_millis(1);
+        let mut tries = 0;
+        let sink = reopen(&rx, wait, || {
+            // Full again before each try: it was drained meanwhile.
+            while tx.try_send(0).is_ok() {}
+            tries += 1;
+            (tries == 3).then_some(tries)
+        });
+        assert_eq!(sink, Some(3));
+        drop(tx);
+        assert_eq!(reopen(&rx, wait, || Some(())), None, "the session is over");
     }
 }

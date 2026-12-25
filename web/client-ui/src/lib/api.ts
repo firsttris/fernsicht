@@ -14,7 +14,8 @@ import {
   language,
 } from "@fernsicht/ui";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { queryOptions } from "@tanstack/react-query";
+import { listen } from "@tauri-apps/api/event";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 
 import { type Text, t } from "../strings";
 import type { CodecSetting } from "./bindings/CodecSetting";
@@ -102,6 +103,15 @@ export const sessionQuery = (deviceId: string) =>
         : { active: true, away: false, deviceId, stats: demoStats(Date.now() / 1000) },
     refetchInterval: 1000,
   });
+
+/** Shows the session a connect answered with, not the one before it that the
+ * last poll left (its end would flash up). */
+export async function showSession(client: QueryClient, deviceId: string, session: SessionState) {
+  const { queryKey } = sessionQuery(deviceId);
+  // An answer under way is from before.
+  await client.cancelQueries({ queryKey });
+  client.setQueryData(queryKey, session);
+}
 
 /** How sessions look (settings page); kept in this browser profile. The
  * mode (gaming or desktop) is chosen when connecting, as is ending another
@@ -193,10 +203,25 @@ const FAILURE_TEXT: Record<FailureCode, Text | null> = {
   "no-answer": "Keine Antwort vom Host. Läuft er, und ist die Kopplung offen?",
   "host-silent": "Der Host antwortet nicht. Läuft er noch?",
   "gpu-lost": "Die Grafikkarte dieses Computers reagiert nicht mehr; die Sitzung wurde beendet.",
+  "no-decoder":
+    "Dieser Computer kann das Bild des Hosts nicht dekodieren. Es fehlt ein Grafiktreiber mit Hardware-Decoder (Vulkan Video, VAAPI oder NVDEC).",
+  "ended-by-host": "Die Sitzung wurde am Host beendet.",
+  "taken-over": "Ein anderes Gerät hat die Sitzung übernommen.",
+  "host-stopped": "Der Host hat die Sitzung beendet und kam nicht zurück.",
   cancelled: "Abgebrochen.",
   "pkexec-missing": "Es fehlt pkexec (polkit), um als Administrator einzurichten.",
   other: null,
 };
+
+/**
+ * Calls `f` with the names of files dropped on the app that did not go
+ * anywhere; returns how to stop that.
+ */
+export function onFilesNotSent(f: (names: string[]) => void): () => void {
+  if (!inApp()) return () => {};
+  const listening = listen<string[]>("files-not-sent", (e) => f(e.payload));
+  return () => void listening.then((stop) => stop());
+}
 
 /** Whether `e` is a failure the backend sent (a command's rejection). */
 export function isFailure(e: unknown): e is Failure {

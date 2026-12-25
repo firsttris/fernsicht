@@ -98,7 +98,8 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
 ## The web viewer
 
 - A browser is not paired like a device: the PIN opens one session, once, within 5 minutes, with the same attempt
-  limit as pairing. Using it in a browser closes pairing for devices, and a device pairing that
+  limit as pairing. It is used up when that session starts: a session in the way costs an attempt, not
+  the PIN. Using it in a browser closes pairing for devices, and a device pairing that
   began with that PIN is refused (it must finish in the pairing window it began in). Someone who
   reads the PIN off the network therefore cannot pair a device with it; only an attacker who can
   intercept and hold back the browser's request could use it first, which HTTPS for the viewer
@@ -119,13 +120,15 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
   session, and to the desktop's user. With “HTTPS Certificates” on in the tailnet, the host asks the
   local Tailscale for a certificate; the name then is in public certificate logs.
 - The QR code in the app holds the viewer's address, never the PIN.
-- The API answers only requests addressed to this machine (its IP address or its name; a page
-  elsewhere whose name was pointed at the host, DNS rebinding, is refused), and `/api/connect` only
+- The API answers only requests addressed to this machine: its IP address, its name alone, its name in
+  a domain of the home network (`.local`, `.fritz.box`, `.lan` and the like, or one the host's
+  `/etc/resolv.conf` searches), or its Tailscale name. A page elsewhere whose name was pointed at the
+  host (DNS rebinding) is refused, also when it begins with the host's name. `/api/connect` takes only
   JSON from the page's own origin (another website cannot spend the PIN attempts). Every answer
   carries a content security policy (the page's own scripts only), no framing, no sniffing.
 - The host's small web server takes one request per connection with everything bounded: a request
-  head of at most 8 KiB and 32 headers, a body of at most 64 KiB, 10 s to send it, 32 connections
-  at once. A slow or oversized request cannot tie up the root service.
+  head of at most 8 KiB and 32 headers, a body of at most 64 KiB, 10 s to send it, 90 s for the
+  whole connection, 32 connections at once and 8 from one address. A slow or oversized request cannot tie up the root service.
 - **Over `http://` the page and the PIN travel in clear.** That is acceptable in your own LAN, not over the
   internet. Over [`https://`](web-viewer.md#https) (the same port) they are encrypted, but with the certificate
   the host signs itself nobody vouches for it: someone in your network could answer with one of their own the

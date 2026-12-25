@@ -167,7 +167,10 @@ install_from() {
 }
 
 uninstall() {
-    systemctl disable --now "$unit" "$old_unit" 2>/dev/null || true
+    # One at a time: with one that does not exist, systemd 253 to 256 stops
+    # none of them.
+    systemctl disable --now "$unit" 2>/dev/null || true
+    systemctl disable --now "$old_unit" 2>/dev/null || true
     rm -f "$unit_path" "/etc/systemd/system/$old_unit"
     if [ -L "$link" ]; then rm -f "$link"; fi
     rm -rf "$dir"

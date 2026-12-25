@@ -1,13 +1,14 @@
 //! Input to the host: events from the window, queued and sent sealed,
 //! key chords and the pointer's place in the stream.
 
+use std::collections::BTreeMap;
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use fernsicht_input::{InputEvent, InputQueue, Rumble, RumbleOut};
-use fernsicht_proto::{InputHeader, MAX_DATAGRAM};
+use fernsicht_proto::{InputHeader, MAX_DATAGRAM, MAX_PADS, PadAxis, PadModel};
 use fernsicht_secure::session::Transport;
 
 use crate::network::send_packet;
@@ -22,6 +23,8 @@ pub struct InputHandle {
     stream: Mutex<Option<(u32, u32)>>,
     /// Where events go while a session runs.
     link: Mutex<Option<InputLink>>,
+    /// What the pads here are: said once by each, told to every session.
+    models: Mutex<[Option<PadModel>; MAX_PADS as usize]>,
     /// Where the host's rumble goes: the window's gamepads.
     rumble: Mutex<Option<RumbleTo>>,
 }
@@ -81,25 +84,44 @@ impl InputHandle {
         }
     }
 
-    /// Queues `event` and, while a session runs, sends it right away: the
-    /// network thread wakes only every few milliseconds.
+    /// Queues `event` and sends it right away: the network thread wakes
+    /// only every few milliseconds. Without a session it is dropped: typed
+    /// into a host that is away, a password would land in whatever has the
+    /// focus there later.
     pub fn push(&self, event: InputEvent) {
-        let link = self.link.lock().ok().and_then(|l| l.clone());
+        if let InputEvent::PadModel { pad, model } = event
+            && let Ok(mut models) = self.models.lock()
+            && let Some(m) = models.get_mut(usize::from(pad))
+        {
+            *m = Some(model);
+        }
+        let Some(link) = self.link.lock().ok().and_then(|l| l.clone()) else {
+            return;
+        };
         let mut out = [0u8; MAX_DATAGRAM];
         let n = self.queue.lock().ok().and_then(|mut q| {
             q.push(event);
-            // Only with a session: `due` marks the events as sent.
-            let id = link.as_ref()?.session_id;
             q.due(Instant::now())
-                .map(|events| InputHeader::encode(id, events, &mut out))
+                .map(|events| InputHeader::encode(link.session_id, events, &mut out))
         });
         // Sent after the queue is let go.
-        if let (Some(link), Some(n)) = (link, n) {
+        if let Some(n) = n {
             link.send(&out[..n]);
         }
     }
 
+    /// A session begins (`Some`): its host learns what the pads are first.
+    /// Or it ends, and nothing goes out from here any more.
     pub(crate) fn connect(&self, link: Option<InputLink>) {
+        if link.is_some()
+            && let (Ok(models), Ok(mut q)) = (self.models.lock(), self.queue.lock())
+        {
+            (0..).zip(models.iter()).for_each(|(pad, model)| {
+                if let &Some(model) = model {
+                    q.push(InputEvent::PadModel { pad, model });
+                }
+            });
+        }
         if let Ok(mut l) = self.link.lock() {
             *l = link;
         }
@@ -144,14 +166,28 @@ impl InputHandle {
 /// Gamepad events for the host while `focused` says the window has the
 /// focus, dropped otherwise: pads follow the focus like keyboard and
 /// mouse (losing it releases everything; a pad must not play on the host
-/// while the user does something else here).
+/// while the user does something else here). What a pad is goes on either
+/// way: it is said once, usually before the window has the focus. A stick
+/// held since before the focus came is where it is with the next event.
 pub fn pad_events_while_focused(
     input: Arc<InputHandle>,
     focused: Arc<AtomicBool>,
 ) -> impl FnMut(InputEvent) + Send + 'static {
+    let mut away: BTreeMap<(u8, PadAxis), i32> = BTreeMap::new();
     move |e| {
         if focused.load(Ordering::Acquire) {
+            while let Some(((pad, axis), value)) = away.pop_first() {
+                input.push(InputEvent::PadAxis { pad, axis, value });
+            }
             input.push(e);
+            return;
+        }
+        match e {
+            InputEvent::PadModel { .. } => input.push(e),
+            InputEvent::PadAxis { pad, axis, value } => {
+                away.insert((pad, axis), value);
+            }
+            _ => {}
         }
     }
 }

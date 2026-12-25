@@ -14,6 +14,8 @@ network. The host serves the page itself.
    with `fernsicht-host-agent pair`.
 3. Enter the PIN in the browser and click **“Verbinden”** (connect). If another device uses
    the host, the page says so and the button reads “Übernehmen” (take over): that ends its session.
+   While the host does not answer (off, asleep, another network), the page says that and goes on
+   once it does.
 
 ## How it works
 
@@ -43,10 +45,12 @@ network. The host serves the page itself.
   smooths jitter with a render time of its own and waits for the sound.
 - **Input:** In **Desktop** mode the mouse controls the host directly, and
   the host's pointer image is the browser's own pointer (it moves at once,
-  without the round trip) as soon as the host knows its tip. In
+  without the round trip) as soon as the host knows its tip; one above
+  128 px, which browsers refuse, is drawn over the picture. In
   **Gaming** mode a click into the video captures the mouse pointer, and
   Esc releases it; where the browser can, the movement is raw, without the
-  desktop's acceleration (`unadjustedMovement`). On secure pages Chrome
+  desktop's acceleration (`unadjustedMovement`). Buttons can be held together (aim with the right
+  one, shoot with the left). On secure pages Chrome
   reports moves the moment the system does (`pointerrawupdate`), not with
   the next frame. Controllers work through the Gamepad API; some browsers
   only expose them on HTTPS pages.
@@ -54,7 +58,14 @@ network. The host serves the page itself.
   picture shows “Verbindung unterbrochen …” and continues when it comes
   back; after 10 s without it, the session ends. Leaving the page (browser
   back, closing the tab) ends the session on the host at once. A browser
-  that never manages to connect (blocked UDP) is given up after 10 s.
+  that never manages to connect (blocked UDP) is given up after 10 s; the
+  page then says that a firewall or a VPN may be in the way. “Neu verbinden”
+  (connect again) starts the next session at once, in the same mode, if the
+  host remembers the browser; otherwise it leads to the PIN.
+- **While it runs** the page asks before it closes or reloads (Ctrl+W and
+  Ctrl+R would end the session), and on secure pages it keeps the screen on.
+- **Sound:** a browser that refuses sound before a click on the page shows
+  the picture without it and the button “Ton einschalten” (turn sound on).
 - **Monitors:** with two or more monitors on the host, “Bildschirm wählen”
   (choose screen) in the toolbar switches the one shown.
 - **System keys:** Ctrl+Alt+Del, the Super key (KDE: Meta) and similar keys are in
@@ -64,7 +75,7 @@ network. The host serves the page itself.
 - **Toolbar by keyboard:** Ctrl+Alt+T moves the keyboard into the toolbar,
   Esc gives it back to the host; Ctrl+Alt+F shows and hides the toolbar.
 - **What does not work:** Keys that the browser keeps for itself (for
-  example Ctrl+W) do not reach the host. Use the app for that.
+  example Ctrl+T) do not reach the host. Use the app for that.
 - **As an app on the phone:** iPhones have no full screen for web pages.
   Add the page to the home screen (Safari: Share → “Add to Home Screen”)
   and open it from there: then the browser's bars are gone. It keeps its
@@ -134,8 +145,10 @@ The browser keeps what it remembers per address: one remembered over
   your finger moves the pointer like on a touchpad, which is easier for
   small targets. In Gaming mode this always applies (phones have no
   pointer capture).
-- **On-screen keyboard:** keyboard icon in the toolbar. What you type is
-  sent to the host as key presses, word suggestions included. For this the
+- **On-screen keyboard:** the keyboard icon in the toolbar opens and
+  closes it. What you type is
+  sent to the host as key presses, word suggestions included. The picture
+  shrinks to the part above the keyboard. For the typing the
   viewer assumes that the host uses the keyboard layout of the browser
   language (German or US).
 - Portrait and landscape both work; the video adapts when you rotate the

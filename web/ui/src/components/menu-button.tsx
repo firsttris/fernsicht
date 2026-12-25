@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cn } from "../lib/utils";
-import { Button } from "./button";
+import { IconButton } from "./button";
 
 export interface MenuItem {
   label: string;
@@ -61,11 +61,9 @@ export function MenuButton({
 
   return (
     <div ref={root} className="relative">
-      <Button
+      <IconButton
         ref={trigger}
-        size="icon"
-        variant="ghost"
-        aria-label={label}
+        label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -78,7 +76,7 @@ export function MenuButton({
         }}
       >
         {icon}
-      </Button>
+      </IconButton>
       {open && (
         <div
           ref={menu}

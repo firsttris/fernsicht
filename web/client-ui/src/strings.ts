@@ -15,6 +15,7 @@ const ENGLISH = {
   "verbunden mit {name}": "connected to {name}",
   "PIN für das neue Gerät": "PIN for the new device",
   "gilt noch {time}": "valid for {time}",
+  "„{name}“ ist jetzt gekoppelt.": "“{name}” is paired now.",
   "Gerät koppeln": "Pair device",
   "Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host-agent":
     "Sharing is set up, but the host is not running. Log: journalctl -u fernsicht-host-agent",
@@ -206,6 +207,15 @@ const ENGLISH = {
   "Der Host antwortet nicht. Läuft er noch?": "The host does not answer. Is it still running?",
   "Die Grafikkarte dieses Computers reagiert nicht mehr; die Sitzung wurde beendet.":
     "This computer's graphics card stopped responding; the session was ended.",
+  "Dieser Computer kann das Bild des Hosts nicht dekodieren. Es fehlt ein Grafiktreiber mit Hardware-Decoder (Vulkan Video, VAAPI oder NVDEC).":
+    "This computer cannot decode the host's picture. A graphics driver with a hardware decoder is missing (Vulkan Video, VAAPI or NVDEC).",
+  "Die Sitzung wurde am Host beendet.": "The session was ended at the host.",
+  "Ein anderes Gerät hat die Sitzung übernommen.": "Another device took the session over.",
+  "Der Host hat die Sitzung beendet und kam nicht zurück.":
+    "The host ended the session and did not come back.",
+  "Nicht gesendet: {names}. Es gehen nur Dateien, und nur an ein verbundenes Gerät (kein Browser).":
+    "Not sent: {names}. Only files can be sent, and only to a connected device (not a browser).",
+  "Meldung schließen": "Close message",
   "Abgebrochen.": "Cancelled.",
   "Es fehlt pkexec (polkit), um als Administrator einzurichten.":
     "pkexec (polkit) is missing to set this up as administrator.",

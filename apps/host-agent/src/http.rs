@@ -6,9 +6,9 @@
 //! way ([`crate::tls`]).
 
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -24,6 +24,12 @@ pub const MAX_BODY: usize = 64 * 1024;
 pub const REQUEST_TIME: Duration = Duration::from_secs(10);
 /// Connections served at once; more wait in the kernel's backlog.
 pub const MAX_CONNECTIONS: usize = 32;
+/// Of those, one address's: a browser opens six to a host. One device that
+/// holds its connections open leaves room for the others.
+pub const MAX_PER_ADDRESS: usize = 8;
+/// How long a connection lives at most: the request, a session's start
+/// (fifteen seconds) and a page over a slow link.
+const ANSWER_TIME: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -218,18 +224,22 @@ fn write_response(stream: &mut impl Write, r: Response, head_only: bool) -> io::
 /// A connection whose request must arrive by a deadline: every read waits
 /// only for what is left, so a client that drips bytes (of a TLS handshake,
 /// too) gets no more time.
+/// The answer must be taken by one, too: one who reads a page a byte at a
+/// time holds a thread no longer than that.
 pub struct Timed {
     stream: TcpStream,
     deadline: Instant,
+    answered_by: Instant,
 }
 
 impl Timed {
     fn new(stream: TcpStream, time: Duration) -> io::Result<Self> {
         stream.set_nonblocking(false)?;
-        stream.set_write_timeout(Some(REQUEST_TIME))?;
+        let now = Instant::now();
         Ok(Self {
             stream,
-            deadline: Instant::now() + time,
+            deadline: now + time,
+            answered_by: now + ANSWER_TIME,
         })
     }
 
@@ -261,6 +271,12 @@ impl Read for Timed {
 
 impl Write for Timed {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let left = self.answered_by.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream
+            .set_write_timeout(Some(left.min(REQUEST_TIME)))?;
         self.stream.write(buf)
     }
 
@@ -312,6 +328,35 @@ fn answer(
     Ok(())
 }
 
+/// The connections being answered, by address.
+type Open = Arc<Mutex<Vec<IpAddr>>>;
+
+/// A connection's place among them, given back when it is dropped, however
+/// its thread ends.
+struct Place(Open, IpAddr);
+
+impl Place {
+    /// `None` when all are taken, or all of `from`'s.
+    fn take(open: &Open, from: IpAddr) -> Option<Self> {
+        let mut o = open.lock().unwrap_or_else(PoisonError::into_inner);
+        let its = o.iter().filter(|a| **a == from).count();
+        if o.len() >= MAX_CONNECTIONS || its >= MAX_PER_ADDRESS {
+            return None;
+        }
+        o.push(from);
+        Some(Self(open.clone(), from))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut o = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(i) = o.iter().position(|a| *a == self.1) {
+            o.swap_remove(i);
+        }
+    }
+}
+
 /// Serves `handle` on `listener` until `stop`, each connection on its own
 /// thread, at most [`MAX_CONNECTIONS`] at once.
 pub fn serve(
@@ -322,7 +367,7 @@ pub fn serve(
 ) -> io::Result<JoinHandle<()>> {
     listener.set_nonblocking(true)?;
     let (handle, tls) = (Arc::new(handle), Arc::new(tls));
-    let running = Arc::new(AtomicUsize::new(0));
+    let open = Open::default();
     std::thread::Builder::new()
         .name("web".into())
         .spawn(move || {
@@ -334,11 +379,14 @@ pub fn serve(
                         continue;
                     }
                     Err(e) => {
+                        // Out of files, say: again at once would only burn
+                        // a core.
                         log::debug!("web: accept: {e}");
+                        std::thread::sleep(Duration::from_millis(100));
                         continue;
                     }
                 };
-                if running.load(Ordering::Acquire) >= MAX_CONNECTIONS {
+                let Some(place) = Place::take(&open, from.ip()) else {
                     // Busy: told so instead of piling up threads.
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
                     let _ = write_response(
@@ -347,20 +395,19 @@ pub fn serve(
                         false,
                     );
                     continue;
-                }
-                running.fetch_add(1, Ordering::AcqRel);
-                let (handle, tls, done) = (handle.clone(), tls.clone(), running.clone());
+                };
+                let (handle, tls) = (handle.clone(), tls.clone());
                 let spawned =
                     std::thread::Builder::new()
                         .name("web-conn".into())
                         .spawn(move || {
+                            let _place = place;
                             if let Err(e) = answer(stream, from, &tls, &*handle) {
                                 log::debug!("web: {from}: {e}");
                             }
-                            done.fetch_sub(1, Ordering::AcqRel);
                         });
-                if spawned.is_err() {
-                    running.fetch_sub(1, Ordering::AcqRel);
+                if let Err(e) = spawned {
+                    log::warn!("web: {e}");
                 }
             }
         })
@@ -517,5 +564,20 @@ mod tests {
         assert!(answer.ends_with("/fast"));
         stop.store(true, Ordering::Relaxed);
         t.join().unwrap();
+    }
+
+    #[test]
+    fn one_address_leaves_room_for_the_others() {
+        let open = Open::default();
+        let ip = |n| IpAddr::from([192, 168, 1, n]);
+        let mut its: Vec<_> = (0..MAX_PER_ADDRESS)
+            .map(|_| Place::take(&open, ip(1)).unwrap())
+            .collect();
+        assert!(Place::take(&open, ip(1)).is_none());
+        assert!(Place::take(&open, ip(2)).is_some());
+        its.pop();
+        assert!(Place::take(&open, ip(1)).is_some(), "given back");
+        let _all: Vec<_> = (3..).map_while(|n| Place::take(&open, ip(n))).collect();
+        assert_eq!(open.lock().unwrap().len(), MAX_CONNECTIONS);
     }
 }

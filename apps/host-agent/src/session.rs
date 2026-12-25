@@ -11,7 +11,7 @@ use fernsicht_capture::Frame;
 use fernsicht_core::Slot;
 use fernsicht_input::{Dedup, InputSink};
 use fernsicht_net::{LossEstimator, RateController, Signals};
-use fernsicht_proto::{Bye, Codec, Feedback, InputHeader};
+use fernsicht_proto::{Bye, ByeReason, Codec, Feedback, InputHeader};
 use fernsicht_secure::PublicKey;
 
 use crate::config::SessionParams;
@@ -95,15 +95,19 @@ impl Session {
 }
 
 /// Tells a native client its session is over (a browser has its own way).
-pub(crate) fn say_bye(s: &Session, out: &mut [u8]) {
+pub(crate) fn say_bye(s: &Session, why: ByeReason, out: &mut [u8]) {
     if s.web {
         return;
     }
-    let n = Bye {
-        session_id: s.params.session_id,
+    // The second for clients that do not know the reason.
+    for reason in [Some(why), None] {
+        let n = Bye {
+            session_id: s.params.session_id,
+            reason,
+        }
+        .encode(out);
+        let _ = s.link.send(&out[..n]);
     }
-    .encode(out);
-    let _ = s.link.send(&out[..n]);
 }
 
 pub(crate) fn log_session(s: &Session, who: &str) {

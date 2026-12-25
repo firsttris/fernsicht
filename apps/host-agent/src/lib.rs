@@ -21,6 +21,7 @@ pub mod control;
 mod dispatch;
 mod encode;
 mod files;
+mod handover;
 mod health;
 mod http;
 mod input;
@@ -69,7 +70,7 @@ use crossbeam_channel::{Receiver, bounded};
 use fernsicht_core::now_us;
 use fernsicht_core::thread::make_current_hot;
 use fernsicht_net::socket;
-use fernsicht_proto::{MAX_DATAGRAM, Packet};
+use fernsicht_proto::{ByeReason, MAX_DATAGRAM, Packet};
 
 use session::say_bye;
 
@@ -228,7 +229,7 @@ impl HostAgent {
             }
         }
         if let Some(s) = l.session.take() {
-            say_bye(&s, &mut l.out);
+            say_bye(&s, ByeReason::Stopped, &mut l.out);
             s.stop();
         }
         self.tailscale_stop.store(true, Ordering::Relaxed);

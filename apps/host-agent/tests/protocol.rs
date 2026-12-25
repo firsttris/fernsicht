@@ -311,6 +311,7 @@ fn bye_stops_the_stream() {
     peer.send(|b| {
         Bye {
             session_id: ack.session_id,
+            reason: None,
         }
         .encode(b)
     });
@@ -327,6 +328,7 @@ fn bye_with_wrong_session_is_ignored() {
     peer.send(|b| {
         Bye {
             session_id: ack.session_id ^ 1,
+            reason: None,
         }
         .encode(b)
     });
@@ -385,6 +387,7 @@ fn feedback_from_a_stranger_is_ignored() {
     stranger.send(|b| {
         Bye {
             session_id: ack.session_id,
+            reason: None,
         }
         .encode(b)
     });

@@ -118,7 +118,7 @@ impl RtcSession {
 
     fn run(&mut self, out: &Receiver<WebOut>) -> anyhow::Result<()> {
         let local = self.socket.local_addr()?;
-        let net = receive_thread(self.socket.try_clone()?, self.shared.clone())?;
+        let (receiver, net) = receive_thread(self.socket.try_clone()?, self.shared.clone())?;
         let started = Instant::now();
         let result = (|| {
             while self.shared.running.load(Ordering::Acquire) {
@@ -137,7 +137,7 @@ impl RtcSession {
                 }
                 let wait = (deadline - now).min(Duration::from_millis(100));
                 select! {
-                    recv(net.1) -> m => {
+                    recv(net) -> m => {
                         let Ok((at, source, data)) = m else { return Ok(()) };
                         let Ok(contents) = data.as_slice().try_into() else { continue };
                         self.rtc.handle_input(Input::Receive(at, Receive {
@@ -158,7 +158,10 @@ impl RtcSession {
             Ok(())
         })();
         self.shared.running.store(false, Ordering::Release);
-        let _ = net.0.join();
+        // First what it sends to: with the channel full, it would wait for
+        // us while we wait for it.
+        drop(net);
+        let _ = receiver.join();
         result
     }
 

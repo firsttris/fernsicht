@@ -75,12 +75,21 @@ unit=$2
 offset=$3
 dir=/opt/fernsicht
 new=$(mktemp -d /opt/.fernsicht-new.XXXXXX)
+mnt=$(mktemp -d /opt/.fernsicht-mnt.XXXXXX)
+# Whatever goes wrong: nothing of it stays. Once moved, $new is not there.
+clean() {
+    umount "$mnt" 2>/dev/null || true
+    rmdir "$mnt" 2>/dev/null || true
+    rm -rf "$new"
+}
+trap clean EXIT
 cp "$appimage" "$new/Fernsicht.AppImage"
 chmod 755 "$new/Fernsicht.AppImage"
-mnt=$(mktemp -d /opt/.fernsicht-mnt.XXXXXX)
-if [ "$offset" != 0 ] && command -v unsquashfs >/dev/null 2>&1; then
-    unsquashfs -no-progress -o "$offset" -d "$new/app" "$new/Fernsicht.AppImage" >/dev/null
-elif [ "$offset" != 0 ] && mount -t squashfs -o loop,ro,nodev,nosuid,offset="$offset" \
+# An unsquashfs that cannot (without zstd, say): the next way.
+if [ "$offset" != 0 ] && command -v unsquashfs >/dev/null 2>&1 &&
+    unsquashfs -no-progress -o "$offset" -d "$new/app" "$new/Fernsicht.AppImage" >/dev/null 2>&1; then
+    :
+elif rm -rf "$new/app"; [ "$offset" != 0 ] && mount -t squashfs -o loop,ro,nodev,nosuid,offset="$offset" \
         "$new/Fernsicht.AppImage" "$mnt" 2>/dev/null; then
     mkdir "$new/app"
     cp -a "$mnt/." "$new/app/"
@@ -119,10 +128,18 @@ fi
 "#;
 
 /// Run as root: the service and the host go; keys and pairings stay in
-/// /var/lib/fernsicht.
+/// /var/lib/fernsicht. One unit per call: with one that does not exist,
+/// `disable --now` stops none of them (systemd 253 to 256).
 pub const UNINSTALL_SCRIPT: &str = r#"set -eu
-systemctl disable --now fernsicht-host-agent.service fernsicht-host.service 2>/dev/null || true
-rm -f /etc/systemd/system/fernsicht-host-agent.service /etc/systemd/system/fernsicht-host.service
+for unit in fernsicht-host-agent.service fernsicht-host.service; do
+    systemctl disable --now "$unit" 2>/dev/null || true
+    systemctl stop "$unit" 2>/dev/null || true
+    if systemctl is-active --quiet "$unit"; then
+        echo "$unit is still running" >&2
+        exit 1
+    fi
+    rm -f "/etc/systemd/system/$unit"
+done
 rm -rf /opt/fernsicht /usr/local/bin/fernsicht-host-agent /usr/local/share/fernsicht
 systemctl daemon-reload
 "#;
@@ -317,7 +334,10 @@ mod tests {
         assert!(INSTALL_SCRIPT.contains("systemctl enable fernsicht-host-agent.service"));
         // An update from before the rename: the old unit is removed.
         assert!(INSTALL_SCRIPT.contains(&format!("rm -f {OLD_UNIT_PATH}")));
-        assert!(UNINSTALL_SCRIPT.contains(OLD_UNIT_PATH) && UNINSTALL_SCRIPT.contains(UNIT_PATH));
+        for unit in [OLD_UNIT_PATH, UNIT_PATH] {
+            let name = unit.rsplit('/').next().unwrap();
+            assert!(UNINSTALL_SCRIPT.contains(name));
+        }
     }
 
     #[test]

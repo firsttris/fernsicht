@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use fernsicht_proto::ByeReason;
+
 /// A send error that is only packet loss: the network is gone for a
 /// moment (Wi-Fi roaming, a VPN reconnecting), a buffer is full, or a
 /// firewall dropped the packet. FEC and keyframes repair the picture once
@@ -143,16 +145,15 @@ impl End {
         }
     }
 
-    /// Whether the client gets a Bye (it is still there to hear it).
-    pub fn tells_the_client(self) -> bool {
-        matches!(
-            self,
-            End::StreamStopped
-                | End::Unpaired
-                | End::AccessChanged
-                | End::EndedHere
-                | End::EncoderHung
-        )
+    /// What the client is told; nothing when it is not there to hear it.
+    pub fn told(self) -> Option<ByeReason> {
+        match self {
+            End::TimedOut | End::BrowserLeft => None,
+            End::StreamStopped | End::EncoderHung => Some(ByeReason::Stopped),
+            End::Unpaired => Some(ByeReason::Unpaired),
+            End::AccessChanged => Some(ByeReason::AccessChanged),
+            End::EndedHere => Some(ByeReason::EndedHere),
+        }
     }
 }
 
@@ -348,8 +349,8 @@ mod tests {
         for web in [false, true] {
             assert_eq!(session_end(web, true, quiet, hung), Some(End::EncoderHung));
         }
-        assert!(End::EncoderHung.tells_the_client());
-        assert!(End::AccessChanged.tells_the_client());
+        assert!(End::EncoderHung.told().is_some());
+        assert!(End::AccessChanged.told().is_some());
     }
 
     #[test]

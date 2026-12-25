@@ -11,7 +11,7 @@ use fernsicht_render::{PANELS, Panel};
 
 type OnStats = Box<dyn Fn(Stats) + Send + Sync>;
 type OnAway = Box<dyn Fn(bool) + Send + Sync>;
-type OnViewOnly = Box<dyn Fn() + Send + Sync>;
+type OnSession = Box<dyn Fn(bool) + Send + Sync>;
 
 /// The panels over the picture, by place.
 pub type Panels = [Option<Panel>; PANELS];
@@ -25,7 +25,7 @@ pub struct HudShare {
     /// The host is away, and who wants to know.
     away: AtomicBool,
     on_away: Mutex<Vec<OnAway>>,
-    on_view_only: OnceLock<OnViewOnly>,
+    on_session: OnceLock<OnSession>,
 }
 
 impl Default for HudShare {
@@ -36,7 +36,7 @@ impl Default for HudShare {
             on_stats: OnceLock::new(),
             away: AtomicBool::new(false),
             on_away: Mutex::default(),
-            on_view_only: OnceLock::new(),
+            on_session: OnceLock::new(),
         }
     }
 }
@@ -67,15 +67,15 @@ impl HudShare {
         }
     }
 
-    /// Tells `f` on the network thread when a session starts in which the
-    /// host takes no input from this device. The first caller counts.
-    pub fn on_view_only(&self, f: impl Fn() + Send + Sync + 'static) {
-        let _ = self.on_view_only.set(Box::new(f));
+    /// Tells `f` on the network thread when a session starts, and whether
+    /// this device may only watch in it. The first caller counts.
+    pub fn on_session(&self, f: impl Fn(bool) + Send + Sync + 'static) {
+        let _ = self.on_session.set(Box::new(f));
     }
 
-    pub(crate) fn tell_view_only(&self) {
-        if let Some(f) = self.on_view_only.get() {
-            f();
+    pub(crate) fn tell_session(&self, view_only: bool) {
+        if let Some(f) = self.on_session.get() {
+            f(view_only);
         }
     }
 

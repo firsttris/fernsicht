@@ -4,14 +4,18 @@ import { FakePeerConnection, installFakes } from "../test-rtc";
 import {
   connect,
   connectErrorText,
-  connectionPhase,
+  type ConnectionNow,
+  type ConnectionPhase,
+  connectionNow,
   currentSession,
   fetchHostInfo,
   frameTiming,
   holdSession,
+  hostView,
   type HostStats,
   meanTiming,
   parseToBrowser,
+  phaseStep,
   summarize,
 } from "./host";
 
@@ -25,16 +29,41 @@ const answer = { type: "answer", sdp: "v=0 answer" };
 describe("host API", () => {
   it("finds the host serving the page, or none", async () => {
     installFakes(() => ({ status: 200, body: { name: "zentrale", pairing: true } }));
-    expect(await fetchHostInfo()).toEqual({ name: "zentrale", pairing: true, busy: false });
+    expect(await fetchHostInfo()).toEqual({
+      kind: "host",
+      host: { name: "zentrale", pairing: true, busy: false },
+    });
+    const none = { kind: "none" };
     // A plain web server answers every path with the page.
     installFakes(() => ({ status: 200, body: "<!doctype html>", json: false }));
-    expect(await fetchHostInfo()).toBeNull();
+    expect(await fetchHostInfo()).toEqual(none);
     installFakes(() => ({ status: 404, body: {} }));
-    expect(await fetchHostInfo()).toBeNull();
+    expect(await fetchHostInfo()).toEqual(none);
     installFakes(() => ({ status: 200, body: { nonsense: 1 } }));
-    expect(await fetchHostInfo()).toBeNull();
+    expect(await fetchHostInfo()).toEqual(none);
+  });
+
+  it("tells a host that is silent or refuses from none", async () => {
     installFakes(() => "offline");
-    expect(await fetchHostInfo()).toBeNull();
+    expect(await fetchHostInfo()).toEqual({ kind: "failed", error: "unreachable" });
+    installFakes(() => ({ status: 502, body: "Bad Gateway", json: false }));
+    expect(await fetchHostInfo()).toEqual({ kind: "failed", error: "unreachable" });
+    installFakes(() => ({ status: 403, body: { error: "wrong-host" } }));
+    expect(await fetchHostInfo()).toEqual({ kind: "failed", error: "wrong-host" });
+  });
+
+  it("keeps a host it has seen, and the demo only from the first answer on", () => {
+    const host = { name: "zentrale", pairing: true, busy: false };
+    const silent = { kind: "failed", error: "unreachable" } as const;
+    const none = { kind: "none" } as const;
+    const seen = hostView(undefined, { kind: "host", host });
+    expect(seen).toEqual({ kind: "host", host, answers: true });
+    expect(hostView(seen, silent)).toEqual({ kind: "host", host, answers: false });
+    expect(hostView(seen, none)).toEqual({ kind: "host", host, answers: false });
+    expect(hostView(undefined, silent)).toEqual(silent);
+    expect(hostView(silent, none)).toEqual(none);
+    expect(hostView(none, silent)).toEqual(none);
+    expect(hostView(silent, { kind: "host", host })).toEqual(seen);
   });
 
   it("offers to receive picture and sound and sends the PIN", async () => {
@@ -101,14 +130,27 @@ describe("host API", () => {
   });
 
   it("tells a passing interruption from the end", () => {
-    expect(connectionPhase("connected", "open")).toBe("live");
-    expect(connectionPhase("connecting", "connecting")).toBe("live");
-    expect(connectionPhase("disconnected", "open")).toBe("interrupted");
-    expect(connectionPhase("failed", "open")).toBe("ended");
-    expect(connectionPhase("closed", "open")).toBe("ended");
+    expect(connectionNow("connected", "open")).toBe("live");
+    expect(connectionNow("new", "connecting")).toBe("connecting");
+    expect(connectionNow("connecting", "connecting")).toBe("connecting");
+    expect(connectionNow("disconnected", "open")).toBe("interrupted");
+    expect(connectionNow("failed", "open")).toBe("ended");
+    expect(connectionNow("closed", "open")).toBe("ended");
     // The host closed the data channel: over, whatever ICE says.
-    expect(connectionPhase("connected", "closed")).toBe("ended");
-    expect(connectionPhase("disconnected", "closing")).toBe("ended");
+    expect(connectionNow("connected", "closed")).toBe("ended");
+    expect(connectionNow("disconnected", "closing")).toBe("ended");
+  });
+
+  it("tells a connection that ended from one that never was", () => {
+    const run = (...now: ConnectionNow[]) => now.reduce<ConnectionPhase>(phaseStep, "connecting");
+    expect(run("connecting", "live")).toBe("live");
+    expect(run("connecting", "ended")).toBe("unreached");
+    // ICE was there for a moment, the encryption was not.
+    expect(run("interrupted")).toBe("connecting");
+    expect(run("live", "interrupted", "connecting")).toBe("interrupted");
+    expect(run("live", "interrupted", "live")).toBe("live");
+    expect(run("live", "ended", "live")).toBe("ended");
+    expect(run("ended", "live")).toBe("unreached");
   });
 
   it("closes a session no page holds any more", async () => {

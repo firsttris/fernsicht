@@ -142,9 +142,13 @@ export function createCursorAssembler(): (p: CursorPiece) => CursorImage | null 
   };
 }
 
+/** Browsers refuse larger CSS cursors (Chrome and Firefox: 128 px). */
+const OWN_CURSOR_MAX_PX = 128;
+
 /** The pointer as the browser's own: its size on the page and the hotspot,
  * scaled like the picture (`placed`, from `placement`). `null` while the
- * host's hotspot is not known or the image is not the one shown. */
+ * host's hotspot is not known, the image is not the one shown, or it is too
+ * large for a CSS cursor: then it is drawn over the picture. */
 export function localCursor(
   at: CursorPosition | null,
   image: CursorImage | null,
@@ -154,6 +158,7 @@ export function localCursor(
   const scale = placed.width / image.width;
   const width = Math.max(1, Math.round(image.width * scale));
   const height = Math.max(1, Math.round(image.height * scale));
+  if (Math.max(width, height) > OWN_CURSOR_MAX_PX) return null;
   const clamp = (v: number, max: number) => Math.min(max - 1, Math.max(0, Math.round(v * scale)));
   return {
     serial: image.serial,

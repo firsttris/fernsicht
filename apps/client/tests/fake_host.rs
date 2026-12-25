@@ -33,6 +33,7 @@ struct Script {
     corrupt_every: u32,
     /// Send `Bye` after this many frames.
     bye_after: Option<u32>,
+    bye_reason: Option<ByeReason>,
     /// Stop answering anything after this long.
     go_silent_after: Option<Duration>,
     /// Be back after this long, as a new process: another session, its
@@ -52,6 +53,7 @@ impl Default for Script {
             stream: true,
             corrupt_every: 0,
             bye_after: None,
+            bye_reason: None,
             go_silent_after: None,
             back_after: None,
             monitors: false,
@@ -217,6 +219,7 @@ fn serve(sock: UdpSocket, script: Script, stop: &AtomicBool, seen: &Mutex<Observ
         if script.bye_after.is_some_and(|n| frame_id >= n) {
             let n = Bye {
                 session_id: session,
+                reason: script.bye_reason,
             }
             .encode(&mut out);
             sock.send_to(&out[..n], peer).unwrap();
@@ -521,6 +524,32 @@ fn host_bye_ends_the_run_early() {
     host.finish();
     assert!(started.elapsed() < Duration::from_secs(3));
     assert!(s.frames_presented >= 5, "{s:?}");
+}
+
+/// Why the host ended it decides whether the client tries again.
+#[test]
+fn a_goodbye_with_a_reason_is_a_failure_that_says_it() {
+    for (reason, code) in [
+        (ByeReason::TakenOver, FailureCode::TakenOver),
+        (ByeReason::EndedHere, FailureCode::EndedByHost),
+        (ByeReason::Unpaired, FailureCode::NotPaired),
+    ] {
+        let host = FakeHost::start(Script {
+            bye_after: Some(3),
+            bye_reason: Some(reason),
+            ..Script::default()
+        });
+        let cfg = ClientConfig {
+            host: host.addr.clone(),
+            reconnect_for: Some(Duration::from_secs(20)),
+            ..ClientConfig::default()
+        };
+        let started = Instant::now();
+        let err = run(cfg, Arc::new(AtomicBool::new(false))).unwrap_err();
+        assert_eq!(failure_of(&err).code, code);
+        assert!(started.elapsed() < Duration::from_secs(10), "tried again");
+        host.finish();
+    }
 }
 
 #[test]

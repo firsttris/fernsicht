@@ -14,14 +14,16 @@
 //! {"cmd":"disconnect"}           → {"ok":true} (ends the running session)
 //! {"cmd":"set","gpu_boost":true} → {"ok":true} (kept in the state directory)
 //! {"cmd":"send","path":"/home/x/a.pdf"} → {"ok":true} (that file goes to the
-//!                                  connected device; read as the caller)
+//!                                  connected device; the caller opened it
+//!                                  and hands it over: SCM_RIGHTS, unix(7))
 //! ```
 //!
 //! Who may ask: root, the user the host runs as, and the user at the
 //! desktop (the kernel tells the caller's uid, SO_PEERCRED). The person in
 //! front of the screen may pair devices; other local users may not.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::files::Outgoing;
+use crate::handover;
 use crate::tailscale::Reach;
 use crate::{HostSecurity, HostSettings};
 
@@ -56,7 +59,7 @@ pub enum Request {
     Set {
         gpu_boost: Option<bool>,
     },
-    /// Send a file to the connected device; read as the caller.
+    /// Send a file to the connected device; the open file comes with it.
     Send {
         path: PathBuf,
     },
@@ -188,6 +191,7 @@ pub fn handle(
     allowed: &[u32],
     sec: &HostSecurity,
     run: &Running,
+    file: Option<File>,
 ) -> Value {
     if !allowed.contains(&uid) {
         return failed("not allowed: only root and the desktop's user");
@@ -255,7 +259,7 @@ pub fn handle(
             Ok(()) => done(),
             Err(e) => failed(&format!("{device}: {e}")),
         },
-        Request::Send { path } => match run.files.send(path, uid) {
+        Request::Send { path } => match run.files.send(path, file) {
             Ok(()) => done(),
             Err(e) => failed(e),
         },
@@ -370,36 +374,41 @@ fn answer(
     // Who it is comes first: a caller who may not ask is answered without
     // reading anything.
     if !allowed.contains(&uid) {
-        let _ = writeln!(w, "{}", handle("", uid, allowed, sec, run));
+        let _ = writeln!(w, "{}", handle("", uid, allowed, sec, run, None));
         return;
     }
-    let Some(line) = read_line_within(&stream, within) else {
+    let Some((line, file)) = read_line_within(&stream, within) else {
         return;
     };
-    let reply = handle(line.trim(), uid, allowed, sec, run);
+    let reply = handle(line.trim(), uid, allowed, sec, run, file);
     let _ = writeln!(w, "{reply}");
 }
 
 /// One line of at most [`MAX_REQUEST`] bytes, within `within` in total
-/// (not per read: a caller dripping a byte at a time is cut off too).
-fn read_line_within(mut stream: &UnixStream, within: Duration) -> Option<String> {
+/// (not per read: a caller dripping a byte at a time is cut off too), and
+/// the open file that came with it, if one did.
+fn read_line_within(stream: &UnixStream, within: Duration) -> Option<(String, Option<File>)> {
     let deadline = std::time::Instant::now() + within;
     let mut buf = Vec::new();
     let mut byte = [0u8; 256];
+    let mut file = None;
     while !buf.contains(&b'\n') {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() || buf.len() > MAX_REQUEST || stream.set_read_timeout(Some(left)).is_err()
         {
             return None;
         }
-        match stream.read(&mut byte) {
-            Ok(0) => break,
-            Ok(n) => buf.extend_from_slice(&byte[..n]),
+        match handover::receive(stream, &mut byte) {
+            Ok((0, _)) => break,
+            Ok((n, f)) => {
+                buf.extend_from_slice(&byte[..n]);
+                file = f.or(file);
+            }
             Err(_) => return None,
         }
     }
     let end = buf.iter().position(|&b| b == b'\n').unwrap_or(buf.len());
-    String::from_utf8(buf[..end].to_vec()).ok()
+    Some((String::from_utf8(buf[..end].to_vec()).ok()?, file))
 }
 
 /// Asks the host at `path` and reads its answer as `T`.
@@ -410,12 +419,26 @@ pub fn ask<T: DeserializeOwned>(path: &Path, req: &Request) -> anyhow::Result<T>
 
 /// Sends one request to a host's control socket and returns the answer.
 pub fn request(path: &Path, req: &impl Serialize) -> anyhow::Result<Value> {
+    request_with(path, req, None)
+}
+
+/// The same, and hands over an open file.
+pub fn request_with(
+    path: &Path,
+    req: &impl Serialize,
+    file: Option<&File>,
+) -> anyhow::Result<Value> {
     use anyhow::Context;
     let stream = UnixStream::connect(path)
         .with_context(|| format!("no host at {} (is the host running?)", path.display()))?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut w = &stream;
-    writeln!(w, "{}", serde_json::to_string(req)?)?;
+    let line = format!("{}\n", serde_json::to_string(req)?);
+    let sent = match file {
+        Some(f) => handover::send(&stream, line.as_bytes(), f)?,
+        None => 0,
+    };
+    w.write_all(&line.as_bytes()[sent..])?;
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line)?;
     let v: Value = serde_json::from_str(line.trim()).context("odd answer from the host")?;
@@ -500,6 +523,7 @@ mod tests {
             &[1000],
             &s,
             &Running::default(),
+            None,
         );
         assert_eq!(r["ok"], true);
         assert!(s.take_end_request());
@@ -510,24 +534,24 @@ mod tests {
     fn status_pair_and_unpair() {
         let s = sec();
         let run = Running::default();
-        let st = handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run);
+        let st = handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run, None);
         assert_eq!(st["ok"], true);
         assert_eq!(st["name"], "zentrale");
         assert_eq!(st["paired"][0]["name"], "bazzite");
         assert_eq!(st["session"], Value::Null);
         assert_eq!(st["pairing"], Value::Null);
 
-        let p = handle(r#"{"cmd":"pair"}"#, 1000, &[1000], &s, &run);
+        let p = handle(r#"{"cmd":"pair"}"#, 1000, &[1000], &s, &run, None);
         assert_eq!(p["pin"].as_str().unwrap().len(), 6);
         assert!(
-            handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run)["pairing"]
+            handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run, None)["pairing"]
                 .as_u64()
                 .unwrap()
                 > 290
         );
-        handle(r#"{"cmd":"stop_pairing"}"#, 1000, &[1000], &s, &run);
+        handle(r#"{"cmd":"stop_pairing"}"#, 1000, &[1000], &s, &run, None);
         assert_eq!(
-            handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run)["pairing"],
+            handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run, None)["pairing"],
             Value::Null
         );
 
@@ -540,7 +564,7 @@ mod tests {
             encrypted: true,
             since: 7,
         });
-        let st = handle(r#"{"cmd":"status"}"#, 0, &[0], &s, &run);
+        let st = handle(r#"{"cmd":"status"}"#, 0, &[0], &s, &run, None);
         assert_eq!(st["session"]["width"], 2560);
 
         let u = handle(
@@ -549,6 +573,7 @@ mod tests {
             &[1000],
             &s,
             &run,
+            None,
         );
         assert_eq!(u["ok"], true);
         assert!(s.paired().is_empty());
@@ -558,6 +583,7 @@ mod tests {
             &[1000],
             &s,
             &run,
+            None,
         );
         assert_eq!(again["ok"], false);
     }
@@ -574,7 +600,7 @@ mod tests {
             ..Running::default()
         };
         assert!(set.gpu_boost(), "on unless switched off");
-        let st = handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run);
+        let st = handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run, None);
         assert_eq!(st["gpu_boost"], true);
         let r = handle(
             r#"{"cmd":"set","gpu_boost":false}"#,
@@ -582,6 +608,7 @@ mod tests {
             &[1000],
             &s,
             &run,
+            None,
         );
         assert_eq!(r["ok"], true);
         assert!(!set.gpu_boost());
@@ -589,10 +616,17 @@ mod tests {
             !HostSettings::load(file.clone()).gpu_boost(),
             "kept on disk"
         );
-        let bad = handle(r#"{"cmd":"set"}"#, 1000, &[1000], &s, &run);
+        let bad = handle(r#"{"cmd":"set"}"#, 1000, &[1000], &s, &run, None);
         assert_eq!(bad["ok"], false);
         // A stranger may not change it.
-        let r = handle(r#"{"cmd":"set","gpu_boost":true}"#, 1001, &[1000], &s, &run);
+        let r = handle(
+            r#"{"cmd":"set","gpu_boost":true}"#,
+            1001,
+            &[1000],
+            &s,
+            &run,
+            None,
+        );
         assert_eq!(r["ok"], false);
         assert!(!set.gpu_boost());
         // A broken file: the default.
@@ -605,27 +639,50 @@ mod tests {
     fn strangers_and_nonsense_are_turned_away() {
         let s = sec();
         let run = Running::default();
-        let r = handle(r#"{"cmd":"pair"}"#, 1001, &[0, 1000], &s, &run);
+        let r = handle(r#"{"cmd":"pair"}"#, 1001, &[0, 1000], &s, &run, None);
         assert_eq!(r["ok"], false);
         assert!(s.pairing_remaining().is_none(), "no pairing for strangers");
-        assert_eq!(handle("hello", 1000, &[1000], &s, &run)["ok"], false);
+        assert_eq!(handle("hello", 1000, &[1000], &s, &run, None)["ok"], false);
         assert_eq!(
-            handle(r#"{"cmd":"rm -rf"}"#, 1000, &[1000], &s, &run)["ok"],
+            handle(r#"{"cmd":"rm -rf"}"#, 1000, &[1000], &s, &run, None)["ok"],
             false
         );
         assert_eq!(
-            handle(r#"{"cmd":"unpair"}"#, 1000, &[1000], &s, &run)["ok"],
+            handle(r#"{"cmd":"unpair"}"#, 1000, &[1000], &s, &run, None)["ok"],
             false
         );
     }
 
     #[test]
     fn a_file_needs_a_session_and_its_whole_path() {
-        let ask = |request| handle(request, 1000, &[1000], &sec(), &Running::default());
+        let file = || std::env::current_exe().and_then(File::open).ok();
+        let ask = |request| handle(request, 1000, &[1000], &sec(), &Running::default(), file());
         let r = ask(r#"{"cmd":"send","path":"/tmp/a.txt"}"#);
         assert_eq!(r["error"], crate::files::NOBODY);
         let r = ask(r#"{"cmd":"send","path":"a.txt"}"#);
         assert_eq!(r["error"], crate::files::NOT_WHOLE);
+    }
+
+    #[test]
+    fn a_file_is_handed_over_open() {
+        use std::io::{Read, Seek};
+        let (here, there) = UnixStream::pair().unwrap();
+        let path = std::env::temp_dir().join(format!("fernsicht-fd-{}", std::process::id()));
+        std::fs::write(&path, b"what it says").unwrap();
+        let f = File::open(&path).unwrap();
+        // Gone from the file system: only the open file is left.
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(handover::send(&here, b"{}\n", &f).unwrap(), 3);
+        let (line, got) = read_line_within(&there, Duration::from_secs(1)).unwrap();
+        assert_eq!(line, "{}");
+        let (mut got, mut text) = (got.unwrap(), String::new());
+        got.rewind().unwrap();
+        got.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "what it says");
+        // One without a file.
+        (&here).write_all(b"x\n").unwrap();
+        let (line, got) = read_line_within(&there, Duration::from_secs(1)).unwrap();
+        assert_eq!((line.as_str(), got.is_none()), ("x", true));
     }
 
     #[test]

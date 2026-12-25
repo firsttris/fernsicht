@@ -54,16 +54,12 @@ fn pair_then_stream_and_type_encrypted() {
     assert_eq!(sec.paired().len(), 1);
 
     let input = Arc::new(InputHandle::default());
-    for code in [30u16, 48] {
-        input.push(InputEvent::Key {
-            code,
-            pressed: true,
-        });
-        input.push(InputEvent::Key {
-            code,
-            pressed: false,
-        });
-    }
+    let typing = input.clone();
+    let type_two_keys = move |_| {
+        for (code, pressed) in [(30, true), (30, false), (48, true), (48, false)] {
+            typing.push(InputEvent::Key { code, pressed });
+        }
+    };
     let mut cfg = client_cfg(
         host.addr().to_string(),
         Some(Arc::new(ClientSecurity {
@@ -73,6 +69,7 @@ fn pair_then_stream_and_type_encrypted() {
         2.0,
     );
     cfg.input = Some(input);
+    cfg.hud.on_session(type_two_keys);
     let s = run(cfg, Arc::new(AtomicBool::new(false))).unwrap();
     assert!(s.frames_presented > 60, "{s:?}");
     assert!(s.cursor_shapes >= 1 && s.cursor_positions > 60, "{s:?}");
@@ -105,17 +102,19 @@ fn a_device_that_may_only_watch_gets_the_picture_and_controls_nothing() {
     // A key pressed on the watching device, and what its session was told.
     let session = |who: &Arc<ClientSecurity>, secs: f32, take_over: bool| {
         let input = Arc::new(InputHandle::default());
-        input.push(InputEvent::Key {
-            code: 30,
-            pressed: true,
-        });
+        let typing = input.clone();
         let mut cfg = client_cfg(addr.clone(), Some(who.clone()), secs);
         cfg.input = Some(input);
         cfg.take_over = take_over;
         let told = Arc::new(AtomicBool::new(false));
         let tell = told.clone();
-        cfg.hud
-            .on_view_only(move || tell.store(true, Ordering::Relaxed));
+        cfg.hud.on_session(move |view_only| {
+            tell.store(view_only, Ordering::Relaxed);
+            typing.push(InputEvent::Key {
+                code: 30,
+                pressed: true,
+            });
+        });
         (run(cfg, Arc::new(AtomicBool::new(false))), told)
     };
     let typed = || recorder.0.lock().unwrap().len();
@@ -277,7 +276,11 @@ fn forged_packets_neither_stop_nor_end_a_secure_session() {
     let forged_answer = packet(n, &buf);
     let n = RejectReason::NotPaired.encode(&mut buf);
     let reject = packet(n, &buf);
-    let n = Bye { session_id: 0 }.encode(&mut buf);
+    let n = Bye {
+        session_id: 0,
+        reason: None,
+    }
+    .encode(&mut buf);
     let bye = packet(n, &buf);
     let stop = Arc::new(AtomicBool::new(false));
     // The link learns the client's address from its first packet.

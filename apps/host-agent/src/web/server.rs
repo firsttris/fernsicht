@@ -154,11 +154,25 @@ fn refused_with(status: u16, error: WebError) -> Response {
     json_response(status, &Refused { error })
 }
 
+/// The domains home networks give their machines, none of which a stranger
+/// can point at this one: mDNS (RFC 6762), RFC 8375, and what routers use.
+const HOME_DOMAINS: [&str; 8] = [
+    "local",
+    "home.arpa",
+    "fritz.box",
+    "speedport.ip",
+    "lan",
+    "home",
+    "internal",
+    "localdomain",
+];
+
 /// Whether a request's `Host` names this machine: an IP address,
-/// `localhost`, or the machine's name (alone or with a domain). Anything
-/// else is a page somewhere else whose name was pointed at us (DNS
-/// rebinding) and must not use the API.
-pub(crate) fn host_allowed(host: Option<&str>, machine: &str) -> bool {
+/// `localhost`, or the machine's name, alone or in a domain of the network
+/// it is in (`domains`: what its DNS searches). Anything else is a page
+/// somewhere else whose name was pointed at us (DNS rebinding), and that
+/// can be `zentrale.attacker.example` as well; it must not use the API.
+pub(crate) fn host_allowed(host: Option<&str>, machine: &str, domains: &[String]) -> bool {
     let Some(host) = host else {
         return false;
     };
@@ -175,10 +189,33 @@ pub(crate) fn host_allowed(host: Option<&str>, machine: &str) -> bool {
     if name.parse::<IpAddr>().is_ok() || name.eq_ignore_ascii_case("localhost") {
         return true;
     }
-    // The machine's name may come with its domain ("bazzite.fritz.box"),
-    // the browser may use either: the first labels must match.
-    let first = |n: &str| n.split('.').next().unwrap_or_default().to_ascii_lowercase();
-    !first(machine).is_empty() && first(name) == first(machine)
+    let (name, machine) = (name.to_ascii_lowercase(), machine.to_ascii_lowercase());
+    let label = |n: &str| n.split('.').next().unwrap_or_default().to_owned();
+    if name.is_empty() || label(&name) != label(&machine) {
+        return false;
+    }
+    match name.split_once('.') {
+        None => true,
+        Some((_, domain)) => {
+            name == machine
+                || HOME_DOMAINS.contains(&domain)
+                || domains.iter().any(|d| d.eq_ignore_ascii_case(domain))
+        }
+    }
+}
+
+/// The domains a resolv.conf(5) searches: the network's own.
+fn search_domains(resolv_conf: &str) -> Vec<String> {
+    resolv_conf
+        .lines()
+        .filter_map(|l| {
+            let mut words = l.split_whitespace();
+            matches!(words.next(), Some("search" | "domain")).then_some(words)
+        })
+        .flatten()
+        .map(|d| d.trim_matches('.').to_owned())
+        .filter(|d| !d.is_empty())
+        .collect()
 }
 
 /// Whether a POST may be a page's own: JSON (a form or a plain-text post
@@ -219,8 +256,11 @@ fn route(site: &Site, head: &Head, body: &[u8], from: SocketAddr) -> Response {
     let sec = &*site.sec;
     // Its name in the tailnet may be another ("zentrale-1").
     let ours = |host| {
-        host_allowed(host, sec.name())
-            || (site.reach.tailnet()).is_some_and(|t| host_allowed(host, &t.name))
+        // Read anew: a laptop's network changes.
+        let conf = std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+        let domains = search_domains(&conf);
+        host_allowed(host, sec.name(), &domains)
+            || (site.reach.tailnet()).is_some_and(|t| host_allowed(host, &t.name, &domains))
     };
     if head.path.starts_with("/api/") && !ours(head.header("host")) {
         return refused(WebError::WrongHost);
@@ -260,19 +300,23 @@ fn connect(
         return refused(WebError::BadRequest);
     };
     let take_over = req.take_over;
-    let Ok(offer) = SdpOffer::from_sdp_string(&req.offer.sdp) else {
-        return refused(WebError::BadRequest);
-    };
     let login = match (req.pin, &req.browser) {
         (Some(pin), None) => Login::Pin(pin),
         (None, Some(proof)) => match known_browser(sec, proof, take_over, &req.offer.sdp) {
-            Ok(b) => Login::Known(b),
+            Ok(b) => Login::Known(b.id),
             Err(e) => {
                 log::info!("web: {} turned away ({e:?})", browser.ip());
                 return refused(e);
             }
         },
         _ => return refused(WebError::BadRequest),
+    };
+    // Only now: the parser is for those who may come in.
+    if matches!(login, Login::Pin(_)) && sec.pairing_remaining().is_none() {
+        return refused(WebError::PairingClosed);
+    }
+    let Ok(offer) = SdpOffer::from_sdp_string(&req.offer.sdp) else {
+        return refused(WebError::BadRequest);
     };
     let Ok(local_ip) = local_ip_towards(browser.ip()) else {
         return refused(WebError::Failed);
@@ -388,8 +432,9 @@ fn serve_file(root: Option<&Path>, path: &str) -> Response {
     }
 }
 
-/// Checks a browser's PIN against the open pairing; a right PIN is used
-/// up (pairing closes).
+/// Checks a browser's PIN against the open pairing. A right one is used up
+/// when its session starts, not here: with a session in the way, or an
+/// offer that fails, it is good for another try.
 pub(crate) fn check_pin(sec: &HostSecurity, pin: &str, from: IpAddr) -> Result<(), WebError> {
     match sec.pairing_attempt(from) {
         Ok((expected, _)) => {
@@ -399,12 +444,7 @@ pub(crate) fn check_pin(sec: &HostSecurity, pin: &str, from: IpAddr) -> Result<(
                     .zip(pin.bytes())
                     .fold(0u8, |acc, (a, b)| acc | (a ^ b))
                     == 0;
-            if ok {
-                sec.close_pairing();
-                Ok(())
-            } else {
-                Err(WebError::WrongPin)
-            }
+            if ok { Ok(()) } else { Err(WebError::WrongPin) }
         }
         Err(fernsicht_proto::RejectReason::TooManyAttempts) => Err(WebError::TooManyAttempts),
         Err(_) => Err(WebError::PairingClosed),
@@ -464,25 +504,45 @@ mod tests {
             "Zentrale.fritz.box:47800",
             "zentrale.local",
         ] {
-            assert!(host_allowed(Some(ok), "zentrale"), "{ok}");
+            assert!(host_allowed(Some(ok), "zentrale", &[]), "{ok}");
         }
         // DNS rebinding: someone else's name pointed at us.
         for bad in [
             "evil.example:47800",
             "zentrale-evil.example",
+            "zentrale.evil.example",
+            "zentrale.evil.example.",
+            "zentrale.",
+            "zentrale.local.evil.example",
             "[not-an-ip]:1",
             "",
         ] {
-            assert!(!host_allowed(Some(bad), "zentrale"), "{bad}");
+            assert!(!host_allowed(Some(bad), "zentrale", &[]), "{bad}");
         }
-        assert!(!host_allowed(None, "zentrale"));
+        assert!(!host_allowed(None, "zentrale", &[]));
         // A machine whose name has its domain.
         assert!(host_allowed(
-            Some("bazzite.fritz.box:47800"),
-            "bazzite.fritz.box"
+            Some("bazzite.example.org:47800"),
+            "bazzite.example.org",
+            &[]
         ));
-        assert!(host_allowed(Some("bazzite:47800"), "bazzite.fritz.box"));
-        assert!(!host_allowed(Some("evil.fritz.box"), "bazzite.fritz.box"));
+        // The network's own domain, as its DNS says.
+        let conf = "# x\nnameserver 10.0.0.1\nsearch corp.example. lab.example\n";
+        let domains = search_domains(conf);
+        assert_eq!(domains, ["corp.example", "lab.example"]);
+        let ours = "zentrale.corp.example";
+        assert!(host_allowed(Some(ours), "zentrale", &domains));
+        assert!(!host_allowed(Some(ours), "zentrale", &[]));
+        assert!(host_allowed(
+            Some("bazzite:47800"),
+            "bazzite.fritz.box",
+            &[]
+        ));
+        assert!(!host_allowed(
+            Some("evil.fritz.box"),
+            "bazzite.fritz.box",
+            &[]
+        ));
     }
 
     #[test]
@@ -516,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn pins_are_checked_once() {
+    fn pins_are_checked() {
         let sec = HostSecurity::new(
             fernsicht_secure::Identity::generate(),
             "zentrale",
@@ -532,11 +592,8 @@ mod tests {
         assert_eq!(check_pin(&sec, "654321", me), Err(WebError::WrongPin));
         assert_eq!(check_pin(&sec, "12345", me), Err(WebError::WrongPin));
         assert_eq!(check_pin(&sec, "123456", me), Ok(()));
-        assert_eq!(
-            check_pin(&sec, "123456", me),
-            Err(WebError::PairingClosed),
-            "used up"
-        );
+        sec.close_pairing();
+        assert_eq!(check_pin(&sec, "123456", me), Err(WebError::PairingClosed));
         // Three wrong from one address turn that one away, not the others.
         sec.open_pairing("111111");
         for _ in 0..3 {

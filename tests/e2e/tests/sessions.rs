@@ -36,7 +36,7 @@ fn sequential_clients_get_separate_sessions() {
 }
 
 #[test]
-fn host_shutdown_ends_the_client_cleanly() {
+fn host_shutdown_ends_the_client_and_says_so() {
     let _serial = fernsicht_e2e::exclusive();
     let host = Host::start(HostConfig::default());
     let addr = host.addr().to_string();
@@ -55,9 +55,9 @@ fn host_shutdown_ends_the_client_cleanly() {
     std::thread::sleep(Duration::from_millis(800));
     let stopped = Instant::now();
     host.stop();
-    let s = c.join().unwrap().expect("client should end with Ok on Bye");
+    let e = c.join().unwrap().unwrap_err().to_string();
     assert!(stopped.elapsed() < Duration::from_secs(3));
-    assert!(s.frames_presented > 20, "{s:?}");
+    assert!(e.contains("the host stopped it"), "{e}");
 }
 
 #[test]
