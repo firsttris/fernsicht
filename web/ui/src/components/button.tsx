@@ -37,4 +37,14 @@ export function Button({ className, variant, size, asChild = false, ...props }: 
   return <Comp className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }
 
+/** A button with only an icon: `label` names it for screen readers and, as
+ * its tooltip, for the mouse. */
+export function IconButton({
+  label,
+  variant = "ghost",
+  ...props
+}: Omit<ButtonProps, "size" | "aria-label" | "title" | "asChild"> & { label: string }) {
+  return <Button size="icon" variant={variant} aria-label={label} title={label} {...props} />;
+}
+
 export { buttonVariants };

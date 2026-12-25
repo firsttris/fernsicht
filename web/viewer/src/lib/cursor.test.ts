@@ -72,6 +72,9 @@ describe("the pointer as the browser's own", () => {
     const unknown = decodeCursorPacket(position(true, 960, 540)) as never;
     expect(localCursor(unknown, image, half)).toBeNull();
     expect(localCursor(at, { ...image, serial: 4 }, half)).toBeNull();
+    // Browsers refuse a cursor above 128 px: drawn, too.
+    expect(localCursor(at, image, { ...half, width: 128, height: 128 })).not.toBeNull();
+    expect(localCursor(at, image, { ...half, width: 129, height: 129 })).toBeNull();
   });
 });
 

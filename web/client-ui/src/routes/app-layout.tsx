@@ -1,8 +1,8 @@
-import { Button, Logo, ThemeButton, formatDeviceId } from "@fernsicht/ui";
+import { Button, IconButton, Logo, ThemeButton, formatDeviceId } from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import { Check, Copy, Monitor, Settings } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   type HostService,
@@ -14,6 +14,7 @@ import {
 } from "../lib/api";
 import { versionQuery } from "../lib/updates";
 import { t } from "../strings";
+import { PairingPin, usePairing } from "./pairing-pin";
 import { UpdateHint } from "./updates";
 
 const NAV = [
@@ -91,25 +92,18 @@ function ThisMachineCard() {
       <span className="font-mono text-lg font-medium tracking-wider">{formatDeviceId(id)}</span>
       <div className="flex items-center justify-between">
         <span className="font-mono text-muted-foreground">Code: {data.code}</span>
-        <Button
+        <IconButton
           variant="outline"
-          size="icon"
           className="size-7"
-          aria-label={t(copied ? "Kopiert" : "ID und Code kopieren")}
+          label={t(copied ? "Kopiert" : "ID und Code kopieren")}
           onClick={copy}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
-        </Button>
+        </IconButton>
       </div>
     </div>
   );
 }
-
-/** "482913" → "482 913". */
-const formatPin = (pin: string) => pin.replace(/(\d{3})(?=\d)/, "$1 ");
-
-/** "4:59" */
-const formatLeft = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 /**
  * Desktop app: this computer and the host running on it. "Gerät koppeln"
@@ -124,25 +118,7 @@ function LocalHostCard({
   host: HostStatus | null;
   service?: HostService;
 }) {
-  const queryClient = useQueryClient();
-  const [pin, setPin] = useState<{ pin: string; until: number } | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const open = useMutation({
-    mutationFn: actions.openPairing,
-    onSuccess: (r) => {
-      setPin({ pin: r.pin, until: Date.now() + r.expires_in_s * 1000 });
-      void queryClient.invalidateQueries({ queryKey: ["this-machine"] });
-    },
-  });
-  // The PIN counts down; it is gone once the host closed pairing (a
-  // device paired, or time ran out).
-  useEffect(() => {
-    if (!pin) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [pin]);
-  const left = pin ? Math.max(0, Math.round((pin.until - now) / 1000)) : 0;
-  const showPin = pin && left > 0 && host?.pairing != null;
+  const { open, pin, paired } = usePairing(host);
 
   return (
     <div className="mt-4 flex flex-col gap-2 rounded-lg border border-border bg-card p-3.5">
@@ -161,16 +137,13 @@ function LocalHostCard({
               .filter(Boolean)
               .join(" · ")}
           </span>
-          {showPin ? (
-            <div className="flex flex-col gap-1" aria-live="polite">
-              <span className="text-xs text-muted-foreground">{t("PIN für das neue Gerät")}</span>
-              <span className="font-mono text-2xl font-medium tracking-wider">
-                {formatPin(pin.pin)}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {t("gilt noch {time}", { time: formatLeft(left) })}
-              </span>
-            </div>
+          {paired && (
+            <span role="status" className="text-xs">
+              {t("„{name}“ ist jetzt gekoppelt.", { name: paired.name })}
+            </span>
+          )}
+          {pin ? (
+            <PairingPin digits={pin.digits} left={pin.left} />
           ) : (
             <Button
               size="sm"

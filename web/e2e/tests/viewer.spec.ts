@@ -63,6 +63,49 @@ test.describe("Web-Viewer", () => {
   });
 });
 
+test.describe("with a host", () => {
+  const info = { name: "zentrale", pairing: true, busy: false };
+
+  test("a host that stops answering keeps its form", async ({ page }) => {
+    let up = true;
+    await page.route("**/api/info", (route) =>
+      up ? route.fulfill({ json: info }) : route.abort("connectionrefused"),
+    );
+    await page.goto(VIEWER);
+    await page.getByLabel("PIN").fill("4829");
+    up = false;
+    await expect(page.getByRole("status")).toContainText("zentrale antwortet gerade nicht");
+    await expect(page.getByLabel("PIN")).toHaveValue("4829");
+    await expectAccessible(page);
+    up = true;
+    await expect(page.getByRole("status")).toHaveCount(0);
+  });
+
+  test("a session that never connects names what is in the way", async ({ page }) => {
+    await page.route("**/api/info", (route) => route.fulfill({ json: info }));
+    // An answer from this browser's own WebRTC, without a way to it.
+    await page.route("**/api/connect", async (route) => {
+      const { offer } = route.request().postDataJSON();
+      const answer = await page.evaluate(async (offer) => {
+        const pc = new RTCPeerConnection();
+        await pc.setRemoteDescription(offer);
+        const answer = await pc.createAnswer();
+        return { type: answer.type, sdp: answer.sdp };
+      }, offer);
+      await route.fulfill({ json: { answer, width: 1920, height: 1080, fps: 60 } });
+    });
+    await page.goto(VIEWER);
+    await page.getByLabel("PIN").fill("482913");
+    await page.getByRole("button", { name: "Verbinden" }).click();
+    await expect(page.getByRole("status")).toContainText("Verbindung wird aufgebaut");
+    await expect(page.getByRole("heading", { name: /Keine Verbindung mit zentrale/ })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByRole("alert")).toContainText("UDP");
+    await expectAccessible(page);
+  });
+});
+
 test.describe("in an English browser", () => {
   test.use({ locale: "en-GB" });
 

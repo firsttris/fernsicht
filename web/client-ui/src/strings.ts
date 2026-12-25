@@ -15,6 +15,7 @@ const ENGLISH = {
   "verbunden mit {name}": "connected to {name}",
   "PIN für das neue Gerät": "PIN for the new device",
   "gilt noch {time}": "valid for {time}",
+  "„{name}“ ist jetzt gekoppelt.": "“{name}” is paired now.",
   "Gerät koppeln": "Pair device",
   "Freigabe eingerichtet, der Host läuft aber nicht. Log: journalctl -u fernsicht-host-agent":
     "Sharing is set up, but the host is not running. Log: journalctl -u fernsicht-host-agent",

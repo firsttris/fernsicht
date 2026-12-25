@@ -1,7 +1,12 @@
 import { screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { installFakes } from "../test-rtc";
 import { renderViewer } from "../test-utils";
+
+// A page without a host: its server answers every path with the page.
+beforeEach(() => void installFakes(() => ({ status: 200, body: "<!doctype html>", json: false })));
+afterEach(() => vi.unstubAllGlobals());
 
 describe("Web-Viewer: Verbinden", () => {
   it("prefills the device id from a shared link", async () => {
