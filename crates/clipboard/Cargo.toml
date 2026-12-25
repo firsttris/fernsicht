@@ -9,13 +9,28 @@ publish.workspace = true
 
 [dependencies]
 fernsicht-proto.workspace = true
-libc.workspace = true
 log.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+libc.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 wayland-protocols-wlr.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+png.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
+png.workspace = true
 proptest.workspace = true
 
 [lints]

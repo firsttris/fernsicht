@@ -4,6 +4,7 @@
 //!
 //! The test plays a tone and records the output's monitor: the same tone
 //! must come back.
+#![cfg(not(windows))]
 
 use std::time::Duration;
 

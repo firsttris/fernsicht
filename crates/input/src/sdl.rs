@@ -211,8 +211,15 @@ impl Event {
     }
 }
 
+/// The SDL3 to load: `SDL3.dll` beside the program or in the `PATH`.
+#[cfg(windows)]
+fn library_paths(_exe: Option<&Path>) -> Vec<PathBuf> {
+    vec![PathBuf::from("SDL3.dll")]
+}
+
 /// The SDL3 to load, in order: the AppImage's, beside the program in
 /// `../lib` (packaging/sdl3.sh), then the system's by name.
+#[cfg(not(windows))]
 fn library_paths(exe: Option<&Path>) -> Vec<PathBuf> {
     let bundled = exe
         .and_then(Path::parent)
@@ -235,7 +242,12 @@ fn load_first(paths: &[PathBuf]) -> Result<libloading::Library, String> {
         // SAFETY: SDL3's initialisers run no code that depends on us.
         match unsafe { libloading::Library::new(path) } {
             Ok(lib) => return Ok(lib),
-            Err(e) => errors.push(format!("{}: {e}", path.display())),
+            Err(e) => {
+                // On Windows the reason is the error's source.
+                let why = std::error::Error::source(&e).map(|s| format!(": {s}"));
+                let why = why.unwrap_or_default();
+                errors.push(format!("{}: {e}{why}", path.display()));
+            }
         }
     }
     Err(format!("no SDL3 ({})", errors.join("; ")))
@@ -664,6 +676,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn the_appimages_sdl_comes_first() {
         assert_eq!(

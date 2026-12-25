@@ -1347,6 +1347,7 @@ dependencies = [
  "libc",
  "libloading",
  "log",
+ "windows",
 ]
 
 [[package]]
@@ -1381,6 +1382,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ts-rs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1390,9 +1392,11 @@ dependencies = [
  "fernsicht-proto",
  "libc",
  "log",
+ "png",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1412,6 +1416,7 @@ dependencies = [
  "libc",
  "libloading",
  "log",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1444,6 +1449,7 @@ dependencies = [
  "fernsicht-proto",
  "libc",
  "log",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1497,6 +1503,7 @@ dependencies = [
  "reed-solomon-simd",
  "socket2",
  "thiserror 2.0.21",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

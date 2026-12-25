@@ -307,6 +307,16 @@ Confirmed live (2026-10-10, according to the user):
     GPU's encoder and the monitor, and a browser at `http://<server>:47800`
     shows the desktop.
 
+17. **The client on Windows.** It builds and its tests pass in CI and in
+    Wine, never on a real Windows machine. Take the artifact
+    `fernsicht-client-windows` of a CI run, unpack it, and in a terminal
+    there: `fernsicht-client.exe pair <host> <PIN>`, then
+    `fernsicht-client.exe <host>`. To see: the log names a Vulkan decoder
+    (not the CPU), picture, sound, microphone, Alt+Tab and the Windows key
+    in full screen, clipboard both ways, a file dropped on the window, a
+    gamepad, closing the window while it streams. Windows may ask about
+    the firewall when searching for hosts.
+
 ## Open tasks, by importance
 
 The findings of the code review (bugs, security, performance, clean-up) are listed with

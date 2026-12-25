@@ -1,10 +1,10 @@
 //! Frames that stay on the GPU: a DMA-BUF description as KMS and PipeWire
 //! hand it out, imported by the encoder without a copy.
 
-use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
 use crate::CaptureError;
+use crate::handle::Handle;
 
 /// Builds a DRM fourcc code from its four characters.
 pub const fn fourcc(code: &[u8; 4]) -> u32 {
@@ -82,7 +82,7 @@ pub struct DmaBuf {
     pub modifier: u64,
     /// Buffer objects; shared so a frame can be cloned cheaply. The image
     /// stays alive as long as any descriptor is open.
-    pub objects: Vec<Arc<OwnedFd>>,
+    pub objects: Vec<Arc<Handle>>,
     pub planes: Vec<DmaBufPlane>,
 }
 
@@ -111,10 +111,17 @@ impl DmaBuf {
         Ok(())
     }
 
+    /// There are no such buffers on Windows.
+    #[cfg(windows)]
+    pub fn identity(&self) -> Option<BufferIdentity> {
+        None
+    }
+
     /// Which buffer this is: capture hands out new descriptors for the
     /// same buffer every frame, so importers key their imports by this
     /// (the inode stays the buffer's while anyone holds a reference).
     /// `None` when the descriptor cannot be examined.
+    #[cfg(not(windows))]
     pub fn identity(&self) -> Option<BufferIdentity> {
         use std::os::unix::fs::MetadataExt;
         let fd = self.objects.get(self.planes.first()?.object)?;
@@ -145,7 +152,7 @@ pub struct BufferIdentity {
 mod tests {
     use super::*;
 
-    fn fd() -> Arc<OwnedFd> {
+    fn fd() -> Arc<Handle> {
         Arc::new(std::fs::File::open("/dev/null").unwrap().into())
     }
 
@@ -164,6 +171,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn the_same_buffer_is_known_by_any_descriptor() {
         let a = image();

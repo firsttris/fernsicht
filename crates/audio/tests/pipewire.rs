@@ -1,6 +1,7 @@
 //! Playback through a native PipeWire stream, on the machine's real sound
 //! server. It plays silence, so it runs only when asked for:
 //! `FERNSICHT_SOUND=1` (no sound server in CI either).
+#![cfg(not(windows))]
 
 use std::time::{Duration, Instant};
 

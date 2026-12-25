@@ -34,7 +34,69 @@ const ROUNDS: u32 = 3;
 /// The IPv4 broadcast address of every network this machine is in, with
 /// `port`. Falls back to 255.255.255.255 if none is found.
 pub fn broadcast_targets(port: u16) -> Vec<SocketAddr> {
-    let mut targets = Vec::new();
+    let mut targets: Vec<SocketAddr> = broadcasts()
+        .into_iter()
+        .map(|ip| SocketAddr::V4(SocketAddrV4::new(ip, port)))
+        .collect();
+    targets.sort();
+    targets.dedup();
+    if targets.is_empty() {
+        targets.push(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, port)));
+    }
+    targets
+}
+
+/// The broadcast address of `ip`'s network with a mask of `bits`; none
+/// where a network has no room for one (a VPN's /32, a link's /31).
+#[cfg(any(windows, test))]
+fn broadcast_of(ip: Ipv4Addr, bits: u8) -> Option<Ipv4Addr> {
+    let hosts = u32::MAX.checked_shr(bits.into())?;
+    (hosts > 1 && !ip.is_loopback()).then(|| Ipv4Addr::from(u32::from(ip) | hosts))
+}
+
+/// Of every network this machine is in now (`GetAdaptersAddresses`).
+#[cfg(windows)]
+fn broadcasts() -> Vec<Ipv4Addr> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
+        GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    // Aligned for the structures; the size Microsoft recommends, doubled.
+    let mut buf = vec![0u64; 4096];
+    let mut len = (buf.len() * 8) as u32;
+    let first = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    let mut found = Vec::new();
+    // SAFETY: a buffer of `len` bytes, into which the call puts a list of
+    // adapters with their addresses; read only while it is alive.
+    unsafe {
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_MULTICAST;
+        let family = u32::from(AF_INET);
+        if GetAdaptersAddresses(family, flags, std::ptr::null(), first, &mut len) != 0 {
+            return found;
+        }
+        let mut adapter = first.cast_const();
+        while let Some(a) = adapter.as_ref() {
+            let mut address = a.FirstUnicastAddress;
+            while let Some(u) = address.as_ref().filter(|_| a.OperStatus == IfOperStatusUp) {
+                let at = u.Address.lpSockaddr.cast::<SOCKADDR_IN>();
+                if at.as_ref().is_some_and(|s| s.sin_family == AF_INET) {
+                    let ip = Ipv4Addr::from(u32::from_be((*at).sin_addr.S_un.S_addr));
+                    found.extend(broadcast_of(ip, u.OnLinkPrefixLength));
+                }
+                address = u.Next;
+            }
+            adapter = a.Next;
+        }
+    }
+    found
+}
+
+/// Of every network this machine is in now.
+#[cfg(not(windows))]
+fn broadcasts() -> Vec<Ipv4Addr> {
+    let mut found = Vec::new();
     let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs fills `list`, freed below with freeifaddrs; the
     // entries are only read while the list lives.
@@ -52,20 +114,14 @@ pub fn broadcast_targets(port: u16) -> Vec<SocketAddr> {
                     && i32::from((*broadcast).sa_family) == libc::AF_INET
                 {
                     let sin = &*(broadcast as *const libc::sockaddr_in);
-                    let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
-                    targets.push(SocketAddr::V4(SocketAddrV4::new(ip, port)));
+                    found.push(Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr)));
                 }
                 cur = ifa.ifa_next;
             }
             libc::freeifaddrs(list);
         }
     }
-    targets.sort();
-    targets.dedup();
-    if targets.is_empty() {
-        targets.push(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, port)));
-    }
-    targets
+    found
 }
 
 /// How long the names of paired hosts may take to resolve; a name server
@@ -160,7 +216,15 @@ pub fn discover(targets: &[SocketAddr], wait: Duration) -> std::io::Result<Vec<F
                 continue;
             }
             // An ICMP "unreachable" for a direct question to a host that is off.
-            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => continue,
+            // (Windows says "reset".)
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                continue;
+            }
             Err(e) => return Err(e),
         };
         let Ok(Packet::Announce(a)) = Packet::decode(&buf[..n]) else {
@@ -235,6 +299,17 @@ mod tests {
             }
         });
         addr
+    }
+
+    #[test]
+    fn a_networks_last_address_is_its_broadcast() {
+        let of = |ip: [u8; 4], bits| broadcast_of(ip.into(), bits).map(|b| b.octets());
+        assert_eq!(of([192, 168, 1, 20], 24), Some([192, 168, 1, 255]));
+        assert_eq!(of([10, 1, 2, 3], 12), Some([10, 15, 255, 255]));
+        assert_eq!(of([100, 64, 0, 1], 32), None);
+        assert_eq!(of([10, 0, 0, 1], 31), None);
+        assert_eq!(of([127, 0, 0, 1], 8), None);
+        assert!(!broadcast_targets(1).is_empty());
     }
 
     #[test]

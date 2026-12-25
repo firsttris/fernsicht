@@ -17,9 +17,11 @@ gamepad = ["dep:libc", "dep:log", "dep:fernsicht-core", "dep:libloading"]
 [dependencies]
 fernsicht-core = { workspace = true, optional = true }
 fernsicht-proto.workspace = true
-libc = { workspace = true, optional = true }
 libloading = { workspace = true, optional = true }
 log = { workspace = true, optional = true }
+
+[target.'cfg(not(windows))'.dependencies]
+libc = { workspace = true, optional = true }
 
 [lints]
 workspace = true

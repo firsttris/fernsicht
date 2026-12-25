@@ -82,9 +82,27 @@ pub fn set_realtime(priority: i32) -> io::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Windows' highest priority within a normal process (15 of 31): before
+/// every normal thread, after the real-time class (the sound engine). The
+/// number is Linux's and does not count here.
+#[cfg(windows)]
 pub fn set_realtime(_priority: i32) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "linux only"))
+    set_thread_priority(windows_sys::Win32::System::Threading::THREAD_PRIORITY_TIME_CRITICAL)
+}
+
+#[cfg(windows)]
+fn set_thread_priority(priority: i32) -> io::Result<()> {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+    // SAFETY: the pseudo handle of the calling thread is always valid.
+    match unsafe { SetThreadPriority(GetCurrentThread(), priority) } {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn set_realtime(_priority: i32) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Sets the nice value of the calling thread.
@@ -103,9 +121,14 @@ pub fn raise_priority(nice: i32) -> io::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub fn raise_priority(_nice: i32) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "linux only"))
+    set_thread_priority(windows_sys::Win32::System::Threading::THREAD_PRIORITY_HIGHEST)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn raise_priority(_nice: i32) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Sets how late the calling thread's timers may fire, nanoseconds.
@@ -121,9 +144,22 @@ pub fn set_timer_slack(ns: u64) -> io::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Windows' timers fire every 15.6 ms unless a program asks for more; 1 ms
+/// is what it can have, for the whole process and until it ends. (Sleeps
+/// are finer: Rust's use high-resolution timers.)
+#[cfg(windows)]
 pub fn set_timer_slack(_ns: u64) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "linux only"))
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    // SAFETY: a plain call with an integer.
+    ASKED.call_once(|| unsafe {
+        windows_sys::Win32::Media::timeBeginPeriod(1);
+    });
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn set_timer_slack(_ns: u64) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(test)]

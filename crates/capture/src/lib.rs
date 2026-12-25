@@ -14,6 +14,7 @@
 
 pub mod cursor;
 pub mod dmabuf;
+pub mod handle;
 pub mod hdr;
 #[cfg(feature = "kms")]
 pub mod kms;

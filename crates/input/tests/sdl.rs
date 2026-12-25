@@ -84,10 +84,16 @@ struct Sdl {
     _lib: libloading::Library,
 }
 
+const LIBRARY: &str = if cfg!(windows) {
+    "SDL3.dll"
+} else {
+    "libSDL3.so.0"
+};
+
 fn sdl() -> Option<Sdl> {
     // SAFETY: SDL3's functions with their signatures (SDL_joystick.h).
     let loaded = unsafe {
-        libloading::Library::new("libSDL3.so.0").and_then(|lib| {
+        libloading::Library::new(LIBRARY).and_then(|lib| {
             Ok(Sdl {
                 init_sub: *lib.get(b"SDL_InitSubSystem\0")?,
                 attach: *lib.get(b"SDL_AttachVirtualJoystick\0")?,

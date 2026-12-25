@@ -2,7 +2,6 @@
 //! them (driver-chosen tiling modifier), for testing the import paths
 //! without the privileges KMS capture needs.
 
-use std::os::fd::{FromRawFd, OwnedFd};
 use std::sync::Arc;
 
 use ash::vk;
@@ -222,7 +221,7 @@ pub fn upload_as_dmabuf(
                 height,
                 fourcc,
                 modifier: props.drm_format_modifier,
-                objects: vec![Arc::new(OwnedFd::from_raw_fd(fd))],
+                objects: vec![Arc::new(fernsicht_capture::handle::from_raw(fd))],
                 planes: vec![DmaBufPlane {
                     object: 0,
                     offset: layout.offset as u32,

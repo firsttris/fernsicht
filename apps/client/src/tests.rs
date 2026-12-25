@@ -310,7 +310,12 @@ fn the_tailscale_address_is_kept_beside_the_one_at_home() {
 #[test]
 fn the_state_dir_follows_xdg() {
     let d = default_state_dir();
-    assert!(d.ends_with("fernsicht"), "{d:?}");
+    let name = if cfg!(windows) {
+        "Fernsicht"
+    } else {
+        "fernsicht"
+    };
+    assert!(d.ends_with(name), "{d:?}");
 }
 
 #[test]

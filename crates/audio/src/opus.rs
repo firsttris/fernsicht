@@ -18,6 +18,13 @@ pub const MAX_SAMPLES: usize = 5760;
 /// Largest encoded frame accepted on the wire.
 pub const MAX_PACKET: usize = 400;
 
+/// What the library is called: on Windows as vcpkg and as MSYS2 build it.
+const NAMES: &[&str] = if cfg!(windows) {
+    &["opus.dll", "libopus-0.dll"]
+} else {
+    &["libopus.so.0"]
+};
+
 type EncoderCreate = unsafe extern "C" fn(i32, c_int, c_int, *mut c_int) -> *mut c_void;
 type Encode = unsafe extern "C" fn(*mut c_void, *const i16, c_int, *mut u8, i32) -> i32;
 type EncoderCtl = unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int;
@@ -42,7 +49,11 @@ fn lib() -> Result<&'static Lib, String> {
         // SAFETY: libopus has no load-time side effects; the symbols are
         // used with their C signatures from opus.h.
         unsafe {
-            let lib = libloading::Library::new("libopus.so.0")
+            let lib = NAMES
+                .iter()
+                .map(|&n| libloading::Library::new(n))
+                .reduce(Result::or)
+                .expect("a name")
                 .map_err(|e| format!("libopus not found: {e}"))?;
             macro_rules! sym {
                 ($name:literal) => {

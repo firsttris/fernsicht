@@ -278,7 +278,6 @@ mod tests {
 
     #[test]
     fn the_list_survives_in_a_private_file() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("fernsicht-browsers-{}", std::process::id()));
         let path = dir.join("browsers.json");
         assert!(load(&path).unwrap().is_empty());
@@ -286,8 +285,12 @@ mod tests {
         save(&path, std::slice::from_ref(&b)).unwrap();
         let back = load(&path).unwrap();
         assert_eq!((&back[0].id, back[0].secret), (&b.id, b.secret));
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         assert!(!format!("{b:?}").contains(&b.secret_hex()));
         let _ = std::fs::remove_dir_all(&dir);
     }

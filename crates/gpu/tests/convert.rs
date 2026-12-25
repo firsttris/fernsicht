@@ -4,6 +4,7 @@
 //! Without DMA-BUF import (llvmpipe in containers and on CI machines has
 //! none) they skip, unless `FERNSICHT_REQUIRE_DMABUF` is set, as on the GPU
 //! runners.
+#![cfg(not(windows))]
 
 use std::sync::Arc;
 

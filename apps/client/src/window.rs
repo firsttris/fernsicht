@@ -21,7 +21,6 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
-use winit::platform::scancode::PhysicalKeyExtScancode;
 use winit::window::{CursorGrabMode, CursorIcon, CustomCursor, Fullscreen, Window, WindowId};
 
 use crate::panels::Shown;
@@ -518,9 +517,7 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
                 if let Some(input) = &self.input
-                    && let Some(code) = key.physical_key.to_scancode()
-                    && let Ok(code) = u16::try_from(code)
-                    && (1..=fernsicht_proto::KEY_MAX).contains(&code)
+                    && let Some(code) = crate::keycode::evdev(key.physical_key)
                 {
                     input.push(InputEvent::Key {
                         code,
@@ -761,7 +758,25 @@ pub fn run(
         .client
         .take()
         .ok_or_else(|| anyhow::anyhow!("no window was opened"))?;
+    #[cfg(windows)]
+    answer_until_done(&client);
     client.join().expect("client thread panicked")
+}
+
+/// Lets the session's thread finish what it does with the window: on
+/// Windows a new title, and what drivers do for a swapchain, are messages
+/// to the window's thread, and the sender waits for the answer. Looking for
+/// messages answers them (PeekMessageW: "dispatches incoming nonqueued
+/// messages"), so neither thread waits for the other forever.
+#[cfg(windows)]
+fn answer_until_done<T>(client: &JoinHandle<T>) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_NOREMOVE, PeekMessageW};
+    while !client.is_finished() {
+        let mut message = MSG::default();
+        // SAFETY: the out-pointer is a local; nothing is taken from the queue.
+        unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_NOREMOVE) };
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[cfg(test)]

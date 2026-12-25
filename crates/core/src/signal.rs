@@ -44,7 +44,35 @@ pub fn stop_on_signals(stop: Arc<AtomicBool>) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Turns Ctrl+C, Ctrl+Break and the closing of the console into `stop`. A
+/// second one ends the process at once. Windows ends it five seconds after
+/// the console was closed, whatever this says.
+#[cfg(windows)]
+pub fn stop_on_signals(stop: Arc<AtomicBool>) -> io::Result<()> {
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::Console::{CTRL_CLOSE_EVENT, SetConsoleCtrlHandler};
+    static STOP: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    // Called on a thread of its own (HandlerRoutine).
+    unsafe extern "system" fn handler(event: u32) -> i32 {
+        let again = STOP.get().is_none_or(|s| s.swap(true, Ordering::AcqRel));
+        if !again && event == CTRL_CLOSE_EVENT {
+            // The process ends when this returns: leave the loop its time.
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+        // 0: not handled, the default handler ends the process.
+        i32::from(!again)
+    }
+    if STOP.set(stop).is_err() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    // SAFETY: a handler that lives as long as the program.
+    match unsafe { SetConsoleCtrlHandler(Some(handler), 1) } {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn stop_on_signals(_stop: Arc<AtomicBool>) -> io::Result<()> {
     Ok(())
 }

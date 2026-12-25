@@ -5,6 +5,7 @@
 //!   through PipeWire's PulseAudio interface.
 //! - [`pipewire`]: playback through PipeWire's own stream API, with one
 //!   quantum in the server instead of pipewire-pulse's four.
+//! - `wasapi`: playback and the microphone on Windows.
 //! - [`opus`]: Opus, 48 kHz stereo, 5 ms frames, low-delay mode.
 //! - [`jitter`]: the client's jitter buffer.
 //! - [`stream`]: from a source to packets and from packets to an output.
@@ -16,10 +17,14 @@
 pub mod drift;
 pub mod jitter;
 pub mod opus;
+#[cfg(not(windows))]
 pub mod pipewire;
+#[cfg(not(windows))]
 pub mod pulse;
 pub mod stream;
 pub mod voice;
+#[cfg(windows)]
+pub mod wasapi;
 
 use std::time::{Duration, Instant};
 

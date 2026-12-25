@@ -593,10 +593,15 @@ enum AppCommand {
 }
 
 #[cfg(feature = "window")]
+#[cfg_attr(windows, path = "windows/awake.rs")]
 mod awake;
 
 #[cfg(feature = "window")]
+#[cfg_attr(windows, path = "windows/drops.rs")]
 mod drops;
+
+#[cfg(feature = "window")]
+mod keycode;
 
 #[cfg(feature = "window")]
 mod panels;
@@ -607,7 +612,7 @@ mod shortcuts;
 #[cfg(feature = "window")]
 mod toolbar;
 
-#[cfg(feature = "window")]
+#[cfg(all(feature = "window", not(windows)))]
 mod wayland;
 
 #[cfg(feature = "window")]

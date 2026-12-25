@@ -1,11 +1,10 @@
 //! Vulkan images and buffers: plain ones, DMA-BUF planes imported without
 //! a copy, and buffers on memory another API (CUDA) exported.
 
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd};
-
 use ash::vk;
 use fernsicht_capture::DmaBuf;
 use fernsicht_capture::dmabuf::{formats, fourcc_name};
+use fernsicht_capture::handle::{self, HandleRef};
 use fernsicht_core::colour::Depth;
 
 use crate::Gpu;
@@ -172,7 +171,7 @@ pub fn host_buffer(
 /// e.g. CUDA's). Vulkan gets a duplicate of `fd`.
 pub fn opaque_buffer(
     gpu: &Gpu,
-    fd: BorrowedFd<'_>,
+    fd: HandleRef<'_>,
     size: u64,
 ) -> Result<(vk::Buffer, vk::DeviceMemory), String> {
     if gpu.memory_fd.is_none() {
@@ -208,7 +207,7 @@ pub fn opaque_buffer(
                 });
             }
         };
-        let raw = fd.into_raw_fd();
+        let raw = handle::into_raw(fd);
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD)
             .fd(raw);
@@ -222,7 +221,7 @@ pub fn opaque_buffer(
             Ok(m) => m,
             Err(e) => {
                 // Not consumed on failure: close it ourselves.
-                drop(OwnedFd::from_raw_fd(raw));
+                drop(handle::from_raw(raw));
                 d.destroy_buffer(buffer, None);
                 return Err(format!("import shared memory: {e}"));
             }
@@ -392,7 +391,7 @@ fn plane(
             )
             .map_err(err("create image for the DMA-BUF"))?;
 
-        let fd: OwnedFd = match image.objects[src.object].try_clone() {
+        let fd = match image.objects[src.object].try_clone() {
             Ok(fd) => fd,
             Err(e) => {
                 d.destroy_image(vk_image, None);
@@ -404,7 +403,7 @@ fn plane(
         let bits = memory_fd
             .get_memory_fd_properties(
                 vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
-                fd.as_raw_fd(),
+                handle::raw(&fd),
                 &mut fd_props,
             )
             .map(|()| fd_props.memory_type_bits & req.memory_type_bits);
@@ -415,7 +414,7 @@ fn plane(
                 return Err(format!("no memory type for the DMA-BUF ({other:?})"));
             }
         };
-        let raw = fd.into_raw_fd();
+        let raw = handle::into_raw(fd);
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT)
             .fd(raw);
@@ -431,7 +430,7 @@ fn plane(
             Ok(m) => m,
             Err(e) => {
                 // Not consumed on failure: close it ourselves.
-                drop(OwnedFd::from_raw_fd(raw));
+                drop(handle::from_raw(raw));
                 d.destroy_image(vk_image, None);
                 return Err(format!("import DMA-BUF memory: {e}"));
             }

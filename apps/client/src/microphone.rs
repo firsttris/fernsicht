@@ -5,7 +5,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use fernsicht_audio::{AudioSource, Tone, pulse, stream};
+#[cfg(not(windows))]
+use fernsicht_audio::pulse as desktop;
+#[cfg(windows)]
+use fernsicht_audio::wasapi as desktop;
+use fernsicht_audio::{AudioSource, Tone, stream};
 use fernsicht_net::socket::Dscp;
 use fernsicht_proto::{AudioHeader, MAX_PLAIN};
 
@@ -51,7 +55,7 @@ pub(crate) fn start(
 fn open(input: MicrophoneInput) -> Result<Box<dyn AudioSource>, String> {
     Ok(match input {
         MicrophoneInput::Tone => Box::new(Tone::new(440.0)),
-        _ => Box::new(pulse::Capture::microphone()?),
+        _ => Box::new(desktop::Capture::microphone()?),
     })
 }
 

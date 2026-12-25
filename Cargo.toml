@@ -62,6 +62,11 @@ snow = "0.10"
 str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
 spake2 = "0.4"
 socket2 = "0.6"
+# The client on Windows.
+png = "0.18"
+windows-sys = "0.61"
+# The same with COM, for WASAPI.
+windows = "0.62"
 thiserror = "2"
 # TypeScript types for the app and the web viewer, from the Rust ones.
 ts-rs = "12.0.1"

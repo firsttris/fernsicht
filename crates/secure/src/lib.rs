@@ -121,24 +121,30 @@ impl Identity {
 /// file of an unpredictable name next to it, created exclusively (so never
 /// through a symlink someone put there) with mode 0600 from the start,
 /// then renamed over the old one. A missing directory is created for the
-/// owner only.
+/// owner only. On Windows the folder decides who reads it: `%APPDATA%` is
+/// the user's alone, and what is made there inherits that.
 pub fn write_private(path: &Path, contents: &str) -> Result<(), String> {
     use std::io::Write;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::DirBuilder::new()
+    let mut folder = std::fs::DirBuilder::new();
+    let mut file = std::fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        folder.mode(0o700);
+        file.mode(0o600);
+    }
+    folder
         .recursive(true)
-        .mode(0o700)
         .create(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut nonce = [0u8; 8];
     getrandom::fill(&mut nonce).map_err(|e| format!("random: {e}"))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = dir.join(format!(".{name}.{:016x}.tmp", u64::from_ne_bytes(nonce)));
-    let mut f = std::fs::OpenOptions::new()
+    let mut f = file
         .write(true)
         .create_new(true)
-        .mode(0o600)
         .open(&tmp)
         .map_err(|e| format!("{}: {e}", tmp.display()))?;
     let written = f
@@ -154,6 +160,7 @@ pub fn write_private(path: &Path, contents: &str) -> Result<(), String> {
 
 /// Takes group and other access away from an existing key file (one
 /// written by an older version, or changed by hand).
+#[cfg(unix)]
 fn keep_private(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     if let Ok(meta) = std::fs::symlink_metadata(path)
@@ -163,6 +170,9 @@ fn keep_private(path: &Path) {
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
     }
 }
+
+#[cfg(not(unix))]
+fn keep_private(_path: &Path) {}
 
 /// A paired device.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,6 +246,7 @@ pub(crate) fn unix_now() -> u64 {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn key_files_are_private_and_never_written_through_a_symlink() {
         use std::os::unix::fs::PermissionsExt;
@@ -285,9 +296,12 @@ mod tests {
         let b = Identity::load_or_create(&path).unwrap();
         assert_eq!(a.public, b.public);
         assert_eq!(a.secret, b.secret);
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
         std::fs::remove_file(&path).unwrap();
         assert_ne!(Identity::generate().public, a.public);
         // Debug output shows the public key only.

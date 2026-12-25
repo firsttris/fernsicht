@@ -12,7 +12,16 @@ use crate::failure::{Failure, FailureCode};
 use crate::network::HELLO_INTERVAL;
 
 /// Where this device keeps its key and paired hosts:
+/// `%APPDATA%\Fernsicht`.
+#[cfg(windows)]
+pub fn default_state_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("APPDATA").filter(|v| !v.is_empty());
+    std::path::PathBuf::from(base.unwrap_or_else(|| ".".into())).join("Fernsicht")
+}
+
+/// Where this device keeps its key and paired hosts:
 /// `$XDG_CONFIG_HOME/fernsicht`, else `~/.config/fernsicht`.
+#[cfg(not(windows))]
 pub fn default_state_dir() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())

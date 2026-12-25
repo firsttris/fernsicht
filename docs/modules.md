@@ -58,6 +58,25 @@ flowchart BT
 | `web/client-ui` | The app's interface (React 19, TanStack Router and Query, Tailwind, shadcn-style components); demo data in a browser, the real backend in the app |
 | `apps/desktop` | The Tauri app around `client-ui`: devices, pairing, sessions through the client (`backend.rs`), sharing this computer from the AppImage (`share.rs`). Its own Cargo workspace (it needs WebKitGTK) |
 
+## On Windows
+
+The client also builds for Windows (x86-64, Windows 10 and later). The host stays Linux. What
+differs is in modules of their own, chosen when compiling, with the same functions as on Linux:
+
+| | Linux | Windows |
+|---|---|---|
+| UDP (`net/src/socket/`) | GSO, GRO, ECN, DSCP | `WSARecvMsg` with receive offload (URO) and ECN; no DSCP, which Windows leaves to its policies |
+| Threads (`core/src/thread.rs`) | `SCHED_FIFO` or nice, timer slack | thread priorities, a timer of 1 ms |
+| Sound (`audio/src/`) | PipeWire, PulseAudio | WASAPI, shared mode (`wasapi.rs`) |
+| Clipboard (`clipboard/src/`) | Wayland's data control | the clipboard's messages, text and pictures (`windows.rs`, `dib.rs`) |
+| Files (`files/src/system/`) | the desktop user's downloads | the known folder, names Windows takes |
+| Gamepads (`input/src/`) | SDL3, else evdev | SDL3 |
+| Window (`apps/client/src/`) | Wayland, X11: shortcuts, no sleep, drag and drop | a keyboard hook (`shortcuts/windows.rs`), `windows/`; keys by place (`keycode.rs`) |
+| Decoding (`codec`) | Vulkan Video, VAAPI, NVDEC | Vulkan Video |
+
+GPU memory has a handle instead of a file descriptor there (`capture/src/handle.rs`); nothing is
+shared through it yet, the Vulkan decoder and the window use the same device.
+
 ## Web
 
 | Package | What it does |

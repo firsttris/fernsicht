@@ -78,8 +78,11 @@ mod tests {
             std::fs::write(d.join(f), f).unwrap();
         }
         // In a circle, and out of the folder.
-        std::os::unix::fs::symlink(&d, d.join("Photos/circle")).unwrap();
-        std::os::unix::fs::symlink("/etc/passwd", d.join("Photos/passwd")).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&d, d.join("Photos/circle")).unwrap();
+            std::os::unix::fs::symlink("/etc/passwd", d.join("Photos/passwd")).unwrap();
+        }
         let names =
             |p: &str| -> Vec<String> { files_at(&d.join(p)).map(|f| f.unwrap().name).collect() };
         assert_eq!(

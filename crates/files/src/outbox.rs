@@ -3,7 +3,6 @@
 
 use std::collections::VecDeque;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -17,7 +16,7 @@ use fernsicht_proto::{
 
 use crate::sending::{Sending, arrived_bytes};
 use crate::tree::{Found, files_at};
-use crate::{Progress, State, Why, piece_len, pieces, place};
+use crate::{Progress, State, Why, piece_len, pieces, place, system};
 
 /// An offer goes again after this long, and this often in all: a host from
 /// before files never answers.
@@ -274,7 +273,7 @@ fn carry(line: &Line<'_>, file: &File, progress: &mut Progress) -> Result<(), Wh
         while let Some(index) = s.due(now_us(), most) {
             let len = piece_len(size, index).unwrap_or(0);
             let at = u64::from(index) * FILE_CHUNK as u64;
-            (file.read_exact_at(&mut data[..len], at)).map_err(|_| Why::Changed)?;
+            system::read_at(file, &mut data[..len], at).map_err(|_| Why::Changed)?;
             let chunk = FileChunk {
                 session_id: line.session_id,
                 id: line.id,
@@ -373,14 +372,13 @@ fn over(a: &FileAck) -> Result<bool, Why> {
 /// The paths in a `text/uri-list` (RFC 2483), as a file manager drops
 /// them: `file:///home/a/x%20y.txt`, percent-encoded, one a line.
 pub fn dropped_paths(uri_list: &str) -> VecDeque<PathBuf> {
-    use std::os::unix::ffi::OsStringExt;
     uri_list
         .lines()
         .filter_map(|l| {
             let rest = l.trim().strip_prefix("file://")?;
             // A host name may stand before the path: ours, or none.
             let path = &rest[rest.find('/')?..];
-            Some(PathBuf::from(std::ffi::OsString::from_vec(decoded(path))))
+            Some(system::url_path(decoded(path)))
         })
         .collect()
 }

@@ -1,3 +1,6 @@
+# Also on Windows as they are here: bash takes no CRLF, and tests compare text.
+* text=auto eol=lf
+
 # Generated from the Rust types (apps/desktop/tests/bindings.rs).
 web/client-ui/src/lib/bindings/** linguist-generated=true
 web/viewer/src/lib/bindings/** linguist-generated=true

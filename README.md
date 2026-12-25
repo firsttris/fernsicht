@@ -125,7 +125,7 @@ pairing and a browser client.
 | Browser client | ✅ built into the host | ❌ | ❌ | ➖ web client |
 | Account or cloud | none | none | required | optional relay server |
 | Over the internet | via VPN for now ([how](https://firsttris.github.io/fernsicht/remote-access.html)) | port forwarding | ✅ | ✅ |
-| Windows/macOS | ❌ | ✅ | ✅ | ✅ |
+| Windows/macOS | ➖ in a browser | ✅ | ✅ | ✅ |
 
 A latency comparison with Sunshine/Moonlight on the same machines is planned
 ([method](https://firsttris.github.io/fernsicht/latency-baseline.html)).
@@ -143,7 +143,7 @@ runs on any distribution with systemd and glibc 2.39 or newer.
 | ✅ | Intel (iHD, VAAPI) | the same path as AMD; not tested on real hardware yet |
 | ✅ | Bazzite, Fedora, other distributions with systemd | developed and tested on Bazzite 44 (KDE Wayland) |
 | 🌐 | Any browser | the web viewer: Chrome, Edge, Firefox, Safari, phones and tablets |
-| ⏳ | Windows and macOS | not planned for now: the host is Linux, clients are the app on Linux or a browser |
+| ⏳ | Windows and macOS | as clients in a browser for now; a client for Windows is in the works. The host is Linux |
 
 Pick the way that suits your computers:
 
