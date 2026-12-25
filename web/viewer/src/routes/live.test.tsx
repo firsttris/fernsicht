@@ -266,8 +266,14 @@ describe("Web-Viewer am Host", () => {
     ]);
     // The release comes to the picture even over the toolbar.
     expect(capture).toHaveBeenCalledWith(7);
-    fireEvent.pointerUp(screenEl, { button: 2 });
-    expect(sent().at(-1)).toEqual({ t: "b", c: 0x111, p: false });
+    // The right button meanwhile: browsers tell of it in a move.
+    fireEvent.pointerMove(screenEl, { button: 2, buttons: 3 });
+    expect(sent().at(-1)).toEqual({ t: "b", c: 0x111, p: true });
+    fireEvent.pointerUp(screenEl, { button: 0, buttons: 0 });
+    expect(sent().slice(-2)).toEqual([
+      { t: "b", c: 0x110, p: false },
+      { t: "b", c: 0x111, p: false },
+    ]);
     fireEvent.pointerDown(screenEl, { button: 9 });
     expect(sent().at(-1)).toEqual({ t: "b", c: 0x111, p: false });
     fireEvent.wheel(screenEl, { deltaY: 100, deltaMode: 0 });
@@ -351,6 +357,10 @@ describe("Web-Viewer am Host", () => {
     // The same move again with the frame: taken from the raw update only.
     fireEvent.pointerMove(screenEl, { clientX: 0, clientY: 0 });
     expect(pc.moves.sent).toHaveLength(1);
+    // A button that comes with it counts all the same.
+    fireEvent.pointerDown(screenEl, { button: 2, buttons: 2 });
+    fireEvent.pointerMove(screenEl, { button: 0, buttons: 3 });
+    expect(pc.channel.sent.at(-1)).toEqual({ t: "b", c: 0x110, p: true });
   });
 
   it("captures the pointer in gaming mode", async () => {

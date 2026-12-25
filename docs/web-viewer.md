@@ -46,7 +46,8 @@ network. The host serves the page itself.
   without the round trip) as soon as the host knows its tip. In
   **Gaming** mode a click into the video captures the mouse pointer, and
   Esc releases it; where the browser can, the movement is raw, without the
-  desktop's acceleration (`unadjustedMovement`). On secure pages Chrome
+  desktop's acceleration (`unadjustedMovement`). Buttons can be held together (aim with the right
+  one, shoot with the left). On secure pages Chrome
   reports moves the moment the system does (`pointerrawupdate`), not with
   the next frame. Controllers work through the Gamepad API; some browsers
   only expose them on HTTPS pages.

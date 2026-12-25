@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   NO_WHEEL_REST,
   wheelStep,
+  buttonStep,
   contentRect,
-  linuxButton,
   lockPointer,
   toAbsolute,
 } from "./input";
@@ -30,9 +30,42 @@ describe("pointer for games", () => {
 });
 
 describe("mouse", () => {
+  const press = (held: number, type: string, button: number, buttons: number, capture = false) =>
+    buttonStep(held, { type, button, buttons }, capture);
+  const b = (c: number, p: boolean) => ({ t: "b", c, p });
+
   it("maps buttons", () => {
-    expect([0, 1, 2, 3, 4].map(linuxButton)).toEqual([0x110, 0x112, 0x111, 0x113, 0x114]);
-    expect(linuxButton(5)).toBeUndefined();
+    const masks = [1, 4, 2, 8, 16];
+    const codes = masks.map((m, i) => press(0, "pointerdown", i, m).messages);
+    expect(codes).toEqual([0x110, 0x112, 0x111, 0x113, 0x114].map((c) => [b(c, true)]));
+    expect(press(0, "pointerdown", 5, 32)).toEqual({ held: 0, messages: [], lock: false });
+  });
+
+  it("sees a second button that comes and goes as a move", () => {
+    const aim = press(0, "pointerdown", 2, 2);
+    const shot = press(aim.held, "pointermove", 0, 3);
+    expect(shot).toEqual({ held: 3, messages: [b(0x110, true)], lock: false });
+    // The raw update told already: not twice.
+    expect(press(shot.held, "pointermove", 0, 3).messages).toEqual([]);
+    const up = press(shot.held, "pointermove", 0, 2);
+    expect(up).toEqual({ held: 2, messages: [b(0x110, false)], lock: false });
+    expect(press(up.held, "pointerup", 2, 0).messages).toEqual([b(0x111, false)]);
+  });
+
+  it("makes up for a release it was not told, but not for a press", () => {
+    expect(press(3, "pointermove", -1, 0)).toMatchObject({
+      held: 0,
+      messages: [b(0x110, false), b(0x111, false)],
+    });
+    // Pressed on the toolbar and dragged onto the picture.
+    expect(press(0, "pointermove", -1, 1)).toMatchObject({ held: 0, messages: [] });
+  });
+
+  it("keeps the click that captures the pointer, not a release", () => {
+    expect(press(0, "pointerdown", 0, 1, true)).toEqual({ held: 0, messages: [], lock: true });
+    // Captured by now, the button still down: no press either.
+    expect(press(0, "pointermove", -1, 1)).toMatchObject({ messages: [] });
+    expect(press(1, "pointerup", 0, 0, true)).toMatchObject({ messages: [b(0x110, false)] });
   });
 
   it("finds the picture inside a letterboxed video", () => {

@@ -6,8 +6,8 @@ import { NO_PADS, padStep } from "../lib/gamepad";
 import type { LiveSession } from "../lib/host";
 import {
   NO_WHEEL_REST,
+  buttonStep,
   contentRect,
-  linuxButton,
   lockPointer,
   toAbsolute,
   wheelStep,
@@ -78,6 +78,23 @@ export function useRemoteInput(
     };
     const ticker = setInterval(() => touch.tick(performance.now()), 100);
     const locked = () => document.pointerLockElement === el;
+    const absolute = (e: PointerEvent) =>
+      ({ t: "m", ...toAbsolute(e.clientX, e.clientY, picture()) }) as const;
+    // The buttons down on the host, as a mask.
+    let held = 0;
+    /** Sends what the event changes in the buttons; whether it did. */
+    const buttons = (e: PointerEvent) => {
+      // Most moves change none.
+      if (e.button < 0 && e.buttons === held) return false;
+      const step = buttonStep(held, e, mode === "gaming" && !locked());
+      held = step.held;
+      if (step.lock) void lockPointer(el);
+      if (step.messages.length === 0) return false;
+      // A click brings its position on the reliable channel, in order.
+      if (mode === "desktop") session.send(absolute(e));
+      for (const m of step.messages) session.send(m);
+      return true;
+    };
     const onMove = (e: PointerEvent) => {
       if (isTouch(e)) {
         touch.syncZoom(live.current.zoom);
@@ -86,8 +103,9 @@ export function useRemoteInput(
       }
       if (locked()) {
         session.move({ t: "r", dx: e.movementX, dy: e.movementY });
-      } else if (mode === "desktop") {
-        session.move({ t: "m", ...toAbsolute(e.clientX, e.clientY, picture()) });
+        buttons(e);
+      } else if (!buttons(e) && mode === "desktop") {
+        session.move(absolute(e));
       }
     };
     const onButton = (e: PointerEvent) => {
@@ -98,27 +116,13 @@ export function useRemoteInput(
         else touch.up(e.pointerId, ...local(e), performance.now());
         return;
       }
-      const code = linuxButton(e.button);
-      if (code === undefined) return;
       e.preventDefault();
-      const down = e.type === "pointerdown";
-      if (mode === "gaming" && !locked()) {
-        // The click that captures the pointer stays here; a release still
-        // goes on (the button may be down on the host since before Esc let
-        // the pointer go; releasing a button that is up does nothing).
-        if (down) {
-          void lockPointer(el);
-          return;
-        }
-        session.send({ t: "b", c: code, p: false });
-        return;
-      }
       // The release comes here even when the mouse is let go over the
       // toolbar (dragging a window up to the top of the screen).
-      if (down) el.setPointerCapture?.(e.pointerId);
-      if (mode === "desktop")
-        session.send({ t: "m", ...toAbsolute(e.clientX, e.clientY, picture()) });
-      session.send({ t: "b", c: code, p: e.type === "pointerdown" });
+      if (e.type === "pointerdown" && (mode === "desktop" || locked())) {
+        el.setPointerCapture?.(e.pointerId);
+      }
+      buttons(e);
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -137,7 +141,10 @@ export function useRemoteInput(
       e.preventDefault();
       if (!e.repeat) session.send({ t: "k", c: code, p: e.type === "keydown" });
     };
-    const release = () => session.send({ t: "release" });
+    const release = () => {
+      held = 0;
+      session.send({ t: "release" });
+    };
     const noMenu = (e: Event) => e.preventDefault();
     const onCancel = (e: PointerEvent) => touch.cancel(e.pointerId);
     // Raw updates come the moment the system reports a move, not with the
@@ -150,6 +157,8 @@ export function useRemoteInput(
     };
     const onFrameMove = (e: PointerEvent) => {
       if (!raw) onMove(e);
+      // A second button while one is down comes with this event.
+      else if (!isTouch(e)) buttons(e);
     };
     el.addEventListener("pointerrawupdate", onRaw);
     el.addEventListener("pointermove", onFrameMove);
