@@ -219,6 +219,8 @@ const ENGLISH = {
     "Not sent: {names}. Only files can be sent, and only to a connected device (not a browser).",
   "Meldung schließen": "Close message",
   "Abgebrochen.": "Cancelled.",
+  "Von hier aus auf andere Rechner zugreifen. Diesen Rechner freigeben geht nur unter Linux.":
+    "Access other computers from here. Sharing this computer works on Linux only.",
   "Es fehlt pkexec (polkit), um als Administrator einzurichten.":
     "pkexec (polkit) is missing to set this up as administrator.",
 } as const;

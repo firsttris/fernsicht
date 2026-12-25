@@ -60,7 +60,7 @@ flowchart BT
 
 ## On Windows
 
-The client also builds for Windows (x86-64, Windows 10 and later). The host stays Linux. What
+The app and the client also build for Windows (x86-64, Windows 10 and later). The host stays Linux. What
 differs is in modules of their own, chosen when compiling, with the same functions as on Linux:
 
 | | Linux | Windows |
@@ -72,6 +72,8 @@ differs is in modules of their own, chosen when compiling, with the same functio
 | Files (`files/src/system/`) | the desktop user's downloads | the known folder, names Windows takes |
 | Gamepads (`input/src/`) | SDL3, else evdev | SDL3 |
 | Window (`apps/client/src/`) | Wayland, X11: shortcuts, no sleep, drag and drop | a keyboard hook (`shortcuts/windows.rs`), `windows/`; keys by place (`keycode.rs`) |
+| The app's host (`apps/desktop/src/own_host/`) | the control socket, the service (`share.rs`) | none: the app only connects |
+| Wake-on-LAN (`apps/client/src/wake.rs`) | the address from `/proc/net/arp` | `SendARP` |
 | Decoding (`codec`) | Vulkan Video, VAAPI, NVDEC | Vulkan Video |
 
 GPU memory has a handle instead of a file descriptor there (`capture/src/handle.rs`); nothing is

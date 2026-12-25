@@ -3,13 +3,16 @@
 //! (Vulkan, no webview in the picture's path); the app starts and ends
 //! them and shows their overlay.
 
+// No console window beside the app on Windows.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::sync::Arc;
 
 use fernsicht_client::{Failure, FailureCode, failure_of};
 use fernsicht_desktop::backend::{
     Backend, Device, SessionState, StreamSettings, ThisMachine, default_dir, keys_command,
 };
-use fernsicht_host_agent::control::PairingOpened;
+use fernsicht_desktop::own_host::{self, PairingOpened};
 use tauri::{Emitter, State};
 
 type Shared<'a> = State<'a, Arc<Backend>>;
@@ -125,13 +128,13 @@ async fn set_gpu_boost(backend: Shared<'_>, on: bool) -> Answer<()> {
 /// "Diesen Rechner freigeben": installs the host from the AppImage.
 #[tauri::command]
 async fn share_this_machine(backend: Shared<'_>) -> Answer<()> {
-    blocking(&backend, |_| fernsicht_desktop::share::install()).await
+    blocking(&backend, |_| own_host::install()).await
 }
 
 /// "Freigabe beenden": removes the host service.
 #[tauri::command]
 async fn stop_sharing(backend: Shared<'_>) -> Answer<()> {
-    blocking(&backend, |_| fernsicht_desktop::share::uninstall()).await
+    blocking(&backend, |_| own_host::uninstall()).await
 }
 
 #[tauri::command]

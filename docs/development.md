@@ -68,23 +68,28 @@ FERNSICHT_CLIENT=target/release/fernsicht-client apps/desktop/target/release/fer
 The app looks for the client next to itself, then in the `PATH`. `FERNSICHT_CLIENT` shows it the way
 as long as nothing is installed.
 
-### The client on Windows
+### The app and its client on Windows
 
-In Git Bash, with Rust (MSVC), Visual Studio's C++ tools, CMake and LLVM (for bindgen):
+In Git Bash, with Rust (MSVC), Visual Studio's C++ tools, CMake, LLVM (for bindgen) and Bun:
+
+```sh
+./packaging/windows-installer.sh        # target/windows-installer/Fernsicht-<version>-x64-setup.exe
+./packaging/test-windows-installer.sh   # installs it, starts the app, removes it
+```
+
+CI does both (**Windows · app and installer**) and keeps the installer, with a picture of the app,
+as the artifact `windows-installer`; releases carry it. The client alone:
 
 ```sh
 ./packaging/windows-libs.sh      # FFmpeg, SDL3 and Opus into target/windows-libs
 FFMPEG_DIR=$(cygpath -m "$PWD/target/windows-libs/ffmpeg") RUSTFLAGS="-C target-feature=+crt-static" \
   cargo build --release -p fernsicht-client --features window,vulkan
-./packaging/windows-client.sh    # a folder that runs elsewhere: target/fernsicht-windows
 ```
 
-CI does the same (**Windows · client, clippy and tests**) and keeps the folder as the artifact
-`fernsicht-client-windows`. Releases do not carry it yet, and there is no app for Windows: pairing
-and connecting work on the [command line](command-line.md).
+It needs the libraries in `target/windows-libs/bin` next to it or in the `PATH`.
 
 On Linux the crates compile for Windows with mingw-w64 (`--target x86_64-pc-windows-gnu`), and most
-of their tests run in Wine ([testing](testing.md#rust)). That finds most mistakes before CI does.
+of their tests run in Wine ([testing](testing.md#rust)). The app compiles there, too, but does not run: Wine has no WebView2. That finds most mistakes before CI does.
 
 ### The interfaces in a browser
 

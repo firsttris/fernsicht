@@ -125,7 +125,7 @@ pairing and a browser client.
 | Browser client | ✅ built into the host | ❌ | ❌ | ➖ web client |
 | Account or cloud | none | none | required | optional relay server |
 | Over the internet | via VPN for now ([how](https://firsttris.github.io/fernsicht/remote-access.html)) | port forwarding | ✅ | ✅ |
-| Windows/macOS | ➖ in a browser | ✅ | ✅ | ✅ |
+| Windows/macOS | ➖ connect from Windows with the app, from macOS in a browser | ✅ | ✅ | ✅ |
 
 A latency comparison with Sunshine/Moonlight on the same machines is planned
 ([method](https://firsttris.github.io/fernsicht/latency-baseline.html)).
@@ -143,7 +143,8 @@ runs on any distribution with systemd and glibc 2.39 or newer.
 | ✅ | Intel (iHD, VAAPI) | the same path as AMD; not tested on real hardware yet |
 | ✅ | Bazzite, Fedora, other distributions with systemd | developed and tested on Bazzite 44 (KDE Wayland) |
 | 🌐 | Any browser | the web viewer: Chrome, Edge, Firefox, Safari, phones and tablets |
-| ⏳ | Windows and macOS | as clients in a browser for now; a client for Windows is in the works. The host is Linux |
+| ⏳ | Windows 10/11 | to connect from, with an installer; new and not yet tested on real hardware. The host is Linux |
+| 🌐 | macOS | to connect from, in a browser |
 
 Pick the way that suits your computers:
 
@@ -152,6 +153,8 @@ Pick the way that suits your computers:
   computers. On the one to control, click “Diesen Rechner freigeben” (share this computer) under “Dieser Rechner”;
   on the other, pair with the PIN and click **Desktop** or **Gaming**. The interface speaks German and English.
   Details: [With the AppImage](https://firsttris.github.io/fernsicht/installation.html#with-the-appimage-recommended).
+- **From Windows:** `Fernsicht-<version>-x64-setup.exe` from the release after v0.1.10, on the computer you connect
+  from ([On Windows](https://firsttris.github.io/fernsicht/installation.html#on-windows)).
 - **On a server, over SSH:** the host alone, in one command, then `sudo fernsicht-host-agent pair` and
   `http://<server>:47800` in a browser:
   `curl -fsSL https://github.com/firsttris/fernsicht/releases/latest/download/install.sh | sudo sh`

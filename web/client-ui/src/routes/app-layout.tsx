@@ -141,7 +141,8 @@ function LocalHostCard({
 }: {
   name: string;
   host: HostStatus | null;
-  service?: HostService;
+  /** `null`: no host for this system (Windows). */
+  service?: HostService | null;
 }) {
   const { open, pin, paired } = usePairing(host);
 
@@ -185,6 +186,12 @@ function LocalHostCard({
             </span>
           )}
         </>
+      ) : service === null ? (
+        <span className="text-xs text-muted-foreground">
+          {t(
+            "Von hier aus auf andere Rechner zugreifen. Diesen Rechner freigeben geht nur unter Linux.",
+          )}
+        </span>
       ) : service?.installed ? (
         <span className="text-xs text-muted-foreground">
           {t(

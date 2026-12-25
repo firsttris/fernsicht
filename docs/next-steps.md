@@ -40,9 +40,12 @@ From the [performance](performance.md) page, in its recommended order:
 
 ## 4. Features
 
-- **Windows, the rest:** the client runs ([modules](modules.md#on-windows)). Open: a look at it on a
-  real machine (first: does Vulkan Video decode there), then the app (Tauri), an installer and its
-  place in the releases.
+- **Windows, the rest:** the app and its installer are there ([installation](installation.md#on-windows)).
+  Open: a look at it on a real machine (first: does Vulkan Video decode there), a signature (without
+  one Windows warns before the installer starts).
+- **Playout delay for distant hosts in the web viewer:** it asks the browser for no delay at all,
+  right in the LAN. With a long round trip (from some 20 ms on, TailRemote does it so) 30 to 50 ms
+  would leave time to repair losses, for fewer hitches.
 - **More than four controllers**, and the DualSense's adaptive triggers
   and lightbar (gyro and touchpad work).
 - **PipeWire portal capture** as a second capture backend: no root needed, works where KMS cannot

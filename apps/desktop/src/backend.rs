@@ -21,8 +21,9 @@ use fernsicht_client::files::{FileProgress, send_command};
 use fernsicht_client::{
     AppLine, AppStats, DEFAULT_PORT, Failure, FailureCode, Identity, Trusted, pair,
 };
-use fernsicht_host_agent::control::{self, Request};
 use serde::{Deserialize, Serialize};
+
+use crate::own_host;
 
 /// A device as the UI's `Device` type has it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -186,10 +187,11 @@ pub struct SessionState {
 #[derive(ts_rs::TS)]
 pub struct ThisMachine {
     pub name: String,
-    pub host: Option<control::Status>,
+    pub host: Option<own_host::Status>,
     /// The host service: installed, running, which version, and whether
-    /// this app can install it.
-    pub service: crate::share::HostService,
+    /// this app can install it. `None` where there is no host for the
+    /// system (Windows).
+    pub service: Option<own_host::HostService>,
 }
 
 /// A running client process.
@@ -293,11 +295,26 @@ pub fn find_client() -> PathBuf {
     if let Some(p) = std::env::var_os("FERNSICHT_CLIENT") {
         return p.into();
     }
+    let name = format!("fernsicht-client{}", std::env::consts::EXE_SUFFIX);
     std::env::current_exe()
-        .map(|e| e.with_file_name("fernsicht-client"))
+        .map(|e| e.with_file_name(&name))
         .ok()
         .filter(|p| p.exists())
-        .unwrap_or_else(|| "fernsicht-client".into())
+        .unwrap_or_else(|| name.into())
+}
+
+/// A command for a program that works in the background or opens a window of
+/// its own: on Windows a console program started by one without a console
+/// would get a console window.
+fn quiet_command(program: &Path) -> Command {
+    #[cfg_attr(not(windows), expect(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    command
 }
 
 impl Backend {
@@ -350,7 +367,7 @@ impl Backend {
 
     /// The fingerprint of the host running on this computer, if one runs.
     fn own_host_key(&self) -> Option<String> {
-        self.host_status().map(|s| s.key)
+        self.host_status().map(own_host::key)
     }
 
     /// Pairs with the host at `address` (or of that name in the LAN) with
@@ -434,7 +451,7 @@ impl Backend {
         if let Some(mut old) = old {
             old.stop();
         }
-        let mut child = Command::new(&self.client)
+        let mut child = quiet_command(&self.client)
             .arg(&target)
             // The device the user chose, for sure: names are the devices'
             // own choice, addresses may be shared.
@@ -563,7 +580,7 @@ impl Backend {
             let path = path.to_str().context("a file name that is not UTF-8")?;
             return self.command(&send_command(path));
         }
-        control::send_path(&self.control_path(), path).map(drop)
+        own_host::send(&self.control_path(), path)
     }
 
     /// Ends the session (the client's window closes).
@@ -577,9 +594,7 @@ impl Backend {
     }
 
     fn control_path(&self) -> PathBuf {
-        self.control
-            .clone()
-            .unwrap_or_else(control::running_host_path)
+        self.control.clone().unwrap_or_else(own_host::control_path)
     }
 
     /// This computer, and its host if one runs.
@@ -587,53 +602,34 @@ impl Backend {
         ThisMachine {
             name: self.name.clone(),
             host: self.host_status(),
-            service: crate::share::status(),
+            service: own_host::service(),
         }
     }
 
     /// The status of this computer's host, if one runs.
-    fn host_status(&self) -> Option<control::Status> {
-        control::ask(&self.control_path(), &Request::Status).ok()
+    fn host_status(&self) -> Option<own_host::Status> {
+        own_host::status(&self.control_path())
     }
 
     /// Opens pairing on this computer's host: the PIN for the new device.
-    pub fn open_pairing(&self) -> anyhow::Result<control::PairingOpened> {
-        control::ask(&self.control_path(), &Request::Pair)
+    pub fn open_pairing(&self) -> anyhow::Result<own_host::PairingOpened> {
+        own_host::open_pairing(&self.control_path())
     }
 
     /// Switches the GPU boost of this computer's host (see the host's
     /// `power` module).
     pub fn set_gpu_boost(&self, on: bool) -> anyhow::Result<()> {
-        control::request(
-            &self.control_path(),
-            &Request::Set {
-                gpu_boost: Some(on),
-            },
-        )
-        .map(drop)
+        own_host::set_gpu_boost(&self.control_path(), on)
     }
 
     /// Whether a device paired with this computer's host may only watch.
     pub fn set_view_only(&self, device: &str, on: bool) -> anyhow::Result<()> {
-        control::request(
-            &self.control_path(),
-            &Request::Access {
-                device: device.to_owned(),
-                view_only: on,
-            },
-        )
-        .map(drop)
+        own_host::set_view_only(&self.control_path(), device, on)
     }
 
     /// Removes a device paired with this computer's host.
     pub fn unpair_from_host(&self, device: &str) -> anyhow::Result<()> {
-        control::request(
-            &self.control_path(),
-            &Request::Unpair {
-                device: Some(device.to_owned()),
-            },
-        )
-        .map(drop)
+        own_host::unpair(&self.control_path(), device)
     }
 }
 
@@ -810,7 +806,8 @@ mod tests {
         assert_eq!(find_client(), PathBuf::from("/opt/x/fernsicht-client"));
         unsafe { std::env::remove_var("FERNSICHT_CLIENT") };
         let c = find_client();
-        assert!(c.ends_with("fernsicht-client"), "{c:?}");
+        let name = format!("fernsicht-client{}", std::env::consts::EXE_SUFFIX);
+        assert!(c.ends_with(name), "{c:?}");
         assert!(!hostname().is_empty());
     }
 }

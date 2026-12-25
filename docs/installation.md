@@ -30,6 +30,22 @@ for it with only what Fernsicht uses (`packaging/ffmpeg.sh`): the
 distribution it is built on (Ubuntu 24.04, for a wide range of systems)
 has one too old for Vulkan Video.
 
+## On Windows
+
+To connect **from** a computer with Windows 10 or 11 (x86-64); the computer you control runs Linux:
+
+1. Download `Fernsicht-<Version>-x64-setup.exe` from the
+   [latest release](https://github.com/firsttris/fernsicht/releases/latest) and start it. It is not
+   signed, so Windows warns (“Windows protected your PC”): “More info”, then “Run anyway”. It
+   installs for your user only and needs no administrator.
+2. Start Fernsicht from the start menu, pair with the host's PIN and connect, as on Linux
+   ([the app](app.md)).
+
+The picture is decoded by the graphics card through Vulkan Video, which current AMD, Intel and
+NVIDIA drivers have. The app's window needs Microsoft's WebView2, which Windows 11 and an updated
+Windows 10 carry; where it is missing, the installer fetches it. Removing it: Windows' settings,
+“Apps”.
+
 ## On a server, over SSH
 
 For a computer you only reach over SSH, a server with a desktop but no one

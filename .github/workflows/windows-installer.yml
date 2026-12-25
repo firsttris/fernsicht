@@ -1,0 +1,47 @@
+name: Windows installer
+
+# Builds the app's installer for Windows, installs it, starts the app and
+# removes it. Called by CI and by the release, which publishes it.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Windows · app and installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # stable branch, 2026-09-11
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            apps/desktop
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/windows-libs
+          key: windows-libs-${{ hashFiles('packaging/windows-libs.sh') }}
+      - run: ./packaging/windows-installer.sh
+      # What differs from Linux in the app's own logic.
+      - run: cargo test --release --lib
+        working-directory: apps/desktop
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+      - run: ./packaging/test-windows-installer.sh target/windows-installer/app.png
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer
+          path: target/windows-installer
+          if-no-files-found: error

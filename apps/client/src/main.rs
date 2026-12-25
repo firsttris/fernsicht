@@ -596,6 +596,10 @@ enum AppCommand {
 #[cfg_attr(windows, path = "windows/awake.rs")]
 mod awake;
 
+#[cfg(all(feature = "window", windows))]
+#[path = "windows/icon.rs"]
+mod icon;
+
 #[cfg(feature = "window")]
 #[cfg_attr(windows, path = "windows/drops.rs")]
 mod drops;

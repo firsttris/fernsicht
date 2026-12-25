@@ -61,6 +61,10 @@ socket2.workspace = true
 winit = { workspace = true, optional = true }
 raw-window-handle = { workspace = true, optional = true }
 
+# The program's icon on Windows.
+[build-dependencies]
+winresource = "0.1"
+
 [target.'cfg(not(windows))'.dependencies]
 libc.workspace = true
 libloading = { workspace = true, optional = true }

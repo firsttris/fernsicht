@@ -3,6 +3,9 @@
 //! when they are out of date; `UPDATE_BINDINGS=1 cargo test --test
 //! bindings` writes them anew.
 
+// With the host, which is for Linux.
+#![cfg(not(windows))]
+
 use std::path::{Path, PathBuf};
 
 use fernsicht_client::Failure;

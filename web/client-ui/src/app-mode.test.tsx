@@ -592,6 +592,14 @@ describe("Desktop-App", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers no sharing where there is no host for the system", async () => {
+    backend.thisMachine = { name: "windows-pc", host: null, service: null };
+    renderApp("/devices");
+    expect(await screen.findByText(/geht nur unter Linux/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /freigeben/ })).toBeNull();
+    expect(screen.queryByText(/Kein Host aktiv/)).toBeNull();
+  });
+
   it("offers an update when the AppImage carries a newer host", async () => {
     backend.thisMachine = {
       name: "zentrale",
