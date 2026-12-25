@@ -16,7 +16,7 @@
 # compiler; on Linux with mingw-w64 and
 # OPUS_CMAKE_ARGS="-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc
 # -DOPUS_STACK_PROTECTOR=OFF -DOPUS_FORTIFY_SOURCE=OFF" (they would need libssp-0.dll).
-# Needs curl, unzip, tar and cmake. A prefix with these versions is kept.
+# Needs curl and cmake. A prefix with these versions is kept.
 set -euo pipefail
 
 ffmpeg_build=autobuild-2026-11-30-12-45
@@ -52,8 +52,14 @@ fetch "$github/libsdl-org/SDL/releases/download/release-$sdl_version/SDL3-$sdl_v
     "$sdl_sha256" sdl3.zip
 fetch "$github/xiph/opus/archive/refs/tags/v$opus_version.tar.gz" "$opus_sha256" opus.tar.gz
 
+# With CMake: Git Bash has no unzip, and its tar takes no zip.
+unpack() { # archive folder
+    mkdir -p "$2"
+    (cd "$2" && cmake -E tar xf "$1")
+}
+
 # FFmpeg's folder has the archive's name in some builds, in others none.
-unzip -q "$work/ffmpeg.zip" -d "$work/ffmpeg"
+unpack ../ffmpeg.zip "$work/ffmpeg"
 found=$(find "$work/ffmpeg" -maxdepth 2 -type d -name include | head -n 1)
 mv "$(dirname "$found")" "$prefix/ffmpeg"
 # Decoding needs no more than these (avformat for `--record`).
@@ -62,24 +68,24 @@ for lib in avcodec avformat avutil swresample; do
 done
 cp "$prefix/ffmpeg/LICENSE.txt" "$prefix/licenses/FFmpeg.txt"
 
-unzip -q "$work/sdl3.zip" -d "$work/sdl3"
+unpack ../sdl3.zip "$work/sdl3"
 # Executable as the others: Wine loads no other DLLs.
 install -m 755 "$work/sdl3/SDL3.dll" "$prefix/bin/"
 cp "$work/sdl3/LICENSE.txt" "$prefix/licenses/SDL3.txt"
 
 # The C runtime goes into the DLL: nothing to install beside it. The version
 # is said here, as the archive carries no package_version file.
-tar -xzf "$work/opus.tar.gz" -C "$work"
-echo "PACKAGE_VERSION=\"$opus_version\"" > "$work/opus-$opus_version/package_version"
+unpack ../opus.tar.gz "$work/opus-source"
+echo "PACKAGE_VERSION=\"$opus_version\"" > "$work/opus-source/opus-$opus_version/package_version"
 # shellcheck disable=SC2086 # several arguments
-cmake -S "$work/opus-$opus_version" -B "$work/opus" ${OPUS_CMAKE_ARGS:-} \
+cmake -S "$work/opus-source/opus-$opus_version" -B "$work/opus" ${OPUS_CMAKE_ARGS:-} \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$work/opus-installed" \
     -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
     -DOPUS_STATIC_RUNTIME=ON -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF
 cmake --build "$work/opus" --config Release --parallel
 cmake --install "$work/opus" --config Release
 cp "$(find "$work/opus-installed/bin" -name '*opus*.dll' | head -n 1)" "$prefix/bin/opus.dll"
-cp "$work/opus-$opus_version/COPYING" "$prefix/licenses/Opus.txt"
+cp "$work/opus-source/opus-$opus_version/COPYING" "$prefix/licenses/Opus.txt"
 
 rm -rf "$work"
 touch "$stamp"
