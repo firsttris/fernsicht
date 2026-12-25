@@ -42,7 +42,7 @@ measurement is missing ([latency-baseline.md](latency-baseline.md)).
 | 7 | **Delay-based congestion control** (like WebRTC) | Reacts to growing transit time before packets are lost. Better over Wi-Fi | Medium | **Done:** queue delay and ECN marks lower the bitrate before loss; pacing at the measured delivery rate |
 | 8 | **4:4:4 color for the desktop** | Crisp text (today, color is transmitted at half resolution) | Medium | Open, only with NVENC (H.264/HEVC). AMD and Intel do not encode 4:4:4 |
 | 9 | **Bitrate adaptation in the web viewer** (WebRTC bandwidth estimation, TWCC) | The browser gets no more than the network can carry | Medium | **Done:** str0m's estimate from the browser's TWCC feedback sets the bitrate (`apps/host-agent/src/web/rate.rs`) |
-| 10 | **Show at once in the web viewer** (playout-delay extension 0 to 0; pacing up to 2.5×) | Chrome shows a picture a good 30 ms earlier; large pictures arrive faster | Small | **Done** (2026-12-25), see [below](#10-the-browser-shows-at-once) |
+| 10 | **Show at once in the web viewer** (playout-delay extension 0 to 0; pacing up to 2.5×) | Chrome shows a picture a good 30 ms earlier; large pictures arrive faster | Small | **Done** (2026-12-25), see [below](#the-web-viewer-shows-at-once) |
 | 11 | **Cable instead of Wi-Fi** | Less latency and variation. Not a software matter | – | Recommendation |
 
 ## The individual items
@@ -154,7 +154,7 @@ queue on the way (their transit time grows above the lowest of the last
 It paces at the rate the client measures the path deliver, so that a
 keyframe does not fill the slowest link's queue either.
 
-### 10 · The browser shows at once
+### The web viewer shows at once
 
 Measured with a real Chromium (headless, software decoding) on the host's machine, 1280×720 at 60 fps,
 an AV1 file in place of the encoder, 8 s each, with sound; from the capture time to
