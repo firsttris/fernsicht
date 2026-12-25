@@ -152,7 +152,7 @@ impl HostAgent {
         let files = (input.is_some() && !is_web)
             .then(|| crate::files::open(&self.cfg.files, &link, params.session_id))
             .flatten();
-        let outgoing = (!is_web).then(|| self.files.connect(&link, params.session_id));
+        let outgoing = (!is_web).then(|| self.files.connect(&link, params.session_id, &shared));
         let threads =
             self.spawn_threads(&pipe, (source, encoder, bounds), codec, web, &mut input)?;
 
@@ -386,7 +386,7 @@ fn new_shared(stats: &Arc<HostStats>, params: &SessionParams, loss: &LossEstimat
     Shared {
         stats: stats.clone(),
         running: AtomicBool::new(true),
-        keyframe_requested: AtomicBool::new(true),
+        keyframe_requested: Arc::new(AtomicBool::new(true)),
         last_keyframe: Mutex::new(None),
         frame: Duration::from_micros(clock::frame_interval_us(u32::from(params.fps))),
         cursor_requested: AtomicBool::new(false),

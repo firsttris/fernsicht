@@ -180,7 +180,10 @@ describe("SessionView", () => {
     expect(onFullscreenChange).toHaveBeenLastCalledWith(true);
     cleanup();
     setup({ onFullscreenChange, fullscreen: true });
-    await user.click(screen.getByRole("button", { name: "Vollbild verlassen" }));
+    const leave = screen.getByRole("button", { name: "Vollbild verlassen" });
+    // The name says what it does; "pressed" on top would say the opposite.
+    expect(leave).not.toHaveAttribute("aria-pressed");
+    await user.click(leave);
     expect(onFullscreenChange).toHaveBeenLastCalledWith(false);
   });
 

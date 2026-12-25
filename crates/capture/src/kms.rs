@@ -25,6 +25,7 @@ use std::fs::OpenOptions;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use drm::control::{self, Device as _, ResourceHandles, framebuffer, plane};
@@ -144,7 +145,7 @@ pub fn choose(
 }
 
 pub use flips::vblank_is_due;
-use flips::{FLIP_POLL, FlipWatch, flip_window};
+use flips::{FLIP_POLL, FlipWatch, flip_window, next_due, sleep_until};
 
 pub struct KmsCapture {
     card: Card,
@@ -172,6 +173,10 @@ pub struct KmsCapture {
     vblank_retry_at: Option<Instant>,
     seq: u64,
     flips: FlipWatch,
+    /// A keyframe is wanted ([`FrameSource::hurry_on`]), and whether the
+    /// last frame came early for one: the same wish is not met twice.
+    wanted: Option<Arc<AtomicBool>>,
+    hurried: bool,
     /// The last frame showed nothing new.
     still: bool,
     /// The last flip was seen as it was handed over, not at a vblank: its
@@ -273,6 +278,8 @@ impl KmsCapture {
             vblank_retry_at: None,
             seq: 0,
             flips: FlipWatch::default(),
+            wanted: None,
+            hurried: false,
             still: false,
             fresh: false,
             signal: (Primaries::Bt709, Transfer::Sdr),
@@ -370,23 +377,33 @@ impl KmsCapture {
             .is_some_and(|last| self.shown().is_some_and(|now| now != last))
     }
 
+    /// Whether a keyframe is wanted that no frame came early for yet.
+    fn hurry(&self) -> bool {
+        !self.hurried && self.wish()
+    }
+
+    fn wish(&self) -> bool {
+        (self.wanted.as_ref()).is_some_and(|w| w.load(Ordering::Relaxed))
+    }
+
     /// Without a vblank: looks for the next flip ([`flip_window`]), or
     /// waits until `due` while flips tell nothing (X11 draws into the
     /// shown buffer). Whether it saw one.
     fn wait_for_flip(&self, due: Instant) -> bool {
-        let sleep_until =
-            |t: Instant| std::thread::sleep(t.saturating_duration_since(Instant::now()));
+        let hurry = || self.hurry();
         if self.flips.last().is_none() {
-            sleep_until(due);
+            sleep_until(due, hurry);
             return false;
         }
         let (from, until) = flip_window(due, Instant::now(), self.refresh, self.still);
-        sleep_until(from);
+        if sleep_until(from, hurry) {
+            return self.flipped();
+        }
         loop {
             if self.flipped() {
                 return true;
             }
-            if Instant::now() >= until {
+            if hurry() || Instant::now() >= until {
                 return false;
             }
             std::thread::sleep(FLIP_POLL);
@@ -395,13 +412,14 @@ impl KmsCapture {
 
     /// Waits for the frame's turn and returns its time on our clock (µs):
     /// the vblank it is due at, or the first one with something new after a
-    /// still picture; without vblanks the flip.
+    /// still picture; without vblanks the flip. Sooner for a keyframe.
     fn wait_for_frame(&mut self) -> u64 {
         let due = *self.next_due.get_or_insert_with(Instant::now);
         if !self.vblank_works && self.vblank_retry_at.is_some_and(|t| Instant::now() >= t) {
             self.vblank_works = true;
         }
         self.fresh = false;
+        self.hurried &= self.wish();
         let captured = loop {
             if self.vblank_works {
                 match self.card.wait_vblank(
@@ -415,7 +433,10 @@ impl KmsCapture {
                             log::info!("vblank works again");
                         }
                         let at = reply.time().map_or_else(Instant::now, monotonic_to_instant);
-                        if vblank_is_due(at, due, self.refresh) || self.still && self.flipped() {
+                        if vblank_is_due(at, due, self.refresh)
+                            || self.still && self.flipped()
+                            || self.hurry()
+                        {
                             break at;
                         }
                         continue;
@@ -432,13 +453,9 @@ impl KmsCapture {
             self.fresh = self.wait_for_flip(due);
             break Instant::now();
         };
-        // Stay on the grid; after a stall, restart from now instead of
-        // bursting.
-        let mut next = due + self.interval;
-        if next < captured {
-            next = captured + self.interval;
-        }
-        self.next_due = Some(next);
+        // Once a wish: it stays set until the encoder has taken it.
+        self.hurried = self.wish();
+        self.next_due = Some(next_due(due, captured, self.interval, self.refresh));
         let age = Instant::now().saturating_duration_since(captured);
         now_us().saturating_sub(age.as_micros() as u64)
     }
@@ -966,8 +983,15 @@ impl FrameSource for KmsCapture {
             next.width,
             next.height
         );
-        *self = next;
+        *self = Self {
+            wanted: self.wanted.take(),
+            ..next
+        };
         Ok(())
+    }
+
+    fn hurry_on(&mut self, wanted: Arc<AtomicBool>) {
+        self.wanted = Some(wanted);
     }
 
     /// Asked for once the frame is with the encoder, so what costs a few

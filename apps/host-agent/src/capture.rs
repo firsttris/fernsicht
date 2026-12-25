@@ -22,6 +22,7 @@ pub(crate) fn capture_loop(
     mut cursor: CursorSender,
     mut monitors: MonitorSender,
 ) {
+    source.hurry_on(shared.keyframe_requested.clone());
     let (mut failures, mut errors) = (0u32, RepeatedError::default());
     let mut rescanned = Instant::now();
     let (mut last_change, mut last_encoded) = (Instant::now(), Instant::now());

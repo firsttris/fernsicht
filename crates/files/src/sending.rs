@@ -44,11 +44,13 @@ impl Sending {
         }
     }
 
-    /// The piece to send now, if one is due; it counts as sent.
-    pub fn due(&mut self, now_us: u64) -> Option<u32> {
+    /// The piece to send now, if one is due; it counts as sent. No faster
+    /// than `most` bytes per second, whatever the pace has found out.
+    pub fn due(&mut self, now_us: u64, most: f64) -> Option<u32> {
         let (tokens, then) = self.tokens;
-        let grown = tokens + self.pace.rate() * now_us.saturating_sub(then) as f64 / 1e6;
-        let most = BURST.max(self.pace.rate() * BURST_S);
+        let rate = self.pace.rate().min(most);
+        let grown = tokens + rate * now_us.saturating_sub(then) as f64 / 1e6;
+        let most = BURST.max(rate * BURST_S);
         self.tokens = (grown.min(most), now_us);
         if self.tokens.0 < FILE_CHUNK as f64 {
             return None;
@@ -146,30 +148,44 @@ mod tests {
     fn a_lost_piece_goes_again_and_a_late_one_does_not() {
         let t0 = u64::from(u32::MAX) - 5_000; // the clock wraps on the way
         let mut s = Sending::new(3, t0);
-        assert_eq!(s.due(t0), Some(0));
-        assert_eq!(s.due(t0 + 1_000), Some(1));
+        assert_eq!(s.due(t0, f64::INFINITY), Some(0));
+        assert_eq!(s.due(t0 + 1_000, f64::INFINITY), Some(1));
         let mut a = Arrived::new(3);
         a.add(1);
         s.heard(&ack(&a, t0 + 1_000, 0), t0 + 2_000);
-        assert_eq!(s.due(t0 + 2_000), Some(2), "piece 0 may only be late");
+        assert_eq!(
+            s.due(t0 + 2_000, f64::INFINITY),
+            Some(2),
+            "piece 0 may only be late"
+        );
         a.add(2);
         let later = ack(&a, t0 + 9_000, 0);
         s.heard(&later, t0 + 10_000);
-        assert_eq!(s.due(t0 + 10_000), Some(0));
+        assert_eq!(s.due(t0 + 10_000, f64::INFINITY), Some(0));
         a.add(0);
         s.heard(&ack(&a, t0 + 10_000, 0), t0 + 11_000);
-        assert_eq!(s.due(t0 + 11_000), None);
+        assert_eq!(s.due(t0 + 11_000, f64::INFINITY), None);
         assert!(s.flying.is_empty() && a.complete());
     }
 
     #[test]
     fn silence_sends_all_again() {
         let mut s = Sending::new(2, 0);
-        assert_eq!((s.due(0), s.due(0), s.due(0)), (Some(0), Some(1), None));
+        assert_eq!(
+            (
+                s.due(0, f64::INFINITY),
+                s.due(0, f64::INFINITY),
+                s.due(0, f64::INFINITY)
+            ),
+            (Some(0), Some(1), None)
+        );
         s.check_silence(100_000);
-        assert_eq!(s.due(100_000), None);
+        assert_eq!(s.due(100_000, f64::INFINITY), None);
         s.check_silence(400_000);
-        assert_eq!((s.due(400_000), s.due(400_000)), (Some(0), Some(1)));
+        assert_eq!(
+            (s.due(400_000, f64::INFINITY), s.due(400_000, f64::INFINITY)),
+            (Some(0), Some(1))
+        );
     }
 
     #[test]
@@ -202,7 +218,7 @@ mod tests {
                 now += 1_000;
                 prop_assert!(now < 120_000_000, "stuck at {:?}", a);
                 let mut newest = None;
-                while let Some(i) = s.due(now) {
+                while let Some(i) = s.due(now, f64::INFINITY) {
                     if lucky() {
                         if a.wants(i) {
                             a.add(i);
@@ -218,5 +234,16 @@ mod tests {
                 s.check_silence(now);
             }
         }
+    }
+
+    #[test]
+    fn the_limit_holds_whatever_the_pace() {
+        let mut s = Sending::new(1_000_000, 0);
+        let sent = (0..1_000u64)
+            .map(|ms| std::iter::from_fn(|| s.due(ms * 1_000, 100_000.0)).count())
+            .sum::<usize>();
+        let bytes = (sent * FILE_CHUNK) as f64;
+        assert!(bytes <= 100_000.0 + BURST + FILE_CHUNK as f64, "{bytes}");
+        assert!(bytes > 90_000.0, "{bytes}");
     }
 }

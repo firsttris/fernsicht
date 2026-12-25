@@ -1128,6 +1128,7 @@ impl Encoder for VulkanEncoder {
                 ffi::av_packet_unref(self.pkt);
             }
         }
+        crate::filler::strip(self.codec, &mut out.data);
         if out.data.is_empty() {
             // With no B-frames and async_depth 1 this must not happen; a
             // buffering encoder would add a frame of latency.

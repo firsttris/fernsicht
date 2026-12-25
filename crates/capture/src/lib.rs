@@ -24,6 +24,9 @@ pub use cursor::{CursorImage, CursorState};
 pub use dmabuf::{DmaBuf, DmaBufPlane};
 pub use test_pattern::TestPattern;
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use fernsicht_core::colour::Colour;
 use thiserror::Error;
 
@@ -145,6 +148,11 @@ pub trait FrameSource: Send {
 
     /// Blocks until the next frame is available and writes it into `frame`.
     fn next_frame(&mut self, frame: &mut Frame) -> Result<(), CaptureError>;
+
+    /// Set while a keyframe is wanted: the next frame comes as soon as it
+    /// can, not at its turn. Kept across [`Self::switch_to`]; a source that
+    /// cannot hurry ignores it.
+    fn hurry_on(&mut self, _wanted: Arc<AtomicBool>) {}
 
     /// The pointer with the last frame (it is not in the image), `None`
     /// where the source does not know it. Asked once that frame has gone

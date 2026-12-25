@@ -238,7 +238,6 @@ export function SessionView({
               {onFullscreenChange && (
                 <IconButton
                   label={t(fullscreen ? "Vollbild verlassen" : "Vollbild")}
-                  aria-pressed={fullscreen}
                   onClick={() => onFullscreenChange(!fullscreen)}
                 >
                   {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}

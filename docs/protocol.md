@@ -199,7 +199,9 @@ picture or the input (`crates/files`):
   the last 10 to 20 seconds, is the time it waited; the shortest wait of the last 12.5 ms counts, as
   Wi-Fi's jitter delays some pieces and a queue all of them. Every 25 ms: under 1 ms 15 % faster, over 3 ms (or
   with more than 5 % lost) 30 % slower, between 64 kB/s and 60 MB/s. So a file takes what the path has left
-  and gives way before the video's own bitrate control sees a queue.
+  and gives way before the video's own bitrate control sees a queue. From the host, whose picture goes
+  the same way, it is also never faster than what the measured path leaves beside the picture (a
+  fifth of the path at least).
 - Its packets are marked CS1, which Wi-Fi sends after everything else (WMM background).
 - Reading, sending and writing have threads of their own; the thread that reads the socket only hands
   pieces over, and drops them (they come again) when the disk cannot follow.

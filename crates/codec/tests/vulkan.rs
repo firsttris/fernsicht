@@ -211,11 +211,33 @@ fn roundtrip_1080p60_quality_latency_and_framing() {
         assert!(r.bt709, "{codec:?}: colour not signalled");
         assert!(r.min_psnr > 30.0, "{codec:?}: {:.1} dB", r.min_psnr);
         assert!(
-            (target * 0.3..target * 1.5).contains(&avg_delta),
+            avg_delta < target * 1.5,
             "{codec:?}: average delta frame {avg_delta:.0} B, target {target:.0} B"
         );
         assert!(percentile(r.enc_ms, 0.95) < 16.0);
         assert!(percentile(r.dec_ms, 0.95) < 16.0);
+    }
+}
+
+/// As with VAAPI: what the driver pads a still picture with stays here.
+#[test]
+fn a_still_picture_costs_almost_nothing() {
+    for codec in [Codec::H264, Codec::Hevc] {
+        if !ready(codec) {
+            continue;
+        }
+        let kbps = 20_000;
+        let still = frames(1920, 1080, 1).remove(0);
+        let mut enc = VulkanEncoder::new(&config(codec, 1920, 1080, kbps)).unwrap();
+        let mut out = EncodedFrame::default();
+        for _ in 0..60 {
+            enc.encode(&still, &mut out).unwrap();
+        }
+        let (last, target) = (out.data.len(), (kbps * 1000 / 8 / 60) as usize);
+        summary(&format!(
+            "### Vulkan Video {codec:?}: still picture, frame 60: {last} bytes ({target} a frame at the bitrate)\n"
+        ));
+        assert!(last < target / 2, "{codec:?}: {last}");
     }
 }
 
@@ -253,7 +275,7 @@ fn keyframe_on_request_and_the_bitrate_changes() {
     };
     let (before, after) = (avg(30..60), avg(70..120));
     assert!(
-        after < before * 0.5,
+        after < before && after < 2_000.0 * 1000.0 / 8.0 / 60.0 * 1.5,
         "{before:.0} → {after:.0} bytes per frame"
     );
 

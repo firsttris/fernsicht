@@ -29,6 +29,41 @@ pub(super) fn flip_window(
     (from.max(now), (due + half).max(now))
 }
 
+/// When the frame after one taken at `captured`, due at `due`, is due. On
+/// the grid, so the session's rate is kept; from `captured` on after a stall
+/// (no burst) and after a frame that came well before its turn (the first
+/// change of a still picture, a keyframe): the next does not wait longer.
+pub(super) fn next_due(
+    due: Instant,
+    captured: Instant,
+    interval: Duration,
+    refresh: Duration,
+) -> Instant {
+    let early = captured + refresh / 2 < due;
+    if early || due + interval < captured {
+        captured + interval
+    } else {
+        due + interval
+    }
+}
+
+/// How often a sleeping capture looks whether it is to hurry.
+const HURRY_POLL: Duration = Duration::from_millis(1);
+
+/// Sleeps until `t`, or until `hurry` says so: whether it did.
+pub(super) fn sleep_until(t: Instant, hurry: impl Fn() -> bool) -> bool {
+    loop {
+        if hurry() {
+            return true;
+        }
+        let left = t.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        std::thread::sleep(left.min(HURRY_POLL));
+    }
+}
+
 /// How often to look for a flip: the picture's age on average is half of
 /// it. One small ioctl each, only while a frame is due or the screen still.
 pub(super) const FLIP_POLL: Duration = Duration::from_micros(500);
@@ -75,6 +110,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_grid_holds_but_not_after_a_frame_out_of_turn() {
+        let ms = Duration::from_millis;
+        let due = Instant::now() + ms(100);
+        let next = |captured| next_due(due, captured, ms(16), ms(8)) - due;
+        assert_eq!(next(due - ms(3)), ms(16));
+        assert_eq!(next(due + ms(5)), ms(16));
+        assert_eq!(next(due + ms(20)), ms(36), "a stall");
+        assert_eq!(next(due - ms(10)), ms(6), "a change after a still picture");
+    }
+
+    #[test]
+    fn a_sleep_ends_early_only_for_a_keyframe() {
+        let began = Instant::now();
+        assert!(sleep_until(began + Duration::from_secs(20), || {
+            began.elapsed() >= Duration::from_millis(5)
+        }));
+        assert!(began.elapsed() < Duration::from_secs(10));
+        let until = Instant::now() + Duration::from_millis(5);
+        assert!(!sleep_until(until, || false));
+        assert!(Instant::now() >= until);
+    }
+
+    #[test]
     fn a_flip_is_looked_for_around_its_time_or_at_once_after_a_still_picture() {
         let t0 = Instant::now() + Duration::from_secs(1);
         let ms = Duration::from_millis;
@@ -107,11 +165,7 @@ mod tests {
                 taken.push(now - flip(next));
                 next += 1;
             }
-            due = (due + interval).max(if due + interval < now {
-                now + interval
-            } else {
-                due
-            });
+            due = next_due(due, now, interval, interval);
         }
         let late = taken.iter().filter(|d| !d.is_zero()).count();
         assert!(late <= 2, "{late} of 120 not at their flip: {taken:?}");
