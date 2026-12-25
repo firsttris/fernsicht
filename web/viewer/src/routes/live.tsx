@@ -2,13 +2,7 @@
  * A browser session with a host: the picture (`remote-screen.tsx`) under
  * the toolbar, the overlay's numbers, and what is shown when it ends.
  */
-import {
-  type HostMonitors,
-  SessionEnded,
-  type SessionMode,
-  type SessionStats,
-  SessionView,
-} from "@fernsicht/ui";
+import { type HostMonitors, type SessionMode, type SessionStats, SessionView } from "@fernsicht/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { avoidHevc, showsNoHevc } from "../lib/codecs";
@@ -27,17 +21,21 @@ import { useVisiblePart } from "../lib/viewport";
 import { t } from "../strings";
 import { isOver, useConnectionPhase } from "./connection-phase";
 import { RemoteScreen } from "./remote-screen";
+import { SessionOver } from "./session-over";
 import { TextInput, toggleKeyboard, useTouchScreen } from "./text-input";
 
 export function LiveSessionPage({
   session,
   mode,
   onModeChange,
+  onReconnected,
   onEnd,
 }: {
   session: LiveSession;
   mode: SessionMode;
   onModeChange: (m: SessionMode) => void;
+  /** The next session with the same host is there. */
+  onReconnected: (session: LiveSession) => void;
   onEnd: () => void;
 }) {
   const [stats, setStats] = useState<SessionStats>();
@@ -94,13 +92,12 @@ export function LiveSessionPage({
   }, [session]);
 
   if (isOver(phase) || noHevc) {
-    const ending = noHevc ? "no-hevc" : phase === "unreached" ? "unreached" : "ended";
     return (
-      <SessionEnded
-        title={t(ENDINGS[ending], { name: session.hostName })}
-        reason={ending === "unreached" ? t(UNREACHED_WHY) : undefined}
-        action={t("Neu verbinden")}
-        onAction={onEnd}
+      <SessionOver
+        hostName={session.hostName}
+        ending={noHevc ? "no-hevc" : phase === "unreached" ? "unreached" : "ended"}
+        onReconnected={onReconnected}
+        onConnectPage={onEnd}
       />
     );
   }
@@ -162,18 +159,6 @@ export function LiveSessionPage({
     </SessionView>
   );
 }
-
-/** What the session's end is called. */
-const ENDINGS = {
-  ended: "Verbindung mit {name} beendet",
-  unreached: "Keine Verbindung mit {name} zustande gekommen",
-  "no-hevc":
-    "Dieser Browser zeigt HEVC nicht an. Ab jetzt nimmt Fernsicht hier ein anderes Format.",
-} as const;
-
-/** The host answered the page (TCP), WebRTC's packets got nowhere. */
-const UNREACHED_WHY =
-  "Der Host hat geantwortet, aber Bild und Ton kommen nicht durch: Sie brauchen UDP. Oft blockiert es eine Firewall (am Host oder im Netz) oder ein VPN, das nur Webseiten durchlässt.";
 
 /** What a phase says over the picture. */
 const PHASE_TEXT = {

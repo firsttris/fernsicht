@@ -563,6 +563,37 @@ describe("Web-Viewer am Host", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
+  it("connects a remembered browser again at once, in the same mode", async () => {
+    const first = await connected("gaming");
+    const { router, user } = first;
+    saveRemembered({ id: "web-1", secret: "07".repeat(32) });
+    act(() => first.pc.drop());
+    await user.click(await screen.findByRole("button", { name: "Neu verbinden" }));
+    expect(await screen.findByTestId("remote-screen")).toBeInTheDocument();
+    const next = FakePeerConnection.last!;
+    expect(next).not.toBe(first.pc);
+    expect(router.state.location.pathname).toBe("/session/host");
+    expect(screen.getByRole("button", { name: "Gaming" })).toHaveAttribute("aria-pressed", "true");
+    // The first one's end does not touch the second.
+    await waitFor(() => expect(first.pc.closed).toBe(true));
+    expect(next.closed).toBe(false);
+    expect(currentSession()?.pc).toBe(next as unknown as RTCPeerConnection);
+  });
+
+  it("says why it could not connect again, and leaves taking over to the start page", async () => {
+    const { pc, router, user } = await connected();
+    saveRemembered({ id: "web-1", secret: "07".repeat(32) });
+    act(() => pc.drop());
+    offline = true;
+    await user.click(await screen.findByRole("button", { name: "Neu verbinden" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Der Host antwortet nicht.");
+    expect(screen.getByRole("button", { name: "Zur Startseite" })).toBeVisible();
+    offline = false;
+    refusal = "busy";
+    await user.click(screen.getByRole("button", { name: "Neu verbinden" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
   it("says that it connects, until it does", async () => {
     FakePeerConnection.initial = "new";
     const { pc } = await connected();

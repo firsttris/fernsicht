@@ -42,6 +42,7 @@ const ENGLISH = {
   "Keine Verbindung mit {name} zustande gekommen": "Could not connect to {name}",
   "Der Host hat geantwortet, aber Bild und Ton kommen nicht durch: Sie brauchen UDP. Oft blockiert es eine Firewall (am Host oder im Netz) oder ein VPN, das nur Webseiten durchlässt.":
     "The host answered, but picture and sound do not get through: they need UDP. Often a firewall (on the host or in the network) blocks it, or a VPN that lets only web pages through.",
+  "Zur Startseite": "To the start page",
   "Neu verbinden": "Connect again",
   "Verbindung wird aufgebaut …": "Connecting …",
   "Verbindung unterbrochen …": "Connection interrupted …",
