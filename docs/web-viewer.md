@@ -31,7 +31,8 @@ network. The host serves the page itself.
   graphics card and the browser do, [details](video.md#codecs)), audio and input are sent encrypted over
   WebRTC. Input takes two data channels: pointer moves an unordered one
   without retransmits (a lost move is not waited for, the next one
-  replaces it), everything else a reliable, ordered one. Positions are
+  replaces it), everything else a reliable, ordered one. The clipboard and files have a
+  channel each, so that a large file holds up neither. Positions are
   numbered across both, so an old one never undoes a newer one.
 - **Bitrate:** the browser reports how the packets arrive (TWCC), and the
   host estimates from that what the path carries: the video takes 85 % of
@@ -68,6 +69,7 @@ network. The host serves the page itself.
   the picture without it and the button “Ton einschalten” (turn sound on).
 - **Monitors:** with two or more monitors on the host, “Bildschirm wählen”
   (choose screen) in the toolbar switches the one shown.
+- **Clipboard and files** go both ways, see [below](#clipboard-and-files).
 - **System keys:** Ctrl+Alt+Del, the Super key (KDE: Meta) and similar keys are in
   the “Tasten senden” (send keys) menu. Chrome and Edge can also pass the
   Super key, Alt+Tab and Esc through in full screen (Keyboard Lock), but
@@ -82,6 +84,22 @@ network. The host serves the page itself.
   own memory, so tick “Diesen Browser merken” there once more. Chrome and
   Edge install the page like an app, too, from their menu, but only over
   [HTTPS without a warning](#https).
+
+## Clipboard and files
+
+- **Paste on the host:** press Ctrl+V (on a Mac the browser does not paste with it: use the button
+  first). The page sends what this device's clipboard holds, text or a PNG picture,
+  and passes the V on once the host has it. Without a keyboard, “Zwischenablage senden” (send
+  clipboard) in the toolbar does the first half; browsers offer that only on [secure pages](#https).
+- **Copy on the host:** what is copied there lands in this device's clipboard. Browsers may allow that
+  only right after a click or a key, then it happens with the next one. Pictures need a secure page.
+- **Files to the host:** drop them on the picture or choose “Dateien senden” (send files) in the
+  toolbar; they go to the download folder of the user at the host's desktop.
+- **Files from the host:** `fernsicht-host-agent send bericht.pdf` on the host; the browser saves it as
+  a download. It is kept in memory until it is whole.
+
+A browser that may only watch shares no clipboard and sends no files. Which desktops share their
+clipboard, and how to switch it off on the host: [clipboard](app.md#clipboard), [files](app.md#files).
 
 ## HTTPS
 

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crossbeam_channel::Sender;
 use fernsicht_files::inbox::{Inbox, Into, refuse};
 use fernsicht_files::outbox::Outbox;
 use fernsicht_files::place::Folder;
@@ -44,14 +45,21 @@ fn note(way: &str, p: &Progress) {
 }
 
 /// Why the control socket takes no file.
-pub(crate) const NOBODY: &str = "no device is connected that takes files (a browser takes none)";
+pub(crate) const NOBODY: &str = "no device is connected";
 pub(crate) const NOT_OPEN: &str = "the open file must come with the request";
 pub(crate) const NOT_WHOLE: &str = "the file's whole path is needed";
 
 /// Where files for the connected device are handed in: the running
 /// session's sender.
 #[derive(Default)]
-pub struct Outgoing(Mutex<Option<(u32, Outbox)>>);
+pub struct Outgoing(Mutex<Option<(u32, Way)>>);
+
+/// The way to the connected device.
+enum Way {
+    Client(Outbox),
+    /// A web session's thread that reads them.
+    Browser(Sender<(PathBuf, File)>),
+}
 
 impl Outgoing {
     /// Sends `file`, which its owner opened at `path`, after those before
@@ -62,8 +70,10 @@ impl Outgoing {
         }
         let file = file.ok_or(NOT_OPEN)?;
         let session = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let (_, outbox) = session.as_ref().ok_or(NOBODY)?;
-        outbox.add(path, Some(file));
+        match session.as_ref().ok_or(NOBODY)? {
+            (_, Way::Client(outbox)) => outbox.add(path, Some(file)),
+            (_, Way::Browser(tx)) => tx.send((path, file)).map_err(|_| NOBODY)?,
+        }
         Ok(())
     }
 
@@ -78,13 +88,25 @@ impl Outgoing {
         let outbox = Outbox::start(session_id, sender(link), tell, beside_picture(shared))
             .map_err(|e| log::warn!("files: {e}"))
             .ok();
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = outbox.map(|o| (session_id, o));
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+            outbox.map(|o| (session_id, Way::Client(o)));
+        Connected(self.clone(), session_id)
+    }
+
+    /// The same for a browser, whose session reads the files itself.
+    pub(crate) fn connect_web(
+        self: &Arc<Self>,
+        session_id: u32,
+        to: Sender<(PathBuf, File)>,
+    ) -> Connected {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((session_id, Way::Browser(to)));
         Connected(self.clone(), session_id)
     }
 
     fn heard(&self, ack: fernsicht_proto::FileAck) {
         let session = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, outbox)) = session.as_ref() {
+        if let Some((_, Way::Client(outbox))) = session.as_ref() {
             outbox.heard(ack);
         }
     }

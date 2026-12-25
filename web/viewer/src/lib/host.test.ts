@@ -79,7 +79,7 @@ describe("host API", () => {
       ["video", "recvonly"],
       ["audio", "recvonly"],
     ]);
-    expect([...pc.channels.keys()]).toEqual(["fernsicht", "moves"]);
+    expect([...pc.channels.keys()]).toEqual(["fernsicht", "moves", "clipboard", "files"]);
     expect(pc.channel.binaryType).toBe("arraybuffer");
     expect(pc.moves.init).toEqual({ ordered: false, maxRetransmits: 0 });
     expect(api).toHaveBeenCalledWith("/api/connect", expect.objectContaining({ method: "POST" }));

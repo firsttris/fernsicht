@@ -175,6 +175,22 @@ impl App {
                 format!("Connecting to {} …", self.title),
             )]);
         }
+        if self.captured_until.is_some() {
+            return Some(vec![
+                self.language
+                    .pick(
+                        "Die Maus gehört jetzt dem Spiel",
+                        "The game has the mouse now",
+                    )
+                    .to_owned(),
+                self.language
+                    .pick(
+                        "Zurückholen: Strg+Alt+Umschalt+M",
+                        "To get it back: Ctrl+Alt+Shift+M",
+                    )
+                    .to_owned(),
+            ]);
+        }
         if let Some(f) = &self.file {
             return Some(super::files::text(&f.file, &self.title, self.language));
         }

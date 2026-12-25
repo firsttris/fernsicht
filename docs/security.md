@@ -74,8 +74,9 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
   The same user's sound and monitor layout are the ones streamed.
 - The clipboard is that user's too: the host reaches it through their compositor's socket (Wayland
   data control). Only a session that may control the desktop (input on) shares it; a view-only
-  session and the web viewer never do, and `--no-clipboard` turns it off. Its texts travel inside
-  the session's sealed packets.
+  session never does, and `--no-clipboard` turns it off. It travels inside the session's sealed
+  packets, to a browser inside WebRTC's encryption. A page reads the browser's clipboard only when the
+  user pastes or asks for it.
 - **Files** are taken only from a session that may control the desktop. Of the name only the last part
   counts, without control or direction characters and leading dots; nothing that exists is replaced
   (“a (1).pdf”), and a file cut off is deleted. The root service writes them as the desktop's user: the

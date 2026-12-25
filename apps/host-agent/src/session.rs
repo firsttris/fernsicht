@@ -56,11 +56,11 @@ pub(crate) struct Session {
     pub(crate) input: Option<Box<dyn InputSink>>,
     pub(crate) input_seen: Dedup,
     pub(crate) input_errors: RepeatedError,
-    /// Takes the client's files (input on, not a browser).
+    /// Takes the client's files (input on; a browser: `web::Transfers`).
     pub(crate) files: Option<fernsicht_files::inbox::Inbox>,
-    /// Files can be sent to the client (not a browser).
+    /// Files can be sent to the client (a browser: `web::Transfers`).
     pub(crate) outgoing: Option<crate::files::Connected>,
-    /// The desktop's clipboard, shared (input on, not a browser).
+    /// The desktop's clipboard, shared (input on; a browser: `web::Transfers`).
     pub(crate) clipboard: Option<crate::clipboard::SessionClipboard>,
     /// GPU clocked up while the session runs; dropped with it.
     pub(crate) _gpu: Option<crate::power::GpuBoost>,

@@ -106,6 +106,92 @@ test.describe("with a host", () => {
   });
 });
 
+test.describe("clipboard and files", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("go both ways through a real browser", async ({ page }) => {
+    await page.route("**/api/info", (route) =>
+      route.fulfill({ json: { name: "zentrale", pairing: true, busy: false } }),
+    );
+    // The host is a second peer in the page: it notes what arrives, in
+    // order, and answers each transfer.
+    await page.route("**/api/connect", async (route) => {
+      const { offer } = route.request().postDataJSON();
+      const answer = await page.evaluate(async (offer) => {
+        const pc = new RTCPeerConnection();
+        const log: string[] = [];
+        const lanes: Record<string, RTCDataChannel> = {};
+        Object.assign(window, { host: { pc, log, lanes } });
+        pc.ondatachannel = ({ channel }) => {
+          lanes[channel.label] = channel;
+          channel.binaryType = "arraybuffer";
+          let left = 0;
+          channel.onmessage = ({ data }) => {
+            if (typeof data === "string") {
+              const m = JSON.parse(data);
+              if (m.t === "k") log.push(`key ${m.c} ${m.p}`);
+              if (m.t !== "begin") return;
+              log.push(`${m.kind} ${m.name}`);
+              left = m.size;
+            } else {
+              left -= data.byteLength;
+              if (left > 0) return;
+              if (channel.label === "clipboard") log.push(new TextDecoder().decode(data));
+              channel.send('{"t":"end","state":"done"}');
+            }
+          };
+        };
+        // One way to it is enough, and gathering may not end at all.
+        const reachable = new Promise((found) => pc.addEventListener("icecandidate", found));
+        await pc.setRemoteDescription(offer);
+        await pc.setLocalDescription(await pc.createAnswer());
+        await reachable;
+        return { type: "answer", sdp: pc.localDescription!.sdp };
+      }, offer);
+      await route.fulfill({ json: { answer, width: 1920, height: 1080, fps: 60 } });
+    });
+    type Fake = { host: { log: string[]; lanes: Record<string, RTCDataChannel> } };
+    const log = () => page.evaluate(() => (window as unknown as Fake).host.log);
+    const fromHost = (lane: string, kind: string, name: string, text: string) =>
+      page.evaluate(
+        ([lane, kind, name, text]) => {
+          const channel = (window as unknown as Fake).host.lanes[lane!]!;
+          const data = new TextEncoder().encode(text);
+          channel.send(JSON.stringify({ t: "begin", kind, name, size: data.length }));
+          channel.send(data);
+        },
+        [lane, kind, name, text],
+      );
+    await page.goto(VIEWER);
+    await page.getByLabel("PIN").fill("482913");
+    await page.getByRole("button", { name: "Verbinden" }).click();
+    await expect
+      .poll(() => page.evaluate(() => Object.keys((window as unknown as Fake).host?.lanes ?? {})))
+      .toContain("files");
+
+    // The clipboard is there before the V.
+    await page.evaluate(() => navigator.clipboard.writeText("Grüße"));
+    await page.keyboard.press("Control+KeyV");
+    await expect
+      .poll(log)
+      .toEqual(["key 29 true", "text ", "Grüße", "key 47 true", "key 47 false", "key 29 false"]);
+
+    await fromHost("clipboard", "text", "", "vom Host");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("vom Host");
+
+    const download = page.waitForEvent("download");
+    await fromHost("files", "file", "bericht.txt", "Inhalt");
+    expect((await download).suggestedFilename()).toBe("bericht.txt");
+
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Dateien senden" }).click();
+    const file = { name: "foto.png", mimeType: "image/png", buffer: Buffer.alloc(100_000) };
+    await (await chooser).setFiles(file);
+    await expect(page.getByText("„foto.png“ liegt auf dem Host im Download-Ordner")).toBeVisible();
+    await expectAccessible(page);
+  });
+});
+
 test.describe("in an English browser", () => {
   test.use({ locale: "en-GB" });
 

@@ -157,6 +157,9 @@ export interface LiveSession {
   hostName: string;
   pc: RTCPeerConnection;
   channel: RTCDataChannel;
+  /** The clipboard and files, each on a channel of its own (`transfer.ts`). */
+  clipboard: RTCDataChannel;
+  files: RTCDataChannel;
   stream: MediaStream;
   width: number;
   height: number;
@@ -296,6 +299,8 @@ export async function connect(
   channel.binaryType = "arraybuffer";
   // Pointer moves: one lost on the network must not hold up the next.
   const moves = pc.createDataChannel("moves", { ordered: false, maxRetransmits: 0 });
+  const clipboard = pc.createDataChannel("clipboard");
+  const files = pc.createDataChannel("files");
   try {
     await chooseCodecs(video);
     const offer = await pc.createOffer();
@@ -349,6 +354,8 @@ export async function connect(
       hostName,
       pc,
       channel,
+      clipboard,
+      files,
       stream,
       width: answer.width,
       height: answer.height,

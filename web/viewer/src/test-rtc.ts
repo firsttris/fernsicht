@@ -8,9 +8,22 @@ export class FakeChannel extends EventTarget {
   readyState: RTCDataChannelState = "open";
   binaryType = "blob";
   init: RTCDataChannelInit | undefined;
+  bufferedAmount = 0;
+  bufferedAmountLowThreshold = 0;
   sent: Record<string, unknown>[] = [];
-  send(data: string) {
+  /** Binary messages sent. */
+  pieces: ArrayBuffer[] = [];
+  send(data: string | ArrayBuffer) {
+    if (typeof data !== "string") {
+      this.pieces.push(data);
+      return;
+    }
     this.sent.push(JSON.parse(data) as Record<string, unknown>);
+  }
+  /** The channel goes. */
+  close() {
+    this.readyState = "closed";
+    this.dispatchEvent(new Event("close"));
   }
   /** A message from the host. */
   receive(data: string | ArrayBuffer) {
@@ -55,6 +68,10 @@ export class FakePeerConnection extends EventTarget {
   /** Pointer moves: unordered, no retransmits. */
   get moves(): FakeChannel {
     return this.channels.get("moves") ?? new FakeChannel();
+  }
+  /** One of the channels for the clipboard and files. */
+  lane(label: "clipboard" | "files"): FakeChannel {
+    return this.channels.get(label) ?? new FakeChannel();
   }
   createOffer() {
     return Promise.resolve({ type: "offer" as const, sdp: "v=0 offer" });

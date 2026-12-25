@@ -5,6 +5,7 @@
 import { type HostMonitors, type SessionMode, type SessionStats, SessionView } from "@fernsicht/ui";
 import { useEffect, useRef, useState } from "react";
 
+import { canRead } from "../lib/clipboard";
 import { avoidHevc, showsNoHevc } from "../lib/codecs";
 import { useFullscreen } from "../lib/fullscreen";
 import {
@@ -23,6 +24,7 @@ import { t } from "../strings";
 import { isOver, useConnectionPhase } from "./connection-phase";
 import { RemoteScreen } from "./remote-screen";
 import { SessionOver } from "./session-over";
+import { fileText, pickFiles, sendClipboard, useFiles, useSharedClipboard } from "./shared";
 import { TextInput, toggleKeyboard, useTouchScreen } from "./text-input";
 
 export function LiveSessionPage({
@@ -54,6 +56,8 @@ export function LiveSessionPage({
   const keyboard = useRef<HTMLInputElement>(null);
   const touch = useTouchScreen();
   const visible = useVisiblePart();
+  const share = useSharedClipboard(session);
+  const files = useFiles(session);
 
   // The overlay, once per second; the host's share comes on the channel.
   useEffect(() => {
@@ -134,6 +138,9 @@ export function LiveSessionPage({
       zoomed={zoom.scale > 1}
       onResetZoom={() => setZoom(NO_ZOOM)}
       onSendKeys={session.viewOnly ? undefined : (codes) => sendKeys(session, codes)}
+      onSendFiles={session.viewOnly ? undefined : () => pickFiles(files.send)}
+      onSendClipboard={session.viewOnly || !canRead() ? undefined : () => void sendClipboard(share)}
+      drop={files.drop}
       onDisconnect={() => {
         session.close();
         onEnd();
@@ -148,8 +155,17 @@ export function LiveSessionPage({
         touchMode={touchMode}
         zoom={zoom}
         onZoom={setZoom}
+        share={share}
       />
       <TextInput session={session} input={keyboard} />
+      {files.file && (
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-x-0 bottom-6 mx-auto w-fit max-w-[90%] truncate rounded-md bg-background/90 px-4 py-2 text-sm shadow-lg"
+        >
+          {fileText(files.file)}
+        </div>
+      )}
       {(phase === "connecting" || phase === "interrupted") && (
         <div
           role="status"

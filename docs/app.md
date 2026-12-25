@@ -137,7 +137,7 @@ packets lost → frames dropped, as WebRTC there has no FEC.
   pointer, so it moves at once, without the round trip; until the host knows where in the image the
   pointer's tip is (a moment after the first move), the host's pointer is drawn in the picture.
 - **Gaming:** a click into the window captures the pointer; it then moves relatively, as games want
-  it. Ctrl+Alt+Shift+M lets it go. Frames show the moment they are drawn instead of at the monitor's
+  it. Ctrl+Alt+Shift+M lets it go; the window says so for a few seconds. Frames show the moment they are drawn instead of at the monitor's
   next refresh (up to one refresh less latency, ≈ 8 ms at 60 Hz), at the cost of occasional
   tearing, as in games without vsync; on Wayland where the desktop allows it (KDE: in full
   screen).
@@ -175,11 +175,13 @@ without keyboard or mouse input it asks its desktop not to go dark or to sleep
 
 ### Clipboard
 
-Text copied on one side can be pasted on the other, both ways, up to 256 KiB. When a session starts,
+Text (up to 256 KiB) and pictures (PNG, up to 32 MiB) copied on one side can be pasted on the other,
+both ways; a picture travels like a file and is there a moment later. When a session starts,
 this computer's clipboard goes to the host (it wins over what the host held). It takes a desktop
 that offers Wayland's clipboard protocol for managers (data control): KDE Plasma, Sway, Hyprland,
 COSMIC. GNOME does not offer it, and then there is no shared clipboard. Only sessions that may
-control the host share it; a view-only session and the web viewer do not. `--no-clipboard` (client
+control the host share it; a view-only session does not. In the browser it works a little
+differently ([web viewer](web-viewer.md#clipboard-and-files)). `--no-clipboard` (client
 and host) turns it off.
 
 ### Files
