@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { AppWindow, Unplug } from "lucide-react";
 import { useEffect } from "react";
 
-import { actions, deviceQuery, errorText, inApp, sessionQuery } from "../lib/api";
+import { actions, deviceQuery, errorText, inApp, sessionQuery, showSession } from "../lib/api";
 import type { FileProgress } from "../lib/bindings/FileProgress";
 import { t } from "../strings";
 import { SentFile } from "./session-file";
@@ -35,7 +35,7 @@ export function SessionPage() {
 
   const connect = useMutation({
     mutationFn: (takeOver: boolean) => actions.connect(deviceId, mode === "gaming", takeOver),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["session", deviceId] }),
+    onSuccess: (started) => showSession(queryClient, deviceId, started),
   });
 
   if (app && session?.error?.code === "busy" && !session.active) {

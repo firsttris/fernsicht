@@ -21,7 +21,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, EllipsisVertical, Gamepad2, Monitor, Power } from "lucide-react";
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 
-import { actions, devicesQuery, errorText, inApp } from "../lib/api";
+import { actions, devicesQuery, errorText, inApp, showSession } from "../lib/api";
 import { rich, t } from "../strings";
 
 type Filter = "all" | "online";
@@ -244,11 +244,13 @@ const MODE_ICONS = { desktop: Monitor, gaming: Gamepad2 } as const;
 /** Desktop app: start the session in the native window, then show it. */
 function ConnectButtons({ device: d }: { device: Device }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const connect = useMutation({
-    mutationFn: ({ mode }: { mode: SessionMode }) =>
-      actions.connect(d.id, mode === "gaming").then(() => mode),
-    onSuccess: (mode) =>
-      navigate({ to: "/session/$deviceId", params: { deviceId: d.id }, search: { mode } }),
+    mutationFn: ({ mode }: { mode: SessionMode }) => actions.connect(d.id, mode === "gaming"),
+    onSuccess: async (started, { mode }) => {
+      await showSession(queryClient, d.id, started);
+      await navigate({ to: "/session/$deviceId", params: { deviceId: d.id }, search: { mode } });
+    },
   });
   return (
     <>

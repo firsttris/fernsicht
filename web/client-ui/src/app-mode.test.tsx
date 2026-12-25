@@ -273,6 +273,29 @@ describe("Desktop-App", () => {
     expect(called("disconnect")).toHaveLength(1);
   });
 
+  it("does not show the last session's end when the next one starts", async () => {
+    backend.devices = [zentrale()];
+    const { router, user } = await renderApp("/devices");
+    const start = async () => {
+      const card = (await screen.findByText("zentrale")).closest("article")!;
+      await user.click(within(card).getByRole("button", { name: "Desktop" }));
+      await waitFor(() => expect(router.state.location.pathname).toBe("/session/k1"));
+    };
+    await start();
+    backend.session = { ...backend.session, active: false };
+    await user.click(
+      await screen.findByRole("button", { name: "Zurück zu den Geräten" }, { timeout: 3000 }),
+    );
+    // Everything the page shows from now on.
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await start();
+    expect(await screen.findByText(/läuft in einem eigenen Fenster/)).toBeInTheDocument();
+    observer.disconnect();
+    expect(seen.filter((text) => text.includes("beendet"))).toEqual([]);
+  });
+
   it("asks before it ends another device's session", async () => {
     backend.session = {
       active: false,

@@ -14,7 +14,7 @@ import {
   language,
 } from "@fernsicht/ui";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 
 import { type Text, t } from "../strings";
 import type { CodecSetting } from "./bindings/CodecSetting";
@@ -102,6 +102,15 @@ export const sessionQuery = (deviceId: string) =>
         : { active: true, away: false, deviceId, stats: demoStats(Date.now() / 1000) },
     refetchInterval: 1000,
   });
+
+/** Shows the session a connect answered with, not the one before it that the
+ * last poll left (its end would flash up). */
+export async function showSession(client: QueryClient, deviceId: string, session: SessionState) {
+  const { queryKey } = sessionQuery(deviceId);
+  // An answer under way is from before.
+  await client.cancelQueries({ queryKey });
+  client.setQueryData(queryKey, session);
+}
 
 /** How sessions look (settings page); kept in this browser profile. The
  * mode (gaming or desktop) is chosen when connecting, as is ending another
