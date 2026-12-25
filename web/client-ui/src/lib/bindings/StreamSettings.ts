@@ -32,6 +32,11 @@ codec: CodecSetting,
  */
 smooth: boolean, 
 /**
+ * Start with this computer's microphone on (programs on the host hear
+ * it).
+ */
+microphone: boolean, 
+/**
  * End another device's session with the host.
  */
 takeOver: boolean, 

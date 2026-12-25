@@ -182,15 +182,25 @@ impl Drop for Stream {
 
 const FRAME_BYTES: u32 = (FRAME_SAMPLES * CHANNELS * 2) as u32;
 
-/// What the computer plays: the monitor of the default output.
+/// What the computer plays (the monitor of the default output), or its
+/// microphone.
 pub struct Capture(Stream);
 
 impl Capture {
     pub fn open() -> Result<Self, String> {
+        Self::of(Some("@DEFAULT_MONITOR@"), "screen sound")
+    }
+
+    /// The microphone the desktop has chosen.
+    pub fn microphone() -> Result<Self, String> {
+        Self::of(None, "microphone for the host")
+    }
+
+    fn of(device: Option<&str>, name: &str) -> Result<Self, String> {
         Stream::open(
             PA_STREAM_RECORD,
-            Some("@DEFAULT_MONITOR@"),
-            "screen sound",
+            device,
+            name,
             &BufferAttr {
                 maxlength: DEFAULT,
                 tlength: DEFAULT,

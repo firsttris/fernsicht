@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use fernsicht_audio::jitter::Encoded;
+use fernsicht_audio::stream::AudioPacket;
 use fernsicht_core::now_us;
 use fernsicht_files::inbox::{Inbox, refuse};
 use fernsicht_net::keyframe::Asks;
@@ -25,7 +26,6 @@ use fernsicht_render::overlay;
 use fernsicht_render::overlay::StreamInfo;
 use fernsicht_secure::session::{Initiator, Transport};
 
-use crate::audio::AudioPacket;
 use crate::config::{ClientConfig, CodecChoice, offered_codecs};
 use crate::congestion::{NACK_QUIET_US, nack_hold, nacks, queue_sample};
 use crate::cursor::CursorTracker;
@@ -155,6 +155,8 @@ pub(crate) struct Net {
     out: [u8; MAX_DATAGRAM],
     /// The clipboard, shared once the session runs (with input).
     clipboard: Option<crate::clipboard::SessionClipboard>,
+    /// Sends the microphone, once the session runs (with input).
+    microphone: Option<crate::microphone::Microphone>,
     /// Takes the host's files, once the session runs.
     files: Option<Inbox>,
 }
@@ -322,6 +324,7 @@ pub(crate) fn start(cfg: &ClientConfig, take_over: bool) -> anyhow::Result<Net> 
         refresh: false,
         out: [0; MAX_DATAGRAM],
         clipboard: None,
+        microphone: None,
         files: None,
     })
 }
@@ -813,11 +816,15 @@ fn on_hello_ack(
             session_id: ack.session_id,
             crypto: net.crypto.clone(),
         });
-        // Only a session that may control the host shares the clipboard.
+        // Only a session that may control the host shares the clipboard
+        // and is heard.
         if ack.view_only {
             log::info!("this device may only watch: no input goes to the host");
         } else if cfg.input.is_some() {
             net.clipboard = crate::clipboard::open(&cfg.clipboard, link.clone());
+            net.microphone = link.clone().and_then(|link| {
+                crate::microphone::start(cfg.microphone, cfg.talking.clone(), link)
+            });
         }
         if let Some(link) = link {
             net.files = cfg.files.receive(&cfg.downloads, link.clone());

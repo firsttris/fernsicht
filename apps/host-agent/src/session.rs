@@ -56,6 +56,8 @@ pub(crate) struct Session {
     pub(crate) input: Option<Box<dyn InputSink>>,
     pub(crate) input_seen: Dedup,
     pub(crate) input_errors: RepeatedError,
+    /// Takes the client's voice (input on, not from a browser).
+    pub(crate) microphone: Option<crossbeam_channel::Sender<fernsicht_audio::stream::AudioPacket>>,
     /// Takes the client's files (input on; a browser: `web::Transfers`).
     pub(crate) files: Option<fernsicht_files::inbox::Inbox>,
     /// Files can be sent to the client (a browser: `web::Transfers`).
@@ -90,6 +92,8 @@ impl Session {
         }
         self.shared.running.store(false, Ordering::Release);
         self.frame_slot.close();
+        // Its thread ends with it.
+        self.microphone = None;
         // A thread stuck in a driver call is left behind rather than
         // holding the host (the encoder after a GPU fault).
         crate::health::join_within(std::mem::take(&mut self.threads), STOP_WAIT);

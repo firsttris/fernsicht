@@ -49,6 +49,7 @@ const PW_STREAM_FLAG_MAP_BUFFERS: c_int = 1 << 2;
 const PW_STREAM_FLAG_RT_PROCESS: c_int = 1 << 4;
 const PW_STREAM_STATE_ERROR: c_int = -1;
 const PW_STREAM_STATE_PAUSED: c_int = 2;
+const PW_STREAM_STATE_STREAMING: c_int = 3;
 
 /// Bytes per sample frame (all channels).
 const STRIDE: usize = CHANNELS * 2;
@@ -343,6 +344,19 @@ unsafe extern "C" fn on_state(data: *mut c_void, _old: c_int, state: c_int, erro
     ring.room.notify_one();
 }
 
+/// The PipeWire to use. As root (the host's service) the sound belongs to
+/// the desktop's user, as in [`crate::pulse`]: that user's socket, whose
+/// path `remote.name` may be (`src/modules/module-protocol-native/
+/// local-socket.c`).
+fn remote() -> Option<String> {
+    // SAFETY: geteuid has no preconditions.
+    if std::env::var_os("PIPEWIRE_REMOTE").is_some() || unsafe { libc::geteuid() } != 0 {
+        return None; // our own session's default
+    }
+    let user = fernsicht_core::desktop::desktop_user()?;
+    Some(user.runtime_dir().join("pipewire-0").display().to_string())
+}
+
 /// How long `open` waits for the stream to connect.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -367,10 +381,19 @@ impl Playback {
     /// `ahead_frames`: 5 ms frames the client keeps in the ring before the
     /// graph takes them (the rest of the delay is its jitter buffer).
     pub fn open(ahead_frames: usize) -> Result<Self, String> {
+        Self::open_as(
+            "media.category=Playback media.role=Game node.name=fernsicht node.description=Fernsicht",
+            ahead_frames,
+        )
+    }
+
+    /// A stream with these properties besides the ones all have.
+    fn open_as(kind: &str, ahead_frames: usize) -> Result<Self, String> {
         let lib = lib()?;
+        let remote = remote().map_or(String::new(), |r| format!("remote.name={r} "));
         let props = format!(
-            "media.type=Audio media.category=Playback media.role=Game \
-             node.name=fernsicht node.description=Fernsicht application.name=Fernsicht \
+            "media.type=Audio {kind} {remote}\
+             application.name=Fernsicht \
              node.latency={FRAME_SAMPLES}/{SAMPLE_RATE}"
         );
         let props = std::ffi::CString::new(props).expect("no NUL");
@@ -506,6 +529,65 @@ impl crate::AudioSink for Playback {
                 + t.buffered * 1_000_000 / u64::from(SAMPLE_RATE)
         };
         graph_us + queued as u64 * 1_000_000 / u64::from(SAMPLE_RATE)
+    }
+}
+
+/// A microphone that other programs can choose: what is played into it, they
+/// hear. A stream becomes one through its media class, as in PipeWire's
+/// loopback module (`src/modules/module-loopback.c`, "virtual source").
+pub struct Microphone {
+    stream: Playback,
+    /// Where nobody listens, the end of what was played last.
+    until: Option<Instant>,
+}
+
+impl Microphone {
+    pub fn open(ahead_frames: usize) -> Result<Self, String> {
+        Playback::open_as(
+            "media.class=Audio/Source node.name=fernsicht-microphone \
+             node.description=\"Fernsicht Microphone\"",
+            ahead_frames,
+        )
+        .map(|stream| Self {
+            stream,
+            until: None,
+        })
+    }
+
+    fn state(&self) -> c_int {
+        self.stream.ring.state.load(Ordering::Acquire)
+    }
+}
+
+impl crate::AudioSink for Microphone {
+    /// While no program listens, the graph takes nothing: the sound goes
+    /// nowhere, at the pace of a sound card.
+    fn play(&mut self, pcm: &[i16]) -> Result<(), String> {
+        if self.state() == PW_STREAM_STATE_STREAMING {
+            self.until = None;
+            return match crate::AudioSink::play(&mut self.stream, pcm) {
+                // It stopped listening meanwhile.
+                Err(_) if self.state() == PW_STREAM_STATE_PAUSED => Ok(()),
+                played => played,
+            };
+        }
+        if self.state() == PW_STREAM_STATE_ERROR {
+            return Err("PipeWire: the microphone failed".into());
+        }
+        // Who listens next hears nothing old.
+        if let Ok(mut samples) = self.stream.ring.samples.lock() {
+            samples.clear();
+        }
+        let samples = (pcm.len() / CHANNELS) as u64;
+        let until = self.until.unwrap_or_else(Instant::now)
+            + Duration::from_micros(samples * 1_000_000 / u64::from(SAMPLE_RATE));
+        std::thread::sleep(until.saturating_duration_since(Instant::now()));
+        self.until = Some(until);
+        Ok(())
+    }
+
+    fn buffered_us(&mut self) -> u64 {
+        self.stream.buffered_us()
     }
 }
 

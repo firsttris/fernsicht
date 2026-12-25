@@ -36,6 +36,9 @@ pub struct HostConfig {
     pub input: InputKind,
     /// Sound sent along.
     pub audio: AudioKind,
+    /// Where the voice of a client goes that may control the desktop
+    /// (nowhere without input).
+    pub microphone: MicrophoneKind,
     /// Whose clipboard a session that may control the desktop shares
     /// (none without input).
     pub clipboard: fernsicht_clipboard::Place,
@@ -201,6 +204,28 @@ pub enum AudioKind {
     Tone,
 }
 
+/// Where the client's microphone is heard.
+#[derive(Clone, Default)]
+pub enum MicrophoneKind {
+    /// Nowhere (the library default).
+    #[default]
+    Off,
+    /// A microphone of the desktop's user (PipeWire).
+    Desktop,
+    /// Recorded (tests).
+    Record(fernsicht_audio::Recorder),
+}
+
+impl std::fmt::Debug for MicrophoneKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            MicrophoneKind::Off => "Off",
+            MicrophoneKind::Desktop => "Desktop",
+            MicrophoneKind::Record(_) => "Record",
+        })
+    }
+}
+
 /// Where the client's input goes.
 #[derive(Clone, Debug, Default)]
 pub enum InputKind {
@@ -273,6 +298,7 @@ impl Default for HostConfig {
             encoder_follows_capture: false,
             input: InputKind::default(),
             audio: AudioKind::default(),
+            microphone: MicrophoneKind::default(),
             clipboard: fernsicht_clipboard::Place::default(),
             files: fernsicht_files::place::Folder::default(),
             security: None,

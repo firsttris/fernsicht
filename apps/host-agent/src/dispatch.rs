@@ -172,6 +172,15 @@ impl HostAgent {
                 }
             }
             Packet::Input(h, body) if authentic => on_input(l, &h, body),
+            // The client's microphone.
+            Packet::Audio(h, frame, previous) if authentic => {
+                if let Some(s) = l.session.as_ref()
+                    && ours(s, h.session_id)
+                    && let Some(tx) = &s.microphone
+                {
+                    crate::audio::on_voice(tx, &h, frame, previous);
+                }
+            }
             Packet::Clipboard(c, data) if authentic => {
                 if let Some(s) = l.session.as_mut()
                     && ours(s, c.session_id)

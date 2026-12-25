@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, bounded};
+use fernsicht_audio::stream::AudioPacket;
 use fernsicht_capture::{Frame, FrameSource};
 use fernsicht_codec::EncodedFrame;
 use fernsicht_codec::Encoder;
@@ -20,12 +21,12 @@ use fernsicht_proto::{Codec, CodecSet, Hello, HelloAck};
 use fernsicht_secure::session::{Responder, Transport};
 
 use crate::HostAgent;
-use crate::audio::{audio_loop, make_audio};
+use crate::audio::{audio_loop, make_audio, microphone_loop};
 use crate::backends::{
     default_bitrate_kbps, encoder_on, fit, frame_rate, make_encoder, make_source,
 };
 use crate::capture::capture_loop;
-use crate::config::{AudioKind, CaptureKind, EncoderKind, SessionParams};
+use crate::config::{AudioKind, CaptureKind, EncoderKind, MicrophoneKind, SessionParams};
 use crate::encode::{Rebuild, encode_loop};
 use crate::health::{RepeatedError, StopOnExit};
 use crate::input::make_input;
@@ -153,9 +154,16 @@ impl HostAgent {
             .then(|| crate::files::open(&self.cfg.files, &link, params.session_id))
             .flatten();
         let outgoing = (!is_web).then(|| self.files.connect(&link, params.session_id, &shared));
-        let threads =
+        let mut threads =
             self.spawn_threads(&pipe, (source, encoder, bounds), codec, web, &mut input)?;
 
+        let microphone = (input.is_some() && !is_web)
+            .then(|| spawn_microphone(&self.cfg.microphone))
+            .flatten()
+            .map(|(tx, thread)| {
+                threads.push(thread);
+                tx
+            });
         let awake = self
             .cfg
             .keep_awake
@@ -182,6 +190,7 @@ impl HostAgent {
             input,
             input_seen: Dedup::default(),
             input_errors: RepeatedError::default(),
+            microphone,
             clipboard,
             files,
             outgoing,
@@ -510,6 +519,20 @@ fn spawn_audio(pipe: &Pipe<'_>, kind: AudioKind) -> std::io::Result<Option<JoinH
         }
     })
     .map(Some)
+}
+
+/// Takes the client's voice, where this host does; without a thread for it
+/// the session goes on.
+fn spawn_microphone(kind: &MicrophoneKind) -> Option<(Sender<AudioPacket>, JoinHandle<()>)> {
+    if matches!(kind, MicrophoneKind::Off) {
+        return None;
+    }
+    let (tx, rx) = bounded(64);
+    let kind = kind.clone();
+    spawn_hot("microphone", move || microphone_loop(&rx, &kind))
+        .map_err(|e| log::warn!("microphone: {e}"))
+        .ok()
+        .map(|thread| (tx, thread))
 }
 
 /// Encoded frames to the client: to a browser's WebRTC thread (`web`, with

@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use fernsicht_client::{AudioOutput, ClientConfig, InputEvent, InputHandle, run};
+use fernsicht_client::{AudioOutput, ClientConfig, InputEvent, InputHandle, MicrophoneInput, run};
 use fernsicht_e2e::{Host, ImpairedLink, Impairment};
-use fernsicht_host_agent::{AudioKind, HostConfig, InputKind};
+use fernsicht_host_agent::{AudioKind, HostConfig, InputKind, MicrophoneKind};
 use fernsicht_input::Recorder;
 
 fn client(host: &Host, secs: f32) -> fernsicht_client::RunSummary {
@@ -320,4 +320,49 @@ fn lost_sound_packets_are_mostly_repaired() {
         "440 Hz is {share:.2} of what was played: {:?}",
         s.audio
     );
+}
+
+/// The client's microphone is heard on the host while it is on; from a
+/// device that may only watch, never.
+#[test]
+fn the_host_hears_the_microphone_while_it_is_on() {
+    if !opus() {
+        return;
+    }
+    let _serial = fernsicht_e2e::exclusive();
+    let voice = |input, on: bool| {
+        let recorder = fernsicht_audio::Recorder::default();
+        let host = Host::start(HostConfig {
+            input,
+            microphone: MicrophoneKind::Record(recorder.clone()),
+            ..HostConfig::default()
+        });
+        run(
+            ClientConfig {
+                host: host.addr().to_string(),
+                width: 640,
+                height: 360,
+                duration: Some(Duration::from_secs(3)),
+                input: Some(Arc::default()),
+                microphone: MicrophoneInput::Tone,
+                talking: Arc::new(AtomicBool::new(on)),
+                ..ClientConfig::default()
+            },
+            Arc::new(AtomicBool::new(false)),
+        )
+        .expect("client failed");
+        host.stop();
+        recorder.played()
+    };
+    let typing = || InputKind::Record(Recorder::default());
+    let heard = voice(typing(), true);
+    let share = share_at(&heard, 440.0);
+    assert!(
+        heard.len() > 48_000,
+        "a second of it at least: {}",
+        heard.len()
+    );
+    assert!(share > 0.9, "440 Hz is {share:.2} of what the host heard");
+    assert!(voice(typing(), false).is_empty(), "switched off");
+    assert!(voice(InputKind::Off, true).is_empty(), "only watching");
 }

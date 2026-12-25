@@ -35,6 +35,7 @@ impl App {
             input: self.input.is_some(),
             gaming: self.gaming,
             muted: self.muted.load(Ordering::Relaxed),
+            talking: self.talking.load(Ordering::Relaxed),
             latency: self.state.latency,
             fullscreen: self
                 .window
@@ -119,6 +120,9 @@ impl App {
                 .request(fernsicht_client::MonitorRequest::Next),
             Action::Sound => {
                 self.muted.fetch_xor(true, Ordering::Relaxed);
+            }
+            Action::Microphone => {
+                self.talking.fetch_xor(true, Ordering::Relaxed);
             }
             Action::Latency => self.state.latency = !self.state.latency,
             Action::Fullscreen => self.toggle_fullscreen(),

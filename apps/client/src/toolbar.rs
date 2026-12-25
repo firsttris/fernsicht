@@ -26,6 +26,7 @@ pub enum Action {
     Gaming,
     NextMonitor,
     Sound,
+    Microphone,
     Latency,
     Fullscreen,
     Disconnect,
@@ -38,6 +39,8 @@ pub struct Shown {
     pub input: bool,
     pub gaming: bool,
     pub muted: bool,
+    /// The host hears this computer's microphone.
+    pub talking: bool,
     pub latency: bool,
     pub fullscreen: bool,
     /// The monitor shown and how many the host has.
@@ -68,6 +71,12 @@ pub fn buttons(s: &Shown, language: Language) -> Vec<(Action, Button)> {
             !s.muted,
             false,
         ),
+        s.input
+            .then(|| {
+                let label = language.pick("Mikrofon", "Microphone");
+                button(Action::Microphone, label, s.talking, false)
+            })
+            .flatten(),
         button(
             Action::Latency,
             language.pick("Latenz", "Latency"),
@@ -341,6 +350,7 @@ mod tests {
         assert_eq!((b[0].0, b[0].1.on), (Action::Gaming, true));
         assert_eq!(b[1].1.label, "Bildschirm 2/2");
         assert!(!b[2].1.on, "muted");
+        assert_eq!((b[3].0, b[3].1.on), (Action::Microphone, false));
         assert!(b.last().unwrap().1.danger);
     }
 }
