@@ -11,7 +11,8 @@ use super::*;
 use crate::config::{CodecChoice, offered_codecs};
 use crate::failure::{Failure, FailureCode, failure_of};
 use crate::hosts::{
-    default_state_dir, find_host, is_address, printable, remember_address, with_default_port,
+    default_state_dir, find_host, is_address, known_addresses, printable, remember_address,
+    with_default_port,
 };
 use crate::input::{
     InputHandle, InputLink, chord_events, pad_events_while_focused, parse_keys_command,
@@ -171,6 +172,7 @@ fn hosts_are_found_by_name_or_address() {
         key: Identity::generate().public,
         address: Some("192.168.178.87:47800".into()),
         mac: None,
+        tailnet: None,
         view_only: false,
         paired_at: 0,
     });
@@ -188,6 +190,7 @@ fn a_name_cannot_pose_as_an_address_or_another_device() {
         key: Identity::generate().public,
         address: Some(address.into()),
         mac: None,
+        tailnet: None,
         view_only: false,
         paired_at: 0,
     };
@@ -222,21 +225,58 @@ fn an_address_is_kept_only_after_a_session_with_it() {
         key,
         address: Some("192.168.178.87:47800".into()),
         mac: None,
+        tailnet: None,
         view_only: false,
         paired_at: 0,
     });
     // Nothing new, or not a paired host: nothing to keep.
-    assert!(remember_address(&t, &key, "192.168.178.87:47800", None).is_none());
+    assert!(remember_address(&t, &key, "192.168.178.87:47800", None, None).is_none());
     let other = Identity::generate().public;
-    assert!(remember_address(&t, &other, "192.168.178.66:47800", None).is_none());
+    assert!(remember_address(&t, &other, "192.168.178.66:47800", None, None).is_none());
     // A session at a new address (DHCP) went through: that one is kept.
     let mac = Some("b4:2e:99:0a:0b:0c".to_owned());
-    let t = remember_address(&t, &key, "192.168.178.90:47800", mac.clone()).unwrap();
+    let t = remember_address(&t, &key, "192.168.178.90:47800", mac.clone(), None).unwrap();
     assert_eq!(t.peers[0].address.as_deref(), Some("192.168.178.90:47800"));
     assert_eq!(t.peers[0].mac, mac);
     // Through a VPN its network card is not seen: the one known stays.
-    let t = remember_address(&t, &key, "10.0.0.2:47800", None).unwrap();
+    let t = remember_address(&t, &key, "10.0.0.2:47800", None, None).unwrap();
     assert_eq!(t.peers[0].mac, mac);
+}
+
+#[test]
+fn the_tailscale_address_is_kept_beside_the_one_at_home() {
+    let key = Identity::generate().public;
+    let mut t = Trusted::default();
+    t.add(Peer {
+        name: "zentrale".into(),
+        key,
+        address: Some("192.168.178.87:47800".into()),
+        tailnet: None,
+        mac: None,
+        view_only: false,
+        paired_at: 0,
+    });
+    let vpn = "100.101.102.103:47800";
+    let told = |t: &Trusted, at: &str| {
+        remember_address(t, &key, at, None, Some(vpn.into())).unwrap_or(t.clone())
+    };
+    let t = told(&t, "192.168.178.87:47800");
+    assert_eq!(t.peers[0].tailnet.as_deref(), Some(vpn));
+    // A session from outside: where it is at home stays.
+    assert_eq!(told(&t, vpn), t);
+    // Tailscale is off now: its address is kept for later.
+    let home = "192.168.178.90:47800";
+    let t = remember_address(&t, &key, home, None, None).unwrap();
+    let peer = &t.peers[0];
+    assert_eq!(peer.tailnet.as_deref(), Some(vpn));
+    assert_eq!(find_host(&t, "100.101.102.103").map(|p| p.key), Some(key));
+    // The LAN is tried first, whichever way the host was found.
+    assert_eq!(known_addresses(home, peer), [home, vpn]);
+    assert_eq!(known_addresses(vpn, peer), [home, vpn]);
+    assert_eq!(
+        known_addresses("192.168.178.91:47800", peer),
+        ["192.168.178.91:47800", home, vpn]
+    );
 }
 
 #[test]

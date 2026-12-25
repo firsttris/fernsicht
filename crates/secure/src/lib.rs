@@ -172,6 +172,10 @@ pub struct Peer {
     /// Last known address (clients remember where their hosts are).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// Its address in the user's Tailscale network, as it told us in a
+    /// session: tried when it does not answer at the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet: Option<String>,
     /// Its network card's address, to wake it ("b4:2e:99:0a:0b:0c").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mac: Option<String>,
@@ -302,6 +306,7 @@ mod tests {
             key,
             address: None,
             mac: None,
+            tailnet: None,
             view_only: false,
             paired_at: 1,
         });
@@ -310,6 +315,7 @@ mod tests {
             key,
             address: Some("192.168.178.20:47800".into()),
             mac: None,
+            tailnet: None,
             view_only: false,
             paired_at: 2,
         });

@@ -29,6 +29,8 @@ export interface Device {
   wakeable?: boolean;
   /** Where it answered, e.g. "192.168.178.87:47800". */
   address?: string | null;
+  /** Found through Tailscale only, not in this network. */
+  remote?: boolean;
 }
 
 /** Mirrors `fernsicht_core::latency::Stage` (labels are texts of `strings.ts`), in pipeline order. */

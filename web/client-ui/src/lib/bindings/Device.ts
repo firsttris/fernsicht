@@ -20,4 +20,8 @@ busy: boolean,
  * It is off or asleep, and its network card is known: Wake-on-LAN may
  * bring it back.
  */
-wakeable: boolean, address: string | null, };
+wakeable: boolean, address: string | null, 
+/**
+ * Found through Tailscale only: it, or this computer, is not at home.
+ */
+remote: boolean, };

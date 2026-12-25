@@ -30,6 +30,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::tailscale::Reach;
 use crate::{HostSecurity, HostSettings};
 
 /// A request on the control socket.
@@ -67,6 +68,35 @@ pub struct Status {
     pub pairing: Option<u64>,
     /// The GPU is clocked up during sessions.
     pub gpu_boost: bool,
+    /// This computer in the user's Tailscale network, if it is in one.
+    #[serde(default)]
+    pub tailnet: Option<Tailnet>,
+    /// Where browsers open the web viewer, if the host serves it.
+    #[serde(default)]
+    pub viewer: Option<Viewer>,
+}
+
+/// A computer in a Tailscale network.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Tailnet {
+    /// Its full name there, `zentrale.tail1234.ts.net`.
+    pub name: String,
+    /// Its address there, `100.101.102.103`.
+    pub address: String,
+    /// The web viewer has a certificate for the name: HTTPS without a
+    /// warning.
+    pub https: bool,
+}
+
+/// The web viewer's addresses.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Viewer {
+    /// In the host's own network.
+    pub lan: Option<String>,
+    /// From any device in the Tailscale network.
+    pub tailnet: Option<String>,
 }
 
 /// A device paired with the host, or a browser it remembers.
@@ -143,6 +173,7 @@ pub fn handle(
     sec: &HostSecurity,
     session: &StatusCell,
     settings: &HostSettings,
+    reach: &Reach,
 ) -> Value {
     if !allowed.contains(&uid) {
         return failed("not allowed: only root and the desktop's user");
@@ -176,6 +207,8 @@ pub fn handle(
             session: session.lock().ok().and_then(|s| s.clone()),
             pairing: sec.pairing_remaining().map(|d| d.as_secs()),
             gpu_boost: settings.gpu_boost(),
+            tailnet: reach.tailnet(),
+            viewer: reach.viewer(),
         }),
         Request::Pair => {
             let pin = fernsicht_secure::pairing::new_pin();
@@ -265,6 +298,7 @@ pub fn serve(
     sec: Arc<HostSecurity>,
     session: StatusCell,
     settings: Arc<HostSettings>,
+    reach: Arc<Reach>,
     stop: Arc<AtomicBool>,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {
     if let Some(dir) = path.parent() {
@@ -285,7 +319,15 @@ pub fn serve(
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let allowed = allowed_uids();
-                        answer(stream, &allowed, &sec, &session, &settings, REQUEST_TIME);
+                        answer(
+                            stream,
+                            &allowed,
+                            &sec,
+                            &session,
+                            &settings,
+                            &reach,
+                            REQUEST_TIME,
+                        );
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(50));
@@ -312,6 +354,7 @@ fn answer(
     sec: &HostSecurity,
     session: &StatusCell,
     settings: &HostSettings,
+    reach: &Reach,
     within: Duration,
 ) {
     let _ = stream.set_nonblocking(false);
@@ -321,13 +364,17 @@ fn answer(
     // Who it is comes first: a caller who may not ask is answered without
     // reading anything.
     if !allowed.contains(&uid) {
-        let _ = writeln!(w, "{}", handle("", uid, allowed, sec, session, settings));
+        let _ = writeln!(
+            w,
+            "{}",
+            handle("", uid, allowed, sec, session, settings, reach)
+        );
         return;
     }
     let Some(line) = read_line_within(&stream, within) else {
         return;
     };
-    let reply = handle(line.trim(), uid, allowed, sec, session, settings);
+    let reply = handle(line.trim(), uid, allowed, sec, session, settings, reach);
     let _ = writeln!(w, "{reply}");
 }
 
@@ -391,6 +438,7 @@ mod tests {
             key: Identity::generate().public,
             address: None,
             mac: None,
+            tailnet: None,
             view_only: false,
             paired_at: 5,
         });
@@ -408,6 +456,7 @@ mod tests {
             &sec(),
             &StatusCell::default(),
             &HostSettings::default(),
+            &Reach::default(),
             Duration::from_secs(5),
         );
         assert!(started.elapsed() < Duration::from_secs(1));
@@ -437,6 +486,7 @@ mod tests {
             &sec(),
             &StatusCell::default(),
             &HostSettings::default(),
+            &Reach::default(),
             Duration::from_millis(200),
         );
         assert!(started.elapsed() < Duration::from_millis(600));
@@ -453,6 +503,7 @@ mod tests {
             &s,
             &StatusCell::default(),
             &HostSettings::default(),
+            &Reach::default(),
         );
         assert_eq!(r["ok"], true);
         assert!(s.take_end_request());
@@ -470,6 +521,7 @@ mod tests {
             &s,
             &cell,
             &HostSettings::default(),
+            &Reach::default(),
         );
         assert_eq!(st["ok"], true);
         assert_eq!(st["name"], "zentrale");
@@ -484,6 +536,7 @@ mod tests {
             &s,
             &cell,
             &HostSettings::default(),
+            &Reach::default(),
         );
         assert_eq!(p["pin"].as_str().unwrap().len(), 6);
         assert!(
@@ -493,7 +546,8 @@ mod tests {
                 &[1000],
                 &s,
                 &cell,
-                &HostSettings::default()
+                &HostSettings::default(),
+                &Reach::default()
             )["pairing"]
                 .as_u64()
                 .unwrap()
@@ -506,6 +560,7 @@ mod tests {
             &s,
             &cell,
             &HostSettings::default(),
+            &Reach::default(),
         );
         assert_eq!(
             handle(
@@ -514,7 +569,8 @@ mod tests {
                 &[1000],
                 &s,
                 &cell,
-                &HostSettings::default()
+                &HostSettings::default(),
+                &Reach::default()
             )["pairing"],
             Value::Null
         );
@@ -535,6 +591,7 @@ mod tests {
             &s,
             &cell,
             &HostSettings::default(),
+            &Reach::default(),
         );
         assert_eq!(st["session"]["width"], 2560);
 
@@ -545,6 +602,7 @@ mod tests {
             &s,
             &cell,
             &HostSettings::default(),
+            &Reach::default(),
         );
         assert_eq!(u["ok"], true);
         assert!(s.paired().is_empty());
@@ -555,6 +613,7 @@ mod tests {
             &s,
             &cell,
             &HostSettings::default(),
+            &Reach::default(),
         );
         assert_eq!(again["ok"], false);
     }
@@ -568,7 +627,15 @@ mod tests {
         let file = dir.join("settings.json");
         let set = HostSettings::load(file.clone());
         assert!(set.gpu_boost(), "on unless switched off");
-        let st = handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &cell, &set);
+        let st = handle(
+            r#"{"cmd":"status"}"#,
+            1000,
+            &[1000],
+            &s,
+            &cell,
+            &set,
+            &Reach::default(),
+        );
         assert_eq!(st["gpu_boost"], true);
         let r = handle(
             r#"{"cmd":"set","gpu_boost":false}"#,
@@ -577,6 +644,7 @@ mod tests {
             &s,
             &cell,
             &set,
+            &Reach::default(),
         );
         assert_eq!(r["ok"], true);
         assert!(!set.gpu_boost());
@@ -584,7 +652,15 @@ mod tests {
             !HostSettings::load(file.clone()).gpu_boost(),
             "kept on disk"
         );
-        let bad = handle(r#"{"cmd":"set"}"#, 1000, &[1000], &s, &cell, &set);
+        let bad = handle(
+            r#"{"cmd":"set"}"#,
+            1000,
+            &[1000],
+            &s,
+            &cell,
+            &set,
+            &Reach::default(),
+        );
         assert_eq!(bad["ok"], false);
         // A stranger may not change it.
         let r = handle(
@@ -594,6 +670,7 @@ mod tests {
             &s,
             &cell,
             &set,
+            &Reach::default(),
         );
         assert_eq!(r["ok"], false);
         assert!(!set.gpu_boost());
@@ -614,11 +691,20 @@ mod tests {
             &s,
             &cell,
             &HostSettings::default(),
+            &Reach::default(),
         );
         assert_eq!(r["ok"], false);
         assert!(s.pairing_remaining().is_none(), "no pairing for strangers");
         assert_eq!(
-            handle("hello", 1000, &[1000], &s, &cell, &HostSettings::default())["ok"],
+            handle(
+                "hello",
+                1000,
+                &[1000],
+                &s,
+                &cell,
+                &HostSettings::default(),
+                &Reach::default()
+            )["ok"],
             false
         );
         assert_eq!(
@@ -628,7 +714,8 @@ mod tests {
                 &[1000],
                 &s,
                 &cell,
-                &HostSettings::default()
+                &HostSettings::default(),
+                &Reach::default()
             )["ok"],
             false
         );
@@ -639,7 +726,8 @@ mod tests {
                 &[1000],
                 &s,
                 &cell,
-                &HostSettings::default()
+                &HostSettings::default(),
+                &Reach::default()
             )["ok"],
             false
         );
@@ -654,6 +742,7 @@ mod tests {
         let t = serve(
             &path,
             s.clone(),
+            Arc::default(),
             Arc::default(),
             Arc::default(),
             stop.clone(),

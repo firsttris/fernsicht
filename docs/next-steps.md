@@ -57,7 +57,7 @@ the internet would need:
   a **relay** for networks where hole punching fails. Open decision: self-hosted only, or a hosted
   rendezvous service as well.
 - **A certificate browsers trust without the user's doing** for the web viewer (today it is the host's
-  own, or one the user gives it: [HTTPS](web-viewer.md#https)) and **TURN** for browsers.
+  own, one from Tailscale, or one the user gives it: [HTTPS](web-viewer.md#https)) and **TURN** for browsers.
 
 ## 6. Quality
 

@@ -8,7 +8,8 @@ use fernsicht_client::discover::{broadcast_targets, discover, paired_targets};
 use fernsicht_client::{
     AppLine, AudioOutput, ClientConfig, ClientSecurity, CodecChoice, DEFAULT_PORT, DecoderChoice,
     Failure, FailureCode, Identity, OverlayOutput, Peer, RunSummary, Trusted, default_state_dir,
-    failure_of, find_host, pair, printable, remember_address, run, wake, with_default_port,
+    failure_of, find_host, known_addresses, pair, printable, remember_address, run, wake,
+    with_default_port,
 };
 use fernsicht_core::Language;
 use fernsicht_render::overlay;
@@ -350,7 +351,6 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
     }
     #[cfg(not(feature = "window"))]
     let _ = commands;
-    let target = cfg.host.clone();
     let s = if args.headless || !cfg!(feature = "window") {
         if !args.headless {
             log::info!("built without the \"window\" feature: running headless");
@@ -380,15 +380,21 @@ fn stream(args: Args, dir: &std::path::Path) -> anyhow::Result<()> {
         #[cfg(not(feature = "window"))]
         unreachable!()
     };
-    // The handshake went through at `target`: it is the host's address now
+    // The handshake went through at `s.host`: it is the host's address now
     // (a new one from DHCP, say). Read again: the app may have changed the
     // list meanwhile.
     if s.session_id.is_some() {
         let path = dir.join("hosts.json");
         let mac =
-            (target.to_socket_addrs().ok()).and_then(|mut addrs| addrs.find_map(wake::mac_of));
+            (s.host.to_socket_addrs().ok()).and_then(|mut addrs| addrs.find_map(wake::mac_of));
         if let Ok(now) = Trusted::load(&path)
-            && let Some(next) = remember_address(&now, &host.key, &target, mac)
+            && let Some(next) = remember_address(
+                &now,
+                &host.key,
+                &s.host,
+                mac,
+                s.elsewhere.map(|a| a.to_string()),
+            )
             && let Err(e) = next.save(&path)
         {
             log::warn!("remembering the host's address: {e}");
@@ -413,6 +419,7 @@ fn session_config(args: &Args, wanted: &str, host: &Peer, identity: Identity) ->
             .unwrap_or_else(|| with_default_port(wanted))
     };
     ClientConfig {
+        addresses: known_addresses(&target, host),
         host: target,
         security: Some(Arc::new(ClientSecurity {
             identity,

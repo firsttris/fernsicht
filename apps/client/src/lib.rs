@@ -26,6 +26,7 @@ mod input;
 mod monitors;
 mod network;
 mod present;
+pub mod reach;
 mod reconnect;
 mod summary;
 #[cfg(test)]
@@ -59,8 +60,8 @@ pub use config::{
 pub use cursor::{LocalPointer, PointerShare, system_cursor};
 pub use failure::{Failure, FailureCode, failure_of};
 pub use hosts::{
-    DEFAULT_PORT, PAIR_TIMEOUT, default_state_dir, find_host, is_address, pair, printable,
-    reject_text, remember_address, with_default_port,
+    DEFAULT_PORT, PAIR_TIMEOUT, default_state_dir, find_host, is_address, is_tailnet_address,
+    known_addresses, pair, printable, reject_text, remember_address, with_default_port,
 };
 pub use hud::{HudShare, Panels};
 pub use input::{
@@ -98,6 +99,8 @@ pub fn run_with(
     stop: Arc<AtomicBool>,
     make_presenter: PresenterFactory,
 ) -> anyhow::Result<RunSummary> {
+    let mut cfg = cfg;
+    cfg.host = reach::now(&cfg, None);
     let socket = open_socket(&cfg.host)?;
     let (decode_tx, decode_rx) = bounded::<ReceivedFrame>(DECODE_QUEUE);
     let need_keyframe = Arc::new(AtomicBool::new(true));
@@ -249,6 +252,8 @@ fn summary(
     (cursor_positions, cursor_shapes): (u64, u64),
 ) -> RunSummary {
     RunSummary {
+        host: net.host,
+        elsewhere: net.elsewhere,
         session_id: net.session.map(|(id, _)| id),
         codec: net.session.map(|(_, codec)| codec),
         decoder: present.decoder,

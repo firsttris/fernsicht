@@ -55,6 +55,9 @@ pub struct HostConfig {
     pub web_root: Option<PathBuf>,
     /// The certificate it is served with over HTTPS.
     pub web_certificate: crate::Certificate,
+    /// The socket of the Tailscale running on this machine, asked for the
+    /// host's name, address and certificate there. `None`: not asked.
+    pub tailscale: Option<PathBuf>,
     /// Settings the desktop's user changes while the host runs.
     pub settings: Arc<HostSettings>,
     /// Where the GPU's clock settings are noted during a session, so a
@@ -274,6 +277,7 @@ impl Default for HostConfig {
             web: None,
             web_root: None,
             web_certificate: crate::Certificate::Fresh,
+            tailscale: None,
             settings: Arc::default(),
             power_record: None,
             keep_awake: false,

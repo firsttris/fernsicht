@@ -7,6 +7,10 @@ use fernsicht_proto::Codec;
 /// Result of a client run.
 #[derive(Clone, Debug, Default)]
 pub struct RunSummary {
+    /// The address of the host the (last) session was with.
+    pub host: String,
+    /// Where else it said it is reached.
+    pub elsewhere: Option<std::net::SocketAddrV4>,
     /// Session id from the host's `HelloAck`, if one arrived.
     pub session_id: Option<u32>,
     pub codec: Option<Codec>,

@@ -16,6 +16,10 @@ use crate::monitors::MonitorControl;
 #[derive(Clone, Debug)]
 pub struct ClientConfig {
     pub host: String,
+    /// Every address the host is known at, the preferred first: it is
+    /// connected to where it answers ([`crate::reach`]), also when a lost
+    /// session is taken up. Empty: only `host`.
+    pub addresses: Vec<String>,
     pub width: u16,
     pub height: u16,
     pub fps: u16,
@@ -72,6 +76,7 @@ impl Default for ClientConfig {
     fn default() -> Self {
         Self {
             host: "127.0.0.1:47800".into(),
+            addresses: Vec::new(),
             // The host's screen size and a bitrate to match.
             width: 0,
             height: 0,

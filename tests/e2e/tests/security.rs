@@ -420,3 +420,69 @@ fn hosts_are_found_and_tell_about_themselves() {
     );
     open.stop();
 }
+
+/// Away from home: the host told its Tailscale address in a session, and
+/// the next one finds it there when nobody answers at the old address.
+#[test]
+fn a_host_is_found_again_at_the_address_it_told() {
+    use std::io::{Read, Write};
+    let _serial = exclusive();
+    let sec = host_security();
+    // The machine's own address stands in for the one in the tailnet (the
+    // host answers from it, as it would there).
+    let away = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let away = match away.connect("192.0.2.1:9") {
+        Ok(()) => away.local_addr().unwrap().ip().to_string(),
+        Err(_) => "127.0.0.1".into(),
+    };
+    let status = format!(
+        r#"{{"BackendState":"Running","CertDomains":null,
+            "Self":{{"DNSName":"zentrale.tail1.ts.net.","TailscaleIPs":["{away}"]}}}}"#
+    );
+    let socket = std::env::temp_dir().join(format!("fs-e2e-ts-{}", std::process::id()));
+    let _ = std::fs::remove_file(&socket);
+    let tailscale = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::thread::spawn(move || {
+        for mut s in tailscale.incoming().map_while(Result::ok) {
+            let _ = s.read(&mut [0u8; 1024]);
+            let _ = write!(s, "HTTP/1.0 200 OK\r\n\r\n{status}");
+        }
+    });
+    let host = Host::start_at(
+        "0.0.0.0:0",
+        HostConfig {
+            security: Some(sec.clone()),
+            tailscale: Some(socket.clone()),
+            ..HostConfig::default()
+        },
+    );
+    let port = host.addr().port();
+    let home = format!("localhost:{port}");
+    sec.open_pairing("246810");
+    let me = Identity::generate();
+    let peer = pair(&home, "246810", &me, "laptop").unwrap();
+    let security = Arc::new(ClientSecurity {
+        identity: me,
+        host: peer.key,
+    });
+    let session = |addresses: Vec<String>, secs: f32| {
+        let cfg = ClientConfig {
+            addresses,
+            ..client_cfg(home.clone(), Some(security.clone()), secs)
+        };
+        run(cfg, Arc::new(AtomicBool::new(false))).unwrap()
+    };
+    // Long enough for the address to be sent again, should one get lost.
+    let first = session(Vec::new(), 5.0);
+    let vpn = format!("{away}:{port}");
+    assert_eq!(first.elsewhere.map(|a| a.to_string()), Some(vpn.clone()));
+    assert_eq!(first.host, home);
+
+    let nobody = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let gone = nobody.local_addr().unwrap().to_string();
+    let second = session(vec![gone, vpn.clone()], 1.5);
+    assert_eq!(second.host, vpn);
+    assert!(second.frames_presented > 0, "{second:?}");
+    host.stop();
+    let _ = std::fs::remove_file(&socket);
+}

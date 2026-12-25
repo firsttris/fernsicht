@@ -80,18 +80,18 @@ certificate's SHA-256 fingerprint with the one in the host's log:
 journalctl -u fernsicht-host-agent | grep "certificate SHA-256"
 ```
 
-**Without a warning:** give the host a certificate the browser trusts, for a
-name it is reached by. [Tailscale](remote-access.md#tailscale-recommended)
-makes one for the machine's name in your tailnet:
+**Without a warning:** the browser wants a certificate it trusts, for a
+name. With [Tailscale](remote-access.md#tailscale-recommended) on the host,
+switch on “HTTPS Certificates” in its admin console and open
+`https://zentrale.tail1234.ts.net:47800` (the app shows the address and a QR
+code): the host gets the certificate from the Tailscale on its machine, asks
+twice a day for a renewed one, and shows it to browsers that ask for that
+name. The first one takes up to a minute; when it fails, the log says why,
+and the host tries again after an hour. That needs the service (it runs as
+root) or `sudo tailscale set --operator=$USER`.
 
-```sh
-sudo tailscale cert --cert-file /var/lib/fernsicht/ts.crt --key-file /var/lib/fernsicht/ts.key zentrale.tail1234.ts.net
-```
-
-Then start the host with `--web-cert /var/lib/fernsicht/ts.crt --web-key
-/var/lib/fernsicht/ts.key` and open `https://zentrale.tail1234.ts.net:47800`.
-Such a certificate lasts 90 days; run the command again (a timer does), the
-host reads the new one without a restart. Not tried with a real tailnet yet.
+A certificate from elsewhere goes in with `--web-cert chain.pem --web-key
+key.pem`; the host reads a new one without a restart.
 
 The browser keeps what it remembers per address: one remembered over
 `http://` is asked for a PIN once more over `https://`.

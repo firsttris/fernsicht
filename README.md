@@ -165,7 +165,7 @@ Pick the way that suits your computers:
   [installation guide](https://firsttris.github.io/fernsicht/installation.html)."
 
 Then connect from the app, or open **http://&lt;host&gt;:47800** in a browser and enter the PIN. Over the internet,
-put both devices in a VPN such as Tailscale ([Remote access](https://firsttris.github.io/fernsicht/remote-access.html));
+put both devices in Tailscale, and they find each other by themselves ([Remote access](https://firsttris.github.io/fernsicht/remote-access.html));
 logs, stopping and uninstalling are under [Log, stop, uninstall](https://firsttris.github.io/fernsicht/installation.html#log-stop-uninstall).
 
 > [!IMPORTANT]
@@ -200,7 +200,8 @@ CPU copy) and NVDEC in the client (its pictures go from CUDA to Vulkan on the GP
 <details>
 <summary><b>Can I use it over the internet?</b></summary>
 
-Today through a VPN such as Tailscale or WireGuard (or Cloudflare WARP): then it works as in the LAN. Built-in NAT
+Today through a VPN. With Tailscale on both computers there is nothing to set up: paired devices learn the host's
+address there by themselves and use it when you are away. WireGuard and Cloudflare WARP work, too. Built-in NAT
 traversal is on the [roadmap](https://firsttris.github.io/fernsicht/next-steps.html). See
 [remote access](https://firsttris.github.io/fernsicht/remote-access.html).
 </details>
