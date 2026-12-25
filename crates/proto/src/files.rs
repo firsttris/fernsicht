@@ -11,6 +11,9 @@ pub const FILE_CHUNK: usize = 1024;
 
 /// The longest file name, in bytes (Linux's `NAME_MAX`).
 pub const MAX_FILE_NAME: usize = 255;
+/// The longest name in an offer: a file in a folder comes with its way
+/// there (`Photos/2024/a.jpg`). It fits into one packet.
+pub const MAX_FILE_PATH: usize = 1000;
 
 /// The largest file: its pieces are counted with 32 bits.
 pub const MAX_FILE_LEN: u64 = u32::MAX as u64 * FILE_CHUNK as u64;
@@ -32,6 +35,7 @@ pub struct FileOffer<'a> {
     /// The sender's number for this transfer.
     pub id: u32,
     pub size: u64,
+    /// The file's name, after its folders and `/` where it is in some.
     pub name: &'a str,
     /// For the clipboard, not for a folder.
     pub picture: bool,
@@ -40,9 +44,9 @@ pub struct FileOffer<'a> {
 impl<'a> FileOffer<'a> {
     pub const HEADER_LEN: usize = PREFIX_LEN + 16;
 
-    /// Writes the offer; the name has at most [`MAX_FILE_NAME`] bytes.
+    /// Writes the offer; the name has at most [`MAX_FILE_PATH`] bytes.
     pub fn encode(&self, buf: &mut [u8]) -> usize {
-        assert!(self.name.len() <= MAX_FILE_NAME, "file name too long");
+        assert!(self.name.len() <= MAX_FILE_PATH, "file name too long");
         let len = Self::HEADER_LEN + self.name.len();
         let mut w = Writer::new(&mut buf[..len]);
         w.prefix(Kind::FileOffer, if self.picture { FLAG_PICTURE } else { 0 });
@@ -56,7 +60,7 @@ impl<'a> FileOffer<'a> {
     pub(crate) fn read(flags: u8, mut r: Reader<'a>) -> Result<Self, DecodeError> {
         let (session_id, id, size) = (r.u32()?, r.u32()?, r.u64()?);
         let name = r.rest();
-        if size > MAX_FILE_LEN || name.is_empty() || name.len() > MAX_FILE_NAME {
+        if size > MAX_FILE_LEN || name.is_empty() || name.len() > MAX_FILE_PATH {
             return Err(DecodeError::Invalid("file offer"));
         }
         let name = std::str::from_utf8(name).map_err(|_| DecodeError::Invalid("file name"))?;

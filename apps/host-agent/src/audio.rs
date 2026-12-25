@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crossbeam_channel::{Receiver, Sender};
 use fernsicht_audio::jitter::Encoded;
 use fernsicht_audio::stream::AudioPacket;
+use fernsicht_audio::voice::VoicePacket;
 use fernsicht_audio::{AudioSink, AudioSource, Tone};
 use fernsicht_proto::AudioHeader;
 
@@ -83,6 +84,14 @@ pub(crate) fn microphone_loop(rx: &Receiver<AudioPacket>, kind: &MicrophoneKind)
             s.concealed,
             s.dropped
         );
+    }
+}
+
+/// The same for a browser's voice.
+pub(crate) fn voice_loop(rx: &Receiver<VoicePacket>, kind: &MicrophoneKind) {
+    let played = fernsicht_audio::voice::play(rx, || microphone(kind));
+    if played > 0 {
+        log::info!("microphone: {played} frames from the browser");
     }
 }
 

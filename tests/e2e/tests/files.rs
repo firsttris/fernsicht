@@ -11,7 +11,7 @@ use fernsicht_client::files::{FileProgress, FileStep};
 use fernsicht_client::{ClientConfig, ClientSecurity, Identity, InputHandle, RunSummary, Trusted};
 use fernsicht_e2e::{Host, ImpairedLink, Impairment, exclusive};
 use fernsicht_files::place::Folder;
-use fernsicht_host_agent::control::{Request, request_with};
+use fernsicht_host_agent::control::send_path;
 use fernsicht_host_agent::{HostConfig, HostSecurity, InputKind};
 use fernsicht_input::Recorder;
 
@@ -74,10 +74,7 @@ impl Setup {
         down: Impairment,
     ) -> (Vec<FileProgress>, RunSummary, ImpairedLink) {
         self.session(1, (down, Impairment::none()), |_| {
-            let path = file.to_path_buf();
-            let open = std::fs::File::open(file).unwrap();
-            let control = self.dir.join("control.sock");
-            request_with(&control, &Request::Send { path }, Some(&open)).unwrap();
+            send_path(&self.dir.join("control.sock"), file).unwrap();
         })
     }
 
@@ -209,6 +206,38 @@ fn the_host_sends_a_file_beside_the_picture() {
     println!("waited {waited} µs on average; {summary:?}");
     assert!(waited < 100_000, "{waited} µs in the queue on average");
     assert!(summary.frames_presented > 20, "{summary:?}");
+    s.done();
+}
+
+/// More files than may wait at the host: whoever hands them in waits.
+#[test]
+fn folders_go_both_ways() {
+    let _serial = exclusive();
+    let s = Setup::new("folder", false);
+    for (dir, count) in [("Fotos", 1), ("Fotos/2024", 80)] {
+        std::fs::create_dir_all(s.dir.join(dir)).unwrap();
+        for i in 0..count {
+            std::fs::write(
+                s.dir.join(dir).join(format!("{i}.txt")),
+                format!("{dir}{i}"),
+            )
+            .unwrap();
+        }
+    }
+    let folder = s.dir.join("Fotos");
+    let there = (Impairment::none(), Impairment::none());
+    let (sent, ..) = s.session(81, there, |cfg| cfg.files.send(folder.clone()));
+    let control = s.dir.join("control.sock");
+    let (got, ..) = s.session(81, there, |_| {
+        assert_eq!(send_path(&control, &folder).unwrap(), 81);
+    });
+    for (ends, to) in [(sent, "Downloads"), (got, "Here")] {
+        assert!(ends.iter().all(|e| e.state == FileStep::Done), "{ends:?}");
+        assert!(ends.iter().any(|e| e.name == "Fotos/2024/79.txt"));
+        let read = |f: &str| std::fs::read_to_string(s.dir.join(to).join(f)).unwrap();
+        assert_eq!(read("Fotos/0.txt"), "Fotos0");
+        assert_eq!(read("Fotos/2024/79.txt"), "Fotos/202479");
+    }
     s.done();
 }
 

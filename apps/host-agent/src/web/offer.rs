@@ -67,6 +67,10 @@ pub(crate) fn accept(offer: SdpOffer, local_ip: IpAddr) -> anyhow::Result<(WebSe
         .enable_av1(true)
         // Main profile, packed as RFC 7798 says.
         .enable_h265(true)
+        // The browser's voice: a lost packet is bridged, not waited for
+        // (by default 15 packets or a second).
+        .set_reordering_size_audio(2)
+        .set_reordering_timeout_audio(Some(Duration::from_millis(30)))
         // Lets a picture say that it wants to be shown at once (`rtc.rs`).
         // The number is ours to choose; the browser's offer replaces it.
         .set_extension(5, Extension::PlayoutDelay)

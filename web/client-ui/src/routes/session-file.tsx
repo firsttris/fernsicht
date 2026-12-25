@@ -6,7 +6,7 @@ import { type Text, t } from "../strings";
 
 /** Why a file did not get to the host. */
 const FAILED: Record<Exclude<FileStep, "moving" | "done">, Text> = {
-  unreadable: "Das ist keine lesbare Datei. Ordner bitte vorher packen.",
+  unreadable: "Das ist nicht lesbar oder leer.",
   changed: "Die Datei wurde währenddessen kürzer.",
   refused: "Der Host nimmt von diesem Gerät keine Dateien an.",
   "not-written": "Der Host konnte sie nicht speichern. Ist dort jemand angemeldet und Platz frei?",

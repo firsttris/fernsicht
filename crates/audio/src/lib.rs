@@ -19,6 +19,7 @@ pub mod opus;
 pub mod pipewire;
 pub mod pulse;
 pub mod stream;
+pub mod voice;
 
 use std::time::{Duration, Instant};
 

@@ -7,6 +7,8 @@ import {
   MousePointer2,
   ZoomOut,
   Maximize,
+  Mic,
+  MicOff,
   Minimize,
   Monitor,
   MonitorPlay,
@@ -39,6 +41,10 @@ export interface SessionViewProps {
   muted?: boolean;
   /** The sound button was pressed (muted = true). */
   onMuteChange?: (muted: boolean) => void;
+  /** The microphone here goes to the host. */
+  microphone?: boolean;
+  /** The microphone button; without it the host takes none. */
+  onMicrophoneChange?: () => void;
   /** A key combination from the "send keys" menu (Linux key codes). */
   onSendKeys?: (codes: number[]) => void;
   /** The host's monitors; with two or more, a menu switches between them. */
@@ -78,6 +84,8 @@ export function SessionView({
   onModeChange,
   muted: mutedElsewhere,
   onMuteChange,
+  microphone = false,
+  onMicrophoneChange,
   onSendKeys,
   monitors,
   onSelectMonitor,
@@ -257,6 +265,15 @@ export function SessionView({
               >
                 {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
               </IconButton>
+              {onMicrophoneChange && (
+                <IconButton
+                  label={t("Mikrofon")}
+                  aria-pressed={microphone}
+                  onClick={onMicrophoneChange}
+                >
+                  {microphone ? <Mic size={16} /> : <MicOff size={16} />}
+                </IconButton>
+              )}
               {onFullscreenChange && (
                 <IconButton
                   label={t(fullscreen ? "Vollbild verlassen" : "Vollbild")}

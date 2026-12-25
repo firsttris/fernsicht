@@ -7,7 +7,8 @@ use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, bounded, select};
+use crossbeam_channel::{Receiver, Sender, bounded, select};
+use fernsicht_audio::voice::VoicePacket;
 use fernsicht_input::InputSink;
 use fernsicht_proto::{Codec, InputEvent};
 use str0m::bwe::{Bitrate, BweKind};
@@ -24,6 +25,14 @@ use super::{CONNECT_WITHIN, Transfers, WebOut};
 use crate::HostSecurity;
 use crate::shared::Shared;
 
+/// What takes the things a browser sends.
+pub(crate) struct Takers {
+    pub(crate) input: Option<Box<dyn InputSink>>,
+    pub(crate) transfers: Transfers,
+    /// Its microphone.
+    pub(crate) voice: Option<Sender<VoicePacket>>,
+}
+
 /// Starts the WebRTC thread of a session. It ends when the browser goes
 /// away (then it clears `shared.running`, which ends the session) or the
 /// session ends.
@@ -32,15 +41,15 @@ pub(crate) fn spawn(
     codec: Codec,
     shared: Arc<Shared>,
     out: Receiver<WebOut>,
-    input: Option<Box<dyn InputSink>>,
     security: Option<Arc<HostSecurity>>,
-    transfers: Transfers,
+    takers: Takers,
 ) -> std::io::Result<JoinHandle<()>> {
     // The browser's picture leaves and its input arrives on this thread.
     fernsicht_core::thread::spawn_hot("webrtc", move || {
-        let mut s = RtcSession::new(setup, codec, shared.clone(), input);
+        let mut s = RtcSession::new(setup, codec, shared.clone(), takers.input);
         s.security = security;
-        s.transfers = transfers;
+        s.transfers = takers.transfers;
+        s.voice = takers.voice;
         if let Err(e) = s.run(&out) {
             log::warn!("web session: {e:#}");
         }
@@ -83,6 +92,8 @@ struct RtcSession {
     security: Option<Arc<HostSecurity>>,
     /// The clipboard and files, on channels of their own.
     transfers: Transfers,
+    /// Takes the browser's microphone, where this host does.
+    voice: Option<Sender<VoicePacket>>,
 }
 
 impl RtcSession {
@@ -118,6 +129,7 @@ impl RtcSession {
             rtt: Duration::ZERO,
             security: None,
             transfers: Transfers::default(),
+            voice: None,
         }
     }
 
@@ -219,6 +231,16 @@ impl RtcSession {
                             .find(|p| p.spec().codec == RtcCodec::Opus)
                             .map(|p| (m.mid, p.pt()));
                     }
+                }
+            }
+            Event::MediaData(d) if self.audio.is_some_and(|(mid, _)| mid == d.mid) => {
+                if let Some(tx) = &self.voice {
+                    // Full only if the sound server stalls: then dropping
+                    // is right.
+                    let _ = tx.try_send(VoicePacket {
+                        time: d.time.numer(),
+                        data: d.data,
+                    });
                 }
             }
             // Browsers ask (PLI) until the keyframe arrives: one answers

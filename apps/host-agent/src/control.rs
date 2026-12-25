@@ -62,6 +62,9 @@ pub enum Request {
     /// Send a file to the connected device; the open file comes with it.
     Send {
         path: PathBuf,
+        /// What it is called there: with its folders, for one of a folder.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
 }
 
@@ -259,7 +262,7 @@ pub fn handle(
             Ok(()) => done(),
             Err(e) => failed(&format!("{device}: {e}")),
         },
-        Request::Send { path } => match run.files.send(path, file) {
+        Request::Send { path, name } => match run.files.send(path, name, file) {
             Ok(()) => done(),
             Err(e) => failed(e),
         },
@@ -449,6 +452,41 @@ pub fn request_with(
         );
     }
     Ok(v)
+}
+
+/// How long to wait before a file is handed over again that had to wait.
+const AGAIN_AFTER: Duration = Duration::from_millis(100);
+
+/// Hands the file at `path`, or each in the folder there, to the host at
+/// `socket` for the connected device: opened here, by a user who may read
+/// it. Returns how many; waits while too many are before them.
+pub fn send_path(socket: &Path, path: &Path) -> anyhow::Result<usize> {
+    use anyhow::Context;
+    let path = std::path::absolute(path)?;
+    let mut count = 0;
+    for found in fernsicht_files::tree::files_at(&path) {
+        let found = found.map_err(|(f, e)| anyhow::anyhow!("{}: {e}", f.path.display()))?;
+        // Looked at before: opening a pipe waits for its other end.
+        anyhow::ensure!(
+            found.path.is_file(),
+            "{} is not a file",
+            found.path.display()
+        );
+        let open = File::open(&found.path).with_context(|| found.path.display().to_string())?;
+        let request = Request::Send {
+            path: found.path,
+            name: Some(found.name),
+        };
+        while let Err(e) = request_with(socket, &request, Some(&open)) {
+            if e.to_string() != crate::files::LATER {
+                return Err(e);
+            }
+            std::thread::sleep(AGAIN_AFTER);
+        }
+        count += 1;
+    }
+    anyhow::ensure!(count > 0, "{} has no files in it", path.display());
+    Ok(count)
 }
 
 #[cfg(test)]

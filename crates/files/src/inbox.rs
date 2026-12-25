@@ -12,7 +12,7 @@ use fernsicht_proto::{
 
 use crate::arrived::Arrived;
 use crate::pictures::MAX_PICTURE;
-use crate::place::{self, Folder, Unfinished};
+use crate::place::{Folder, Unfinished, folder, harmless_path};
 use crate::{Progress, State, Why, pieces};
 
 /// Pieces between two answers, and the longest wait for one.
@@ -287,7 +287,9 @@ fn receive(rx: &Receiver<In>, to: &Into, answer: &Answer<'_>, tell: &dyn Fn(Prog
                 Ok(Some(path)) => {
                     log::info!("files: {} arrived", path.display());
                     if let Some(n) = path.file_name() {
-                        end.name = n.to_string_lossy().into_owned();
+                        // The last part may have become "a (1).txt".
+                        let folders = a.name.rfind('/').map_or(0, |at| at + 1);
+                        end.name = format!("{}{}", &a.name[..folders], n.to_string_lossy());
                     }
                     FileState::Done
                 }
@@ -309,7 +311,7 @@ fn receive(rx: &Receiver<In>, to: &Into, answer: &Answer<'_>, tell: &dyn Fn(Prog
 
 fn open(to: &Into, id: u32, size: u64, name: &str) -> std::io::Result<Arriving> {
     let file = match to {
-        Into::Folder(to) => Growing::File(Unfinished::create(&place::folder(to)?, name)?),
+        Into::Folder(to) => Growing::File(Unfinished::create(&folder(to)?, name)?),
         Into::Memory(_) if size > MAX_PICTURE as u64 => {
             return Err(std::io::ErrorKind::FileTooLarge.into());
         }
@@ -317,7 +319,7 @@ fn open(to: &Into, id: u32, size: u64, name: &str) -> std::io::Result<Arriving> 
     };
     Ok(Arriving {
         id,
-        name: place::harmless(name),
+        name: harmless_path(name),
         size,
         file,
         there: Arrived::new(pieces(size)),

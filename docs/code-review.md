@@ -894,7 +894,7 @@ D2 (no keyframe bursts on NVIDIA hosts, a bridge to D1), D1, D8, D10, D3, D7 (fi
 flag for plain-HTTP origins, with a hint in the viewer: real certificates need a server of ours),
 D4, D9.
 D6, D2, D1, D10, D3 and D9 are done; D8 was measured and set aside; D7 has its first step, D4 its
-first two (10 bit, HDR tone-mapped; HDR displays are open). D9 left for later: rumble in the web
+first two (10 bit, HDR tone-mapped; HDR displays are open). D9 left for later (done since): rumble in the web
 viewer, the DualSense's adaptive triggers and lightbar.
 
 D6 is done. KMS does not tell where in the pointer image the pointer's tip is, so the host learns
@@ -1042,8 +1042,8 @@ virtual Xbox 360 pads offer `FF_RUMBLE` with 16 effects; a thread per pad answer
 `Rumble` packet (kind 23) to the native client, which plays it with `SDL_RumbleGamepad`. Tests: a
 virtual SDL gamepad (`SDL_AttachVirtualJoystick`) presses, pulls a trigger, is rumbled and
 unplugged; in CI a uinput pad gets a rumble effect uploaded through `EVIOCSFF` and played, as a
-game does; the fake host's rumble reaches the pads. Open: rumble in the web viewer
-(`vibrationActuator`).
+game does; the fake host's rumble reaches the pads. Rumble in the web viewer
+(`vibrationActuator`) came later.
 
 D9, SDL3 in the AppImage (2026-10-12): the release builds SDL 3.4.18 itself
 (`packaging/sdl3.sh`: pinned tarball and sha256, only joystick, gamepad, HIDAPI, haptic and sensor;

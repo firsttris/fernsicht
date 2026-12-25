@@ -59,6 +59,11 @@ const ENGLISH = {
     "The host takes no files from this browser.",
   "Der Host konnte sie nicht speichern.": "The host could not save it.",
   "Die Verbindung war weg.": "The connection was gone.",
+  "Der Browser kann das nicht lesen.": "The browser cannot read it.",
+  "Der Browser gibt das Mikrofon nur über HTTPS frei.":
+    "The browser allows the microphone only over HTTPS.",
+  "Der Browser darf das Mikrofon nicht benutzen.": "The browser may not use the microphone.",
+  "Hier ist kein Mikrofon.": "There is no microphone here.",
 
   // Failures
   "Falsche PIN.": "Wrong PIN.",

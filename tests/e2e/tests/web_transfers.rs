@@ -14,12 +14,12 @@ use fernsicht_e2e::http::{http, json_of};
 use fernsicht_e2e::{Host, exclusive};
 use fernsicht_files::place::Folder;
 use fernsicht_host_agent::control::{Request, request_with};
-use fernsicht_host_agent::{HostConfig, HostSecurity, InputKind};
+use fernsicht_host_agent::{HostConfig, HostSecurity, InputKind, MicrophoneKind};
 use fernsicht_input::Recorder;
 use serde_json::{Value, json};
 use str0m::change::SdpAnswer;
 use str0m::channel::ChannelId;
-use str0m::media::{Direction, MediaKind};
+use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
 
@@ -29,6 +29,8 @@ struct Browser {
     socket: UdpSocket,
     clipboard: ChannelId,
     files: ChannelId,
+    voice: Mid,
+    microphone: bool,
     got: Vec<(ChannelId, Got)>,
 }
 
@@ -45,6 +47,7 @@ impl Browser {
         rtc.add_local_candidate(Candidate::host(socket.local_addr().unwrap(), "udp").unwrap());
         let mut change = rtc.sdp_api();
         change.add_media(MediaKind::Video, Direction::RecvOnly, None, None, None);
+        let voice = change.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
         change.add_channel("fernsicht".into());
         let clipboard = change.add_channel("clipboard".into());
         let files = change.add_channel("files".into());
@@ -53,13 +56,17 @@ impl Browser {
         let web = host.web_addr().expect("web server");
         let (status, reply) = http(web, "POST", "/api/connect", Some(&body));
         assert_eq!(status, 200, "{}", String::from_utf8_lossy(&reply));
-        let answer: SdpAnswer = serde_json::from_value(json_of(&reply)["answer"].clone()).unwrap();
+        let reply = json_of(&reply);
+        let answer: SdpAnswer = serde_json::from_value(reply["answer"].clone()).unwrap();
+        let microphone = reply["microphone"] == true;
         rtc.sdp_api().accept_answer(pending, answer).unwrap();
         let mut b = Self {
             rtc,
             socket,
             clipboard,
             files,
+            voice,
+            microphone,
             got: Vec::new(),
         };
         b.until("the channels", |b| {
@@ -204,11 +211,17 @@ fn a_browser_shares_files_and_the_clipboard() {
     assert_eq!(std::fs::read(dir.join("to/böse.bin")).unwrap(), data);
     assert_eq!(std::fs::read(dir.join("to/böse (1).bin")).unwrap(), b"");
 
+    assert_eq!(b.send(files, "file", "Fotos/2024/a.jpg", b"a"), "done");
+    assert_eq!(
+        std::fs::read(dir.join("to/Fotos/2024/a.jpg")).unwrap(),
+        b"a"
+    );
+
     // From the host, as `fernsicht-host-agent send` hands it in.
     let path = dir.join("bericht.pdf");
     std::fs::write(&path, &data).unwrap();
     let open = File::open(&path).unwrap();
-    request_with(&control, &Request::Send { path }, Some(&open)).unwrap();
+    request_with(&control, &Request::Send { path, name: None }, Some(&open)).unwrap();
     let (begin, got) = b.receive(files);
     assert_eq!(
         begin,
@@ -249,4 +262,52 @@ fn a_browser_shares_files_and_the_clipboard() {
     }
     host.stop();
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The browser's microphone: Opus over WebRTC, heard by the programs on the
+/// host.
+#[test]
+fn the_browsers_microphone_is_heard_on_the_host() {
+    use fernsicht_audio::{AudioSource, CHANNELS, FRAME_SAMPLES, Recorder as Heard, Tone};
+    if fernsicht_audio::opus::available().is_err() {
+        eprintln!("skipped: no libopus");
+        return;
+    }
+    let _serial = exclusive();
+    let sec = Arc::new(HostSecurity::new(
+        Identity::generate(),
+        "zentrale",
+        Trusted::default(),
+        None,
+    ));
+    let heard = Heard::default();
+    let host = Host::start(HostConfig {
+        security: Some(sec.clone()),
+        web: Some("127.0.0.1:0".into()),
+        input: InputKind::Record(Recorder::default()),
+        microphone: MicrophoneKind::Record(heard.clone()),
+        ..HostConfig::default()
+    });
+    sec.open_pairing("482913");
+    let mut b = Browser::connect(&host, "482913");
+    assert!(b.microphone);
+    let mut encoder = fernsicht_audio::opus::Encoder::new(96_000).unwrap();
+    let mut tone = Tone::new(1000.0);
+    let mut pcm = [0i16; FRAME_SAMPLES * CHANNELS];
+    let mut packet = [0u8; 400];
+    let mut samples = 0;
+    // The tone keeps a sound card's pace.
+    b.until("the tone on the host", |b| {
+        tone.next_frame(&mut pcm).unwrap();
+        let n = encoder.encode(&pcm, &mut packet).unwrap();
+        let w = b.rtc.writer(b.voice).unwrap();
+        let pt = w.payload_params().next().unwrap().pt();
+        let time = MediaTime::new(samples, Frequency::FORTY_EIGHT_KHZ);
+        w.write(pt, Instant::now(), time, packet[..n].to_vec())
+            .unwrap();
+        samples += FRAME_SAMPLES as u64;
+        let loud = heard.played().iter().filter(|s| s.abs() > 6000).count();
+        (loud > 10_000).then_some(())
+    });
+    host.stop();
 }

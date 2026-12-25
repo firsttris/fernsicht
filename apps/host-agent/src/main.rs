@@ -132,7 +132,7 @@ enum Command {
     /// What a paired device (its name or key) may do: control this
     /// computer, or only watch. Ends its session.
     Access { device: String, may: AccessArg },
-    /// Send files to the connected device's download folder.
+    /// Send files and folders to the connected device's download folder.
     Send {
         #[arg(required = true)]
         files: Vec<std::path::PathBuf>,
@@ -151,9 +151,7 @@ enum AccessArg {
 
 /// Commands for a running host.
 fn command(cmd: Command, control: Option<std::path::PathBuf>) -> anyhow::Result<()> {
-    use fernsicht_host_agent::control::{
-        PairingOpened, Request, Status, ask, request, request_with,
-    };
+    use fernsicht_host_agent::control::{PairingOpened, Request, Status, ask, request};
     let path = control.unwrap_or_else(fernsicht_host_agent::control::running_host_path);
     match cmd {
         Command::Pair => {
@@ -219,15 +217,11 @@ fn command(cmd: Command, control: Option<std::path::PathBuf>) -> anyhow::Result<
             println!("{device} may {may}.");
         }
         Command::Send { files } => {
-            use anyhow::Context;
             for file in files {
-                let file_path =
-                    std::path::absolute(&file).with_context(|| format!("{}", file.display()))?;
-                anyhow::ensure!(file_path.is_file(), "{} is not a file", file.display());
-                let open = std::fs::File::open(&file_path)
-                    .with_context(|| format!("{}", file.display()))?;
-                request_with(&path, &Request::Send { path: file_path }, Some(&open))?;
-                println!("{} is on its way.", file.display());
+                match fernsicht_host_agent::control::send_path(&path, &file)? {
+                    1 => println!("{} is on its way.", file.display()),
+                    n => println!("{} is on its way: {n} files.", file.display()),
+                }
             }
         }
         Command::Disconnect => {

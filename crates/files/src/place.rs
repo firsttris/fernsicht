@@ -7,7 +7,7 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use fernsicht_core::desktop::DesktopUser;
-use fernsicht_proto::MAX_FILE_NAME;
+use fernsicht_proto::{MAX_FILE_NAME, MAX_FILE_PATH};
 
 /// Room for " (999)" and the name of the unfinished file.
 const NAME_ROOM: usize = 32;
@@ -20,14 +20,49 @@ fn turns_text(c: char) -> bool {
 /// `name` as a file name here: its last part only (no path gets in), no
 /// control characters, not hidden, not too long.
 pub fn harmless(name: &str) -> String {
+    let plain = plain(name);
+    fitted(plain.trim_start_matches(|c: char| c == '.' || c.is_whitespace()))
+}
+
+/// `name` as a way from the download folder on, `Photos/2024/a.jpg`: only
+/// down, never out of it, each part made harmless. Parts within a folder
+/// that is not hidden may be (`project/.gitignore`). The parts that do not
+/// fit into [`MAX_FILE_PATH`] are left out, the file's name never.
+pub fn harmless_path(name: &str) -> String {
+    let mut parts = name
+        .split('/')
+        .filter(|p| !matches!(p.trim(), "" | "." | ".."));
+    let Some(first) = parts.next() else {
+        return harmless("");
+    };
+    let mut all = vec![harmless(first)];
+    all.extend(parts.map(|p| fitted(&plain(p))));
+    let file = all.pop().unwrap_or_default();
+    let mut path = String::new();
+    for folder in all {
+        if path.len() + folder.len() + file.len() + 2 > MAX_FILE_PATH {
+            break;
+        }
+        path += &folder;
+        path.push('/');
+    }
+    path + &file
+}
+
+/// The last part of `name`, on one line and in reading order.
+fn plain(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let plain: String = last
         .chars()
         .filter(|&c| !turns_text(c))
         .map(|c| if c.is_control() { '_' } else { c })
         .collect();
-    let plain = plain.trim().trim_start_matches('.').trim_start();
-    if plain.is_empty() {
+    plain.trim().to_owned()
+}
+
+/// `plain` where it is a name, and not too long.
+fn fitted(plain: &str) -> String {
+    if matches!(plain, "" | "." | "..") {
         return "Datei".into();
     }
     let (stem, ext) = split(plain);
@@ -146,13 +181,18 @@ pub struct Unfinished {
 impl Unfinished {
     pub fn create(dir: &Path, name: &str) -> io::Result<Self> {
         std::fs::create_dir_all(dir)?;
-        let name = harmless(name);
-        let (part, file) = first_free(dir, candidates(&format!(".{name}.part")))?;
+        let path = harmless_path(name);
+        let (folders, name) = path.rsplit_once('/').unwrap_or(("", &path));
+        let dir = folders
+            .split('/')
+            .filter(|f| !f.is_empty())
+            .try_fold(dir.to_owned(), |at, folder| down(at.join(folder)))?;
+        let (part, file) = first_free(&dir, candidates(&format!(".{name}.part")))?;
         Ok(Self {
             file,
             part,
-            dir: dir.to_owned(),
-            name,
+            name: name.to_owned(),
+            dir,
         })
     }
 
@@ -174,6 +214,19 @@ impl Drop for Unfinished {
     fn drop(&mut self) {
         // Gone already once it is finished.
         let _ = std::fs::remove_file(&self.part);
+    }
+}
+
+/// A folder within the download folder, made if it is not there. A link in
+/// its place would lead out of it: that is no folder here.
+fn down(folder: PathBuf) -> io::Result<PathBuf> {
+    match std::fs::create_dir(&folder) {
+        Ok(()) => Ok(folder),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let there = std::fs::symlink_metadata(&folder)?;
+            there.is_dir().then_some(folder).ok_or(e)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -218,6 +271,7 @@ mod tests {
             ("/", "Datei"),
             ("..", "Datei"),
             (".bashrc", "bashrc"),
+            (". .bashrc", "bashrc"),
             ("a\nb\0.txt", "a_b_.txt"),
             ("bild\u{202e}gpj.exe", "bildgpj.exe"),
             ("  ", "Datei"),
@@ -228,7 +282,54 @@ mod tests {
         assert!(long.ends_with("ü.tar") && long.len() <= MAX_FILE_NAME - NAME_ROOM + 1);
     }
 
+    #[test]
+    fn a_way_there_only_leads_down() {
+        for (name, want) in [
+            ("a.txt", "a.txt"),
+            ("Photos/2024/a.jpg", "Photos/2024/a.jpg"),
+            ("project/.gitignore", "project/.gitignore"),
+            (".ssh/authorized_keys", "ssh/authorized_keys"),
+            ("../../etc/passwd", "etc/passwd"),
+            ("/etc//./cron.d/x", "etc/cron.d/x"),
+            ("a/.. /b", "a/b"),
+            ("a/x\\..", "a/Datei"),
+            ("..", "Datei"),
+        ] {
+            assert_eq!(harmless_path(name), want, "{name:?}");
+        }
+        let deep = harmless_path(&format!("{}a.txt", "folder/".repeat(300)));
+        assert!(deep.len() <= MAX_FILE_PATH && deep.ends_with("folder/a.txt"));
+    }
+
+    #[test]
+    fn a_folder_arrives_as_one() {
+        let d = dir("folder");
+        let write = |name: &str| {
+            let f = Unfinished::create(&d, name)?;
+            f.write(b"x", 0)?;
+            f.finish()
+        };
+        assert_eq!(write("p/q/a.txt").unwrap(), d.join("p/q/a.txt"));
+        assert_eq!(write("p/b.txt").unwrap(), d.join("p/b.txt"));
+        assert_eq!(write("p/b.txt").unwrap(), d.join("p/b (1).txt"));
+        // Neither through a link nor over a file.
+        std::os::unix::fs::symlink("/tmp", d.join("p/out")).unwrap();
+        assert!(write("p/out/a.txt").is_err());
+        assert!(write("p/b.txt/a.txt").is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     proptest! {
+        #[test]
+        fn no_path_leaves_the_folder(name in "[a./\\\\ \u{202e}]{0,40}|.{0,300}") {
+            let p = harmless_path(&name);
+            prop_assert!(p.len() <= MAX_FILE_PATH && !p.starts_with(['/', '.']));
+            for part in p.split('/') {
+                prop_assert!(!matches!(part, "" | "." | ".."), "{p:?}");
+                prop_assert!(!part.contains(['\0', '\\']));
+            }
+        }
+
         #[test]
         fn no_name_leaves_the_folder(name in ".{0,300}") {
             let n = harmless(&name);

@@ -3,6 +3,7 @@
 import { type DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type Clip, readClip, writeClip } from "../lib/clipboard";
+import { type Outgoing, dropped, outgoing } from "../lib/drop";
 import type { LiveSession } from "../lib/host";
 import {
   type SendEnd,
@@ -78,13 +79,16 @@ export async function sendClipboard(share: (clip: Clip) => Promise<void>) {
 export type FileState =
   | { step: "sending" | "receiving"; progress: TransferProgress }
   | { step: "sent" | "received"; name: string }
-  | { step: "failed"; name: string; why: Exclude<SendEnd, "done"> };
+  | { step: "failed"; name: string; why: Failure };
+
+type Failure = Exclude<SendEnd, "done"> | "unreadable";
 
 const WHY = {
   refused: "Der Host nimmt von diesem Browser keine Dateien an.",
   failed: "Der Host konnte sie nicht speichern.",
   closed: "Die Verbindung war weg.",
-} as const satisfies Record<Exclude<SendEnd, "done">, Text>;
+  unreadable: "Der Browser kann das nicht lesen.",
+} as const satisfies Record<Failure, Text>;
 
 /** What the page says about a file. */
 export function fileText(f: FileState): string {
@@ -99,6 +103,7 @@ export function fileText(f: FileState): string {
     );
   }
   if (f.step === "failed") {
+    if (!f.name) return t(WHY[f.why]);
     return `${t("„{name}“ kam nicht an.", { name: f.name })} ${t(WHY[f.why])}`;
   }
   return t(
@@ -128,7 +133,8 @@ export function useFiles(session: LiveSession) {
     lane.current = createLane(
       session.files,
       ({ name, data }) => {
-        save(name, data);
+        // A folder's file: a download has no folders.
+        save(name.replaceAll("/", " - "), data);
         setFile({ step: "received", name });
       },
       (progress) => progress && setFile({ step: "receiving", progress }),
@@ -144,16 +150,22 @@ export function useFiles(session: LiveSession) {
     const timer = setTimeout(() => setFile(undefined), SHOWN_MS);
     return () => clearTimeout(timer);
   }, [file]);
-  const send = useCallback((files: Iterable<File>) => {
-    for (const f of files) {
-      const onProgress = (progress: TransferProgress) => setFile({ step: "sending", progress });
-      void lane.current?.send("file", f.name, f, onProgress).then((end) => {
-        setFile(
-          end === "done"
-            ? { step: "sent", name: f.name }
-            : { step: "failed", name: f.name, why: end },
-        );
-      });
+  const send = useCallback(async (files: Iterable<Outgoing> | AsyncIterable<Outgoing>) => {
+    const onProgress = (progress: TransferProgress) => setFile({ step: "sending", progress });
+    try {
+      for await (const { name, open } of files) {
+        const data = await open().catch(() => null);
+        if (!lane.current) return;
+        const end = data
+          ? await lane.current.send("file", name, data, onProgress)
+          : ("unreadable" as const);
+        setFile(end === "done" ? { step: "sent", name } : { step: "failed", name, why: end });
+        // The others would fare no better.
+        if (end === "refused" || end === "closed") return;
+      }
+    } catch {
+      // The rest of the folder cannot be read.
+      setFile({ step: "failed", name: "", why: "unreadable" });
     }
   }, []);
   // Dropped on the page: to the host, instead of opening here.
@@ -162,7 +174,7 @@ export function useFiles(session: LiveSession) {
       onDragOver: (e: DragEvent) => e.preventDefault(),
       onDrop: (e: DragEvent) => {
         e.preventDefault();
-        send(e.dataTransfer.files);
+        void send(dropped(e.dataTransfer));
       },
     }),
     [send],
@@ -171,10 +183,10 @@ export function useFiles(session: LiveSession) {
 }
 
 /** Asks for files and hands them over. */
-export function pickFiles(send: (files: Iterable<File>) => void) {
+export function pickFiles(send: (files: Iterable<Outgoing>) => Promise<void>) {
   const input = document.createElement("input");
   input.type = "file";
   input.multiple = true;
-  input.addEventListener("change", () => send(input.files ?? []));
+  input.addEventListener("change", () => void send(outgoing(input.files ?? [])));
   input.click();
 }

@@ -93,8 +93,8 @@ const ENGLISH = {
   "Verbindung zu „{name}“ unterbrochen.": "Connection to “{name}” lost.",
   "Die App versucht zwei Minuten lang, sie wiederherzustellen.":
     "The app tries for two minutes to get it back.",
-  "Dateien auf dieses oder das andere Fenster ziehen: Sie gehen in den Download-Ordner von „{name}“.":
-    "Drag files onto this window or the other: they go to the download folder of “{name}”.",
+  "Dateien und Ordner auf dieses oder das andere Fenster ziehen: Sie gehen in den Download-Ordner von „{name}“.":
+    "Drag files and folders onto this window or the other: they go to the download folder of “{name}”.",
   "„{name}“ wird gesendet": "Sending “{name}”",
   "„{name}“ liegt auf „{host}“ im Download-Ordner.":
     "“{name}” is in the download folder of “{host}”.",
@@ -103,8 +103,7 @@ const ENGLISH = {
     "“{name}” from “{host}” is in the download folder here.",
   "„{name}“ ist nicht angekommen.": "“{name}” did not arrive.",
   "„{name}“ wurde nicht gesendet.": "“{name}” was not sent.",
-  "Das ist keine lesbare Datei. Ordner bitte vorher packen.":
-    "This is not a readable file. Pack folders first.",
+  "Das ist nicht lesbar oder leer.": "This cannot be read, or is empty.",
   "Die Datei wurde währenddessen kürzer.": "The file got shorter meanwhile.",
   "Der Host nimmt von diesem Gerät keine Dateien an.": "The host takes no files from this device.",
   "Der Host konnte sie nicht speichern. Ist dort jemand angemeldet und Platz frei?":

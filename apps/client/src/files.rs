@@ -35,7 +35,7 @@ pub struct FileProgress {
 pub enum FileStep {
     Moving,
     Done,
-    /// Not a file (a folder), or not readable.
+    /// Not a file, not readable, or a folder without files.
     Unreadable,
     /// It changed while it was sent.
     Changed,
@@ -79,11 +79,12 @@ impl std::fmt::Debug for FileShare {
 }
 
 impl FileShare {
-    /// Sends the file at `path` to the host, after those before it.
+    /// Sends the file at `path`, or the folder's, to the host, after those
+    /// before it.
     pub fn send(&self, path: PathBuf) {
         let outbox = self.outbox.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(o) = &*outbox {
-            o.add(path, None);
+            o.add(path);
             return;
         }
         drop(outbox);

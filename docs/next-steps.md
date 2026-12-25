@@ -40,10 +40,8 @@ From the [performance](performance.md) page, in its recommended order:
 
 ## 4. Features
 
-- **Whole folders** by drag and drop.
-- **Rumble in the web viewer**, more than four controllers, and the DualSense's adaptive triggers
+- **More than four controllers**, and the DualSense's adaptive triggers
   and lightbar (gyro and touchpad work).
-- **The microphone in the web viewer** (the app has it).
 - **PipeWire portal capture** as a second capture backend: no root needed, works where KMS cannot
   (e.g. some multi-GPU setups), at the cost of a portal dialog and a little latency.
 - **A privileged helper for capture only**, so the host service no longer needs to run fully as root.

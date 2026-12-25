@@ -3,7 +3,7 @@
 //! control the desktop anyway. The control socket hands in files for it.
 
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -48,31 +48,57 @@ fn note(way: &str, p: &Progress) {
 pub(crate) const NOBODY: &str = "no device is connected";
 pub(crate) const NOT_OPEN: &str = "the open file must come with the request";
 pub(crate) const NOT_WHOLE: &str = "the file's whole path is needed";
+/// Those before it have to go first ([`crate::control::send_path`] waits).
+pub(crate) const LATER: &str = "too many files are waiting";
+
+/// Files that may wait for their turn: each is held open.
+const WAITING: usize = 64;
 
 /// Where files for the connected device are handed in: the running
 /// session's sender.
 #[derive(Default)]
 pub struct Outgoing(Mutex<Option<(u32, Way)>>);
 
+/// A file on its way: where its owner opened it, and its name there.
+pub(crate) struct Open {
+    pub(crate) path: PathBuf,
+    pub(crate) name: String,
+    pub(crate) file: File,
+}
+
 /// The way to the connected device.
 enum Way {
     Client(Outbox),
     /// A web session's thread that reads them.
-    Browser(Sender<(PathBuf, File)>),
+    Browser(Sender<Open>),
 }
 
 impl Outgoing {
     /// Sends `file`, which its owner opened at `path`, after those before
-    /// it.
-    pub(crate) fn send(&self, path: PathBuf, file: Option<File>) -> Result<(), &'static str> {
+    /// it; it arrives as `name`, or as it is called here.
+    pub(crate) fn send(
+        &self,
+        path: PathBuf,
+        name: Option<String>,
+        file: Option<File>,
+    ) -> Result<(), &'static str> {
         if !path.is_absolute() {
             return Err(NOT_WHOLE);
         }
         let file = file.ok_or(NOT_OPEN)?;
         let session = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        match session.as_ref().ok_or(NOBODY)? {
-            (_, Way::Client(outbox)) => outbox.add(path, Some(file)),
-            (_, Way::Browser(tx)) => tx.send((path, file)).map_err(|_| NOBODY)?,
+        let (_, way) = session.as_ref().ok_or(NOBODY)?;
+        let waiting = match way {
+            Way::Client(outbox) => outbox.waiting(),
+            Way::Browser(tx) => tx.len(),
+        };
+        if waiting >= WAITING {
+            return Err(LATER);
+        }
+        let name = name.unwrap_or_else(|| last_name(&path));
+        match way {
+            Way::Client(outbox) => outbox.add_open(path, name, file),
+            Way::Browser(tx) => (tx.send(Open { path, name, file })).map_err(|_| NOBODY)?,
         }
         Ok(())
     }
@@ -94,11 +120,7 @@ impl Outgoing {
     }
 
     /// The same for a browser, whose session reads the files itself.
-    pub(crate) fn connect_web(
-        self: &Arc<Self>,
-        session_id: u32,
-        to: Sender<(PathBuf, File)>,
-    ) -> Connected {
+    pub(crate) fn connect_web(self: &Arc<Self>, session_id: u32, to: Sender<Open>) -> Connected {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((session_id, Way::Browser(to)));
         Connected(self.clone(), session_id)
@@ -110,6 +132,11 @@ impl Outgoing {
             outbox.heard(ack);
         }
     }
+}
+
+fn last_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 /// [`room`] of the running session.

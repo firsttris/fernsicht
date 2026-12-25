@@ -4,7 +4,7 @@ import { type RefObject, useEffect, useRef } from "react";
 
 import { type Clip, createKeyGate, isPasteKey, pasted } from "../lib/clipboard";
 import { NO_PADS, padStep } from "../lib/gamepad";
-import type { FromBrowser, LiveSession } from "../lib/host";
+import { type FromBrowser, type LiveSession, parseToBrowser } from "../lib/host";
 import {
   NO_WHEEL_REST,
   buttonStep,
@@ -14,8 +14,18 @@ import {
   wheelStep,
 } from "../lib/input";
 import { inTextField, keyStep, keysGoToHost } from "../lib/keys";
+import { playRumble } from "../lib/rumble";
 import { writesText } from "../lib/textkeys";
 import { type TouchMode, type Zoom, createTouchController } from "../lib/touch";
+
+function connectedPads(): (Gamepad | null)[] {
+  try {
+    return navigator.getGamepads?.() ?? [];
+  } catch {
+    // Not allowed here.
+    return [];
+  }
+}
 
 /** Gamepads: polled once per frame (the API has no events for changes).
  * Some browsers keep them from plain-http pages; then there are none. */
@@ -24,19 +34,21 @@ export function useGamepads(session: LiveSession) {
     let state = NO_PADS;
     let frame = 0;
     const poll = () => {
-      let pads: (Gamepad | null)[] = [];
-      try {
-        pads = navigator.getGamepads?.() ?? [];
-      } catch {
-        // Not allowed here.
-      }
-      const step = padStep(state, pads);
+      const step = padStep(state, connectedPads());
       state = step.pads;
       for (const msg of step.messages) session.send(msg);
       frame = requestAnimationFrame(poll);
     };
     frame = requestAnimationFrame(poll);
-    return () => cancelAnimationFrame(frame);
+    const onMessage = (e: MessageEvent) => {
+      const m = parseToBrowser(e.data);
+      if (m?.type === "rumble") playRumble(m, connectedPads());
+    };
+    session.channel.addEventListener("message", onMessage);
+    return () => {
+      cancelAnimationFrame(frame);
+      session.channel.removeEventListener("message", onMessage);
+    };
   }, [session]);
 }
 

@@ -11,7 +11,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 
 pub use files::{
     FILE_CHUNK, FileAck, FileCancel, FileChunk, FileOffer, FileState, Gap, MAX_FILE_LEN,
-    MAX_FILE_NAME, MAX_GAPS,
+    MAX_FILE_NAME, MAX_FILE_PATH, MAX_GAPS,
 };
 use thiserror::Error;
 use wire::{Reader, Writer};

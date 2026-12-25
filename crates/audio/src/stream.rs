@@ -69,13 +69,13 @@ pub struct AudioSummary {
 
 /// How long to wait before an output that failed is opened again; twice as
 /// long after each try, up to [`REOPEN_AT_MOST`].
-const REOPEN_AFTER: Duration = Duration::from_millis(500);
+pub(crate) const REOPEN_AFTER: Duration = Duration::from_millis(500);
 const REOPEN_AT_MOST: Duration = Duration::from_secs(8);
 
 /// Opens the output again, however long that takes; meanwhile the packets
 /// go nowhere, so that the network thread never waits on us. `None` when
 /// it hung up.
-fn reopen<T, P>(
+pub(crate) fn reopen<T, P>(
     rx: &Receiver<P>,
     first: Duration,
     mut open: impl FnMut() -> Option<T>,

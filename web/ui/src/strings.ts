@@ -25,6 +25,7 @@ const ENGLISH = {
   "Bildschirm wählen": "Choose screen",
   "Bildschirm {n}": "Screen {n}",
   Stummschalten: "Mute",
+  Mikrofon: "Microphone",
   Vollbild: "Fullscreen",
   "Zwischenablage senden": "Send clipboard",
   "Dateien senden": "Send files",

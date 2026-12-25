@@ -132,6 +132,8 @@ pub(crate) struct Connected {
     pub fps: u16,
     /// This browser may only watch.
     pub view_only: bool,
+    /// The host takes this browser's microphone.
+    pub microphone: bool,
 }
 
 /// Any request turned away.
@@ -342,6 +344,7 @@ fn connect(
                 height: a.params.height,
                 fps: a.params.fps,
                 view_only: a.params.view_only,
+                microphone: a.microphone,
             },
         ),
         Ok(Err(e)) => refused(e),

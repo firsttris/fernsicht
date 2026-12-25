@@ -22,6 +22,7 @@ import { useVisiblePart } from "../lib/viewport";
 import { useWhileLive } from "../lib/while-live";
 import { t } from "../strings";
 import { isOver, useConnectionPhase } from "./connection-phase";
+import { useMicrophone } from "./microphone";
 import { RemoteScreen } from "./remote-screen";
 import { SessionOver } from "./session-over";
 import { fileText, pickFiles, sendClipboard, useFiles, useSharedClipboard } from "./shared";
@@ -58,6 +59,8 @@ export function LiveSessionPage({
   const visible = useVisiblePart();
   const share = useSharedClipboard(session);
   const files = useFiles(session);
+  const microphone = useMicrophone(session);
+  const notice = microphone.problem ?? (files.file && fileText(files.file));
 
   // The overlay, once per second; the host's share comes on the channel.
   useEffect(() => {
@@ -123,6 +126,8 @@ export function LiveSessionPage({
       viewOnly={session.viewOnly}
       onModeChange={onModeChange}
       onMuteChange={setMuted}
+      microphone={microphone.on}
+      onMicrophoneChange={microphone.toggle}
       fullscreen={fullscreen}
       // No button where pages cannot go full screen (the iPhone).
       onFullscreenChange={document.fullscreenEnabled ? setFullscreen : undefined}
@@ -158,12 +163,12 @@ export function LiveSessionPage({
         share={share}
       />
       <TextInput session={session} input={keyboard} />
-      {files.file && (
+      {notice && (
         <div
           role="status"
-          className="pointer-events-none absolute inset-x-0 bottom-6 mx-auto w-fit max-w-[90%] truncate rounded-md bg-background/90 px-4 py-2 text-sm shadow-lg"
+          className="pointer-events-none absolute inset-x-0 bottom-16 mx-auto w-fit max-w-[90%] truncate rounded-md bg-background/90 px-4 py-2 text-sm shadow-lg"
         >
-          {fileText(files.file)}
+          {notice}
         </div>
       )}
       {(phase === "connecting" || phase === "interrupted") && (
