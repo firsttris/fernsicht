@@ -85,6 +85,18 @@ impl FecConfig {
     }
 }
 
+/// What the recovery shards add to frames of a stream of `kbps` at `fps`
+/// while `loss` is expected: a share of the stream's own bytes.
+pub fn overhead(kbps: u32, fps: u32, loss: f32) -> f64 {
+    let cfg = FecConfig {
+        loss,
+        ..FecConfig::default()
+    };
+    let bytes = kbps as usize * 125 / fps.max(1) as usize;
+    let data = bytes.div_ceil(cfg.shard_size).clamp(1, MAX_DATA_PER_GROUP);
+    cfg.recovery_for(data) as f64 / data as f64
+}
+
 /// Probability that more than `recovery` of `data + recovery` shards are
 /// lost when each is lost independently with probability `p`.
 pub fn group_failure(data: usize, recovery: usize, p: f64) -> f64 {
@@ -394,6 +406,14 @@ mod tests {
             capture_ready_delta_us: 100,
             encoded_delta_us: 3_000,
         }
+    }
+
+    #[test]
+    fn overhead_grows_with_the_loss() {
+        let clean = overhead(20_000, 60, LossEstimator::FLOOR);
+        assert!((0.1..0.3).contains(&clean), "{clean}");
+        assert!(overhead(20_000, 60, 0.1) > clean + 0.1);
+        assert!(overhead(0, 0, 0.0) > 0.0, "nonsense is harmless");
     }
 
     #[test]

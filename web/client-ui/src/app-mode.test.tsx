@@ -264,7 +264,7 @@ describe("Desktop-App", () => {
           settings: {
             width: 0,
             height: 0,
-            fps: 60,
+            fps: 0,
             bitrateMbit: 0,
             codec: "auto",
             smooth: false,

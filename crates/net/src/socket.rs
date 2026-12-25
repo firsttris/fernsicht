@@ -11,6 +11,7 @@
 use std::io::{self, IoSlice};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::os::fd::AsRawFd;
+use std::time::Duration;
 
 use fernsicht_proto::MAX_DATAGRAM;
 use socket2::{Domain, Protocol, Socket, Type};
@@ -258,6 +259,34 @@ impl Received {
 /// Receives into `buf`: one datagram, or with [`enable_gro`] a run of them
 /// of one size (the last may be shorter). `buf` should hold 64 KiB.
 pub fn recv_segments(socket: &UdpSocket, buf: &mut [u8]) -> io::Result<Received> {
+    recv_flags(socket, buf, 0)
+}
+
+/// [`recv_segments`], but waits `wait` at most (`WouldBlock` then), to the
+/// microsecond: a socket's read timeout is counted in the kernel's ticks and
+/// rounded up (`sock_set_timeout`: 2 ms are up to 8 at 250 Hz).
+pub fn recv_within(socket: &UdpSocket, buf: &mut [u8], wait: Duration) -> io::Result<Received> {
+    // Under load the next run is there already: one call, as before.
+    match recv_flags(socket, buf, libc::MSG_DONTWAIT) {
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+        got => return got,
+    }
+    let mut fd = libc::pollfd {
+        fd: socket.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let time = libc::timespec {
+        tv_sec: wait.as_secs() as _,
+        tv_nsec: wait.subsec_nanos() as _,
+    };
+    // SAFETY: one pollfd and a timespec, both alive for the call. What it
+    // returns does not matter: the read tells (an error, too).
+    unsafe { libc::ppoll(&mut fd, 1, &time, std::ptr::null()) };
+    recv_flags(socket, buf, libc::MSG_DONTWAIT)
+}
+
+fn recv_flags(socket: &UdpSocket, buf: &mut [u8], flags: libc::c_int) -> io::Result<Received> {
     #[repr(C, align(8))]
     struct Control([u8; 64]);
     let mut control = Control([0; 64]);
@@ -273,7 +302,7 @@ pub fn recv_segments(socket: &UdpSocket, buf: &mut [u8]) -> io::Result<Received>
         msg.msg_iovlen = 1;
         msg.msg_control = control.0.as_mut_ptr().cast();
         msg.msg_controllen = control.0.len() as _;
-        let n = libc::recvmsg(socket.as_raw_fd(), &mut msg, 0);
+        let n = libc::recvmsg(socket.as_raw_fd(), &mut msg, flags);
         if n < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -640,5 +669,21 @@ mod tests {
         let mut buf = [0u8; 8];
         let (n, from) = b.recv_from(&mut buf).unwrap();
         assert_eq!((&buf[..n], from), (&b"hi"[..], a.local_addr().unwrap()));
+    }
+
+    #[test]
+    fn a_wait_ends_on_time_and_at_once_with_a_datagram() {
+        let a = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let b = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut buf = [0; 64];
+        let began = std::time::Instant::now();
+        let wait = Duration::from_millis(5);
+        let e = recv_within(&b, &mut buf, wait).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+        assert!(began.elapsed() >= wait);
+        a.send_to(b"hello", b.local_addr().unwrap()).unwrap();
+        let got = recv_within(&b, &mut buf, Duration::from_secs(10)).unwrap();
+        assert_eq!((got.len, got.size), (5, 5));
+        assert!(began.elapsed() < Duration::from_secs(5));
     }
 }

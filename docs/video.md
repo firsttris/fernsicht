@@ -46,12 +46,20 @@ the capture goes back to the monitor before.
 
 The session's **frame rate** is what the client asked for, but at most the monitor's refresh rate:
 a client asking for 144 fps from a 60 Hz monitor gets 60, and the encoder sizes each frame for 60.
+Unless the user chose one, the client asks for its own monitor's.
+
+**Without a vblank** to wait for (NVIDIA's driver offers none here), the host looks twice a
+millisecond for the flip itself: around the time a frame is due, and all the time while the screen is
+still. The plane names its new buffer as soon as the compositor has handed it over, so the host
+waits (8 ms at most) for the buffer's write fence before it reads it. An X11 desktop that never
+flips is taken by a timer.
 
 A **still screen** is not encoded at every refresh. Compositors draw into two or three buffers and
 flip between them; the same framebuffer as before means nothing new. Once a buffer has been seen to
 come back after others (some X11 desktops draw into the shown buffer and never flip: there every
 frame counts), frames keep coming for half a second after the last change, so the picture settles,
-then one a second. A change or a keyframe request goes out at once. The pointer is its own plane
+then one a second. The first change is taken at the vblank it appears at, not at the next turn of the
+session's frame rate. The pointer is its own plane
 and keeps moving meanwhile.
 
 A **test pattern** (a moving bar and a circling pointer) replaces the screen where there is no
@@ -70,6 +78,9 @@ display or no root, e.g. in CI.
     range with the stream's matrix and scales to the stream size. Imports are cached for the last four buffers, keyed by the buffer's inode and
     layout (as on the NVIDIA path). Measured on the RX 7800 XT: import, conversion and encode of a
     1080p frame in about 2 ms.
+
+    At constant bitrate the driver pads a frame that needs less with filler data. The host takes it
+    off again (filler NAL units, AV1's padding OBUs), so a small change stays a small frame.
 
 === "NVIDIA (NVENC)"
 

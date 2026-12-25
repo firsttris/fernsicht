@@ -14,7 +14,7 @@ use fernsicht_files::inbox::{Inbox, refuse};
 use fernsicht_net::keyframe::Asks;
 use fernsicht_net::socket::Received;
 use fernsicht_net::{
-    ClockSync, DeliveryRate, LossSim, QueueDelay, Reassembler, ReceiverStats, keyframe,
+    Arrival, ClockSync, DeliveryRate, LossSim, QueueDelay, Reassembler, ReceiverStats, keyframe,
 };
 use fernsicht_proto::{
     Bye, ClockPing, Codec, Feedback, Handshake, Hello, HelloAck, InputHeader, KeyframeRequest,
@@ -26,7 +26,7 @@ use fernsicht_secure::session::{Initiator, Transport};
 
 use crate::audio::AudioPacket;
 use crate::config::{ClientConfig, CodecChoice, offered_codecs};
-use crate::congestion::{NACK_QUIET_US, nack_in_time, nacks, queue_sample};
+use crate::congestion::{NACK_QUIET_US, nack_hold, nacks, queue_sample};
 use crate::cursor::CursorTracker;
 use crate::failure::{Failure, FailureCode};
 use crate::files::FileLink;
@@ -275,7 +275,7 @@ pub(crate) fn start(cfg: &ClientConfig, take_over: bool) -> anyhow::Result<Net> 
     let hello = Hello {
         width: cfg.width,
         height: cfg.height,
-        fps: cfg.fps,
+        fps: if cfg.fps == 0 { USUAL_FPS } else { cfg.fps },
         bitrate_kbps: cfg.bitrate_kbps,
         codecs,
         refresh: cfg.refresh,
@@ -367,6 +367,8 @@ fn send_due(
     if let Some((session_id, _)) = net.session {
         send_input(cfg, socket, net, session_id);
         send_nacks(socket, net, session_id);
+        // A retransmission that did not come holds nothing up any longer.
+        deliver(pipe, net, now_us());
         ask_keyframe(socket, pipe, net, session_id);
     }
     ping(cfg, socket, net);
@@ -409,17 +411,15 @@ fn send_input(cfg: &ClientConfig, socket: &UdpSocket, net: &mut Net, session_id:
 }
 
 /// Asks again for the shards of frames FEC cannot complete, where the
-/// answer comes in time: the round trip and the wait for the frame's last
-/// packets fit in a frame interval (a LAN; further away a keyframe or the
-/// refresh heals the loss as before).
+/// answer comes in time ([`nack_hold`]).
 fn send_nacks(socket: &UdpSocket, net: &mut Net, session_id: u32) {
-    if !nack_in_time(net.clock.rtt_us(), net.frame_interval) {
+    let Some(hold) = nack_hold(net.clock.rtt_us(), net.frame_interval, net.refresh) else {
         return;
-    }
+    };
     let crypto = net.crypto.as_deref().map(|t| (t, session_id));
     let out = &mut net.out;
     net.reassembler
-        .for_each_missing(now_us(), NACK_QUIET_US, |frame_id, shards| {
+        .for_each_missing(now_us(), NACK_QUIET_US, hold, |frame_id, shards| {
             for nack in nacks(session_id, frame_id, shards) {
                 let n = nack.encode(out);
                 send_packet(socket, crypto, &out[..n]);
@@ -523,10 +523,16 @@ fn send_feedback(
     net.last_feedback = Instant::now();
 }
 
+/// The frame rate asked for when nobody chose one and no monitor is known.
+const USUAL_FPS: u16 = 60;
+
+/// How long a read waits: the network thread also sends.
+const RECV_WAIT: Duration = Duration::from_millis(2);
+
 /// The next datagrams (a run of one size with GRO): their length and the
 /// size of each; `None` when the wait ran out or the host is not up yet.
 fn receive(socket: &UdpSocket, rx: &mut [u8]) -> anyhow::Result<Option<Received>> {
-    match fernsicht_net::socket::recv_segments(socket, rx) {
+    match fernsicht_net::socket::recv_within(socket, rx, RECV_WAIT) {
         Ok(n) => Ok(Some(n)),
         Err(e)
             if matches!(
@@ -849,11 +855,24 @@ fn on_video(
         return;
     }
     net.rates.bytes += datagram_len as u64;
-    let Some(done) = net.reassembler.push(h, payload, now) else {
-        return;
-    };
-    let (header, arrival) = (done.header, done.arrival);
-    let completed_us = arrival.completed_us;
+    if let Some(done) = net.reassembler.push(h, payload, now) {
+        let done = (done.header, done.arrival);
+        on_frame(pipe, net, done, now);
+    }
+    deliver(pipe, net, now);
+}
+
+/// Hands on the frames that waited for a retransmission and are ready.
+fn deliver(pipe: &Pipe<'_>, net: &mut Net, now: u64) {
+    while let Some(done) = net.reassembler.next_ready(now) {
+        let done = (done.header, done.arrival);
+        on_frame(pipe, net, done, now);
+    }
+}
+
+/// A frame that can be decoded: to the decoder.
+fn on_frame(pipe: &Pipe<'_>, net: &mut Net, done: (VideoHeader, Arrival), now: u64) {
+    let (header, arrival) = done;
     net.rates.frames += 1;
     if !arrival.retransmitted {
         net.queue_delay
@@ -877,7 +896,8 @@ fn on_video(
         let _ = pipe.free_tx.send(rf);
         return;
     }
-    rf.completed_us = completed_us;
+    // With the wait for a retransmission: it is the network's.
+    rf.completed_us = now;
     rf.offset_us = net.clock.offset_at(now);
     if let Err(TrySendError::Full(rf) | TrySendError::Disconnected(rf)) =
         pipe.decode_tx.try_send(rf)

@@ -38,7 +38,7 @@ const SIZES = [
 ] as const;
 type SizeKey = (typeof SIZES)[number]["value"];
 
-const FPS = ["30", "60", "120", "144"] as const;
+const FPS = ["0", "30", "60", "120", "144"] as const;
 const BITRATES = [
   { value: "0" },
   { value: "10", label: "10" },
@@ -129,14 +129,19 @@ function PictureSettings() {
         </Setting>
         <Setting
           title={t("Bildrate")}
-          hint={t("Höher fühlt sich direkter an und braucht mehr Bitrate.")}
+          hint={t(
+            "Höher fühlt sich direkter an und braucht mehr Bitrate. „Automatisch“ nimmt, was dein Bildschirm zeigt, höchstens so viel wie der des Hosts.",
+          )}
         >
           <Segmented<(typeof FPS)[number]>
             className="flex-wrap"
             label={t("Bildrate")}
-            value={(FPS.find((f) => Number(f) === s.fps) ?? "60") as (typeof FPS)[number]}
+            value={(FPS.find((f) => Number(f) === s.fps) ?? "0") as (typeof FPS)[number]}
             onChange={(v) => update({ ...s, fps: Number(v) })}
-            options={FPS.map((f) => ({ value: f, label: `${f} fps` }))}
+            options={FPS.map((f) => ({
+              value: f,
+              label: f === "0" ? t("Automatisch") : `${f} fps`,
+            }))}
           />
         </Setting>
         <Setting

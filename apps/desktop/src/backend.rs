@@ -56,7 +56,7 @@ pub struct StreamSettings {
     /// Stream size; 0 = the host's screen.
     pub width: u16,
     pub height: u16,
-    /// Frames per second; 0 = 60.
+    /// Frames per second; 0 = as many as this device's monitor shows.
     pub fps: u16,
     /// Mbit/s; 0 = the host's choice for the size.
     pub bitrate_mbit: u32,

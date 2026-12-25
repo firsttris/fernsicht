@@ -1,21 +1,24 @@
 //! How fast the path delivers (C3): the rate the host can pace at without
 //! filling a queue on the way.
 //!
-//! A frame that fits in the pacer's burst ([`BURST_BYTES`]) leaves the host
-//! back-to-back, at its NIC's rate; it arrives spread out by the slowest
-//! link on the way. Its bytes after the first packet over the time from
-//! the first to the last packet are that link's rate. A frame that arrives
-//! faster than [`MIN_SPAN_US`] says little (the kernel hands a GRO run
-//! over at once), and one with retransmissions nothing; both are left out.
+//! The first [`BURST_BYTES`] of a frame leave the host back-to-back, at its
+//! NIC's rate; they arrive spread out by the slowest link on the way. Their
+//! bytes after the first packet over the time from the first to the last of
+//! them are that link's rate; what comes after them the pacer spread. Fewer
+//! than [`MIN_PACKETS`] or a burst that arrives faster than [`MIN_SPAN_US`]
+//! say little (the kernel hands a GRO run over at once), and a frame with
+//! retransmissions nothing; these are left out.
 //! An interval reports the median of its frames, so that a frame a
 //! scheduler held up does not pull the rate down.
 //!
 //! [`BURST_BYTES`]: crate::pacer::BURST_BYTES
 
-use crate::pacer::BURST_BYTES;
-
 /// Frames that arrived within this, µs, are not measured.
 pub const MIN_SPAN_US: u64 = 250;
+
+/// Packets a burst needs to be measured: among fewer, one held up for a
+/// moment tells the rate.
+pub const MIN_PACKETS: usize = 16;
 
 /// Samples an interval keeps; at 240 fps a 100 ms interval brings 24, the
 /// first 32 stand for it.
@@ -47,18 +50,22 @@ pub struct Arrival {
     /// Client clock, µs: its first packet, the one that completed it.
     pub first_us: u64,
     pub completed_us: u64,
+    /// Of these, the packets that came within the pacer's burst, and when
+    /// the last of them did.
+    pub burst: (usize, u64),
     pub retransmitted: bool,
 }
 
 /// The rate a frame arrived at, kbit/s; `None` when it does not measure
 /// the path.
 pub fn sample(a: &Arrival) -> Option<u32> {
-    let span = a.completed_us.saturating_sub(a.first_us);
-    if a.retransmitted || a.packets < 2 || a.bytes > BURST_BYTES || span < MIN_SPAN_US {
+    let (packets, last_us) = a.burst;
+    let span = last_us.saturating_sub(a.first_us);
+    if a.retransmitted || packets < MIN_PACKETS || span < MIN_SPAN_US {
         return None;
     }
     // The first packet's bytes arrived before the span began.
-    let after_first = (a.bytes - a.bytes / a.packets) as u64;
+    let after_first = (a.bytes / a.packets * (packets - 1)) as u64;
     // bytes · 8 / µs = Mbit/s; · 1000 = kbit/s.
     u32::try_from(after_first * 8_000 / span).ok()
 }
@@ -96,6 +103,7 @@ mod tests {
             packets,
             first_us: 1_000_000,
             completed_us: 1_000_000 + span_us,
+            burst: (packets, 1_000_000 + span_us),
             retransmitted: false,
         }
     }
@@ -108,11 +116,20 @@ mod tests {
     }
 
     #[test]
+    fn a_large_frame_is_measured_by_its_burst() {
+        // 160 packets: the burst's 40 came 100 µs apart, the rest paced.
+        let a = Arrival {
+            burst: (40, 1_000_000 + 39 * 100),
+            ..frame(200_000, 160, 9_000)
+        };
+        assert_eq!(sample(&a), Some(100_000));
+    }
+
+    #[test]
     fn what_says_nothing_about_the_path_is_left_out() {
         assert_eq!(sample(&frame(50_000, 40, 100)), None, "one GRO run");
         assert_eq!(sample(&frame(1_200, 1, 900)), None, "one packet");
-        let paced = frame(BURST_BYTES + 1, 60, 5_000);
-        assert_eq!(sample(&paced), None, "the pacer spread it, not the path");
+        assert_eq!(sample(&frame(3_600, 3, 900)), None, "a few packets");
         let resent = Arrival {
             retransmitted: true,
             ..frame(50_000, 40, 3_900)

@@ -162,9 +162,10 @@ fn roundtrip_1080p60_quality_latency_and_framing() {
     ));
 
     assert!(min_psnr > 30.0, "quality too low: {min_psnr:.1} dB");
-    // CBR with a one-frame buffer: delta frames close to the target size.
+    // CBR with a one-frame buffer: a delta frame at the target size at
+    // most, less when the picture needs less (filler data is taken off).
     assert!(
-        (target * 0.3..target * 1.5).contains(&avg_delta),
+        avg_delta < target * 1.5,
         "average delta frame {avg_delta:.0} B, target {target:.0} B"
     );
     // Generous bounds: a 60 fps frame budget is 16.7 ms for the whole
@@ -209,6 +210,29 @@ fn keyframe_on_request_and_decoder_recovers() {
     assert!(psnr > 30.0, "{psnr:.1} dB after joining at the keyframe");
 }
 
+/// Constant bitrate pads what a still picture does not need; that must not
+/// go over the network.
+#[test]
+fn a_still_picture_costs_almost_nothing() {
+    let Some(node) = render_node() else { return };
+    let (w, h, fps, kbps) = (1920, 1080, 60, 20_000);
+    let mut enc = VaapiEncoder::new(&config(&node, w, h, fps, kbps)).unwrap();
+    let still = &frames(w, h, 1)[0];
+    let mut out = EncodedFrame::default();
+    let sizes: Vec<_> = (0..60)
+        .map(|_| {
+            enc.encode(still, &mut out).unwrap();
+            out.data.len()
+        })
+        .collect();
+    let target = (kbps * 1000 / 8 / fps) as usize;
+    let last = sizes[59];
+    summary(&format!(
+        "### VAAPI: still picture, frame 60: {last} bytes ({target} a frame at the bitrate)\n"
+    ));
+    assert!(last < target / 2, "{sizes:?}");
+}
+
 #[test]
 fn the_bitrate_changes_on_the_running_encoder() {
     let Some(node) = render_node() else { return };
@@ -243,8 +267,9 @@ fn the_bitrate_changes_on_the_running_encoder() {
     ));
     // The new codec context starts with a keyframe.
     assert_eq!(keyframes, [0, 60]);
+    let target = 5_000.0 * 1000.0 / 8.0 / f64::from(fps);
     assert!(
-        after < before * 0.5,
+        after < before && after < target * 1.5,
         "{before:.0} → {after:.0} bytes per frame"
     );
     let last = dec.last_frame_nv12().unwrap();

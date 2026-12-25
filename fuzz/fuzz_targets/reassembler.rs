@@ -20,6 +20,10 @@ fuzz_target!(|data: &[u8]| {
         {
             assert_eq!(f.data.len(), f.header.frame_len as usize);
         }
+        r.for_each_missing(now, 200, 1_000, |_, shards| assert!(!shards.is_empty()));
+        while let Some(f) = r.next_ready(now) {
+            assert_eq!(f.data.len(), f.header.frame_len as usize);
+        }
         let _ = r.take_interval();
     }
 });

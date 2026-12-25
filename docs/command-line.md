@@ -64,7 +64,7 @@ given).
 | Option | Default | |
 |---|---|---|
 | `--width`, `--height` | `0` | stream size; 0 = the host's screen size |
-| `--fps` | `60` | frame rate |
+| `--fps` | `0` | frame rate; `0`: as many as this device's monitor shows (60 with `--headless`), at most what the host's monitor shows |
 | `--bitrate` | `0` | kbit/s; 0 = chosen by the host for the size (20 Mbit/s for 1080p60, about 36 for 1440p60) |
 | `--codec` | `auto` | `auto` (the best this machine decodes in hardware and the host encodes: AV1, HEVC, else H.264), `h264`, `hevc`, `av1` |
 | `--smooth` | | after a loss the picture goes on and mends itself within half a second instead of waiting for a keyframe (NVIDIA hosts; others ignore it) |

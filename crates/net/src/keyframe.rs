@@ -61,6 +61,11 @@ impl RefChain {
         self.next = None;
     }
 
+    /// Whether the stream heals losses without a keyframe.
+    pub fn refreshes(&self) -> bool {
+        self.refresh
+    }
+
     pub fn needs_keyframe(&self) -> bool {
         self.next.is_none()
     }

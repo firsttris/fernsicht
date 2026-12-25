@@ -174,6 +174,7 @@ impl HostAgent {
             loss,
             rate: RateController::new(params.bitrate_kbps, Instant::now()),
             // The counter spans all sessions: this one starts from here.
+            encoder_set: Instant::now(),
             overflows_seen: HostStats::get(&self.stats.send_overflows),
             client_rtt: Duration::ZERO,
             threads,

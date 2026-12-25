@@ -70,6 +70,26 @@ pub struct Signals {
     pub delivery_kbps: u32,
 }
 
+/// What the encoder gets of `budget` kbit/s, when recovery shards make
+/// `share` of its bytes on top (`usual`: what they make on a clean path).
+///
+/// FEC grows with the loss. On a path with room that is fine; on a full one
+/// (`delivery_kbps`, 0: not measured) more recovery shards only add to the
+/// queue that loses the packets, so the picture makes room for them: at most
+/// for what they are above the usual, however wrong the measurement is.
+/// In steps of [`SHARE_STEP`]: a change may cost the encoder a keyframe.
+pub fn encoder_kbps(budget: u32, share: f64, usual: f64, delivery_kbps: u32) -> u32 {
+    let share = (share / SHARE_STEP).round() * SHARE_STEP;
+    let usual = (usual / SHARE_STEP).round() * SHARE_STEP;
+    let sent = f64::from(budget) * (1.0 + share);
+    if share <= usual || delivery_kbps == 0 || sent <= f64::from(delivery_kbps) * KNOWN_GOOD {
+        return budget;
+    }
+    (f64::from(budget) * (1.0 + usual) / (1.0 + share)) as u32
+}
+
+pub const SHARE_STEP: f64 = 0.1;
+
 #[derive(Debug, Clone)]
 pub struct RateController {
     ceiling: u32,
@@ -213,6 +233,20 @@ mod tests {
                 report(c, loss, 0, false, *t)
             })
             .collect()
+    }
+
+    #[test]
+    fn the_picture_makes_room_for_recovery_shards_on_a_full_path() {
+        // Usual overhead, room enough, or a path nobody measured: all of it.
+        assert_eq!(encoder_kbps(20_000, 0.12, 0.1, 21_000), 20_000);
+        assert_eq!(encoder_kbps(20_000, 0.4, 0.1, 100_000), 20_000);
+        assert_eq!(encoder_kbps(20_000, 0.4, 0.1, 0), 20_000);
+        // Full: picture and recovery together stay at what they were.
+        let kbps = encoder_kbps(20_000, 0.4, 0.1, 25_000);
+        assert_eq!(kbps, 15_714);
+        assert!((f64::from(kbps) * 1.4 - 22_000.0).abs() < 2.0);
+        // A share that wavers a little changes nothing.
+        assert_eq!(kbps, encoder_kbps(20_000, 0.37, 0.1, 25_000));
     }
 
     #[test]

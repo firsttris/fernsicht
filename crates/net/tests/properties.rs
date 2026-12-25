@@ -116,6 +116,59 @@ proptest! {
         }
     }
 
+    /// However packets are lost, reordered and asked for again: frames come
+    /// out once, in order and whole, and none stays behind its time.
+    #[test]
+    fn frames_come_out_in_order_whatever_is_asked_for_again(
+        lost in proptest::collection::vec(0.0f32..0.3, 12),
+        seed: u64,
+        comes_back in proptest::bool::ANY,
+    ) {
+        let mut rng = seed | 1;
+        let mut chance = move || {
+            // xorshift64
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            (rng >> 40) as f32 / (1u32 << 24) as f32
+        };
+        let cfg = FecConfig { shard_size: 100, redundancy: 0.0, ..FecConfig::default() };
+        let mut r = Reassembler::new();
+        let mut out: Vec<u32> = Vec::new();
+        let mut again: Vec<(u64, VideoHeader, Vec<u8>)> = Vec::new();
+        for (f, loss) in lost.iter().enumerate() {
+            let now = f as u64 * 16_000;
+            let sent = shards(cfg, meta(f as u32), &frame(1_500, f as u8));
+            let (due, later) = again.into_iter().partition(|(t, ..)| *t <= now);
+            again = later;
+            let due: Vec<_> = due;
+            for (h, p) in due.iter().map(|(_, h, p)| (h, p))
+                .chain(sent.iter().filter(|_| chance() >= *loss).map(|(h, p)| (h, p)))
+            {
+                out.extend(r.push(h, p, now).map(|f| f.header.frame_id));
+                while let Some(done) = r.next_ready(now) {
+                    let id = done.header.frame_id;
+                    prop_assert_eq!(done.data, &frame(1_500, id as u8)[..]);
+                    out.push(id);
+                }
+            }
+            r.for_each_missing(now + 2_000, 2_000, 20_000, |id, missing| {
+                if comes_back && id == f as u32 {
+                    again.extend(missing.iter().map(|m| {
+                        let (h, p) = &sent[usize::from(m.shard)];
+                        (now + 18_000, VideoHeader { retransmit: true, ..*h }, p.clone())
+                    }));
+                }
+            });
+        }
+        while let Some(done) = r.next_ready(u64::MAX) {
+            out.push(done.header.frame_id);
+        }
+        prop_assert!(out.windows(2).all(|w| w[0] < w[1]), "{:?}", out);
+        let s = r.totals();
+        prop_assert_eq!(s.frames_completed as usize, out.len());
+    }
+
     /// Arbitrary (validated) headers with arbitrary payloads never panic the
     /// reassembler and never produce a frame of the wrong length.
     #[test]

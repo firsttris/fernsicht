@@ -44,8 +44,8 @@ cards NVENC always runs on CUDA device 0: following onto the second one is
 not supported yet.
 
 The capture follows the monitor's refresh (vblank). If a vblank wait fails
-(the monitor switched off, a mode change), it paces by timer and tries the
-vblank again every second. Monitors plugged in or out show up in the
+(the monitor switched off, a mode change), it looks for the
+compositor's flips itself ([video](video.md#capture)) and tries the vblank again every second. Monitors plugged in or out show up in the
 client's monitor list within 2 s.
 
 This also works on the login screen and in Gaming Mode (gamescope), and it

@@ -3,22 +3,27 @@
 //! a queue, as LEDBAT (RFC 6817) does, and gives way well before the
 //! video's own bitrate control sees a queue (5 ms hold, 15 ms down:
 //! docs/protocol.md).
+//!
+//! The wait that counts is the shortest of the last [`HEARD_US`] (the
+//! RFC's `FILTER()`): a queue that stands delays every piece, while Wi-Fi's
+//! jitter and a picture passing through delay only some.
 
 /// Bytes per second: at the start, at least, at most.
 const START: f64 = 2e6;
 const LEAST: f64 = 64e3;
 const MOST: f64 = 60e6;
 
-/// Mean time in a queue below which it goes faster, above which slower.
-/// Wi-Fi alone moves it by a millisecond or two.
-const CALM_US: f64 = 3_000.0;
-const BUSY_US: f64 = 8_000.0;
+/// The queue below which it goes faster, above which slower.
+const CALM_US: i64 = 1_000;
+const BUSY_US: i64 = 3_000;
 /// Lost pieces, as a share of those sent, that mean congestion: Wi-Fi
 /// loses a few without any.
 const LOSS: f64 = 0.05;
 
-/// How often it decides.
+/// How often it decides, and on how much of what came before: the first
+/// pieces after a decision still tell of the pace before it.
 const EVERY_US: u64 = 25_000;
+const HEARD_US: u64 = 12_500;
 /// The path without a queue is the lowest of this long: clocks drift.
 const BASE_FOR_US: u64 = 10_000_000;
 
@@ -28,9 +33,10 @@ pub struct Pace {
     /// The lowest one-way time (with the clocks' offset) of the running
     /// period and of the one before, and when the running one began.
     base: (i64, i64, u64),
-    /// Since the last decision: queue times (sum, count), pieces sent and
-    /// lost, and when that was.
-    seen: (f64, u32),
+    /// The shortest queue time of the current half ([`HEARD_US`]), and
+    /// whether that is the one before the decision.
+    queue: (i64, bool),
+    /// Since the last decision: pieces sent and lost, and when that was.
     sent: u32,
     lost: u32,
     decided_us: u64,
@@ -41,7 +47,7 @@ impl Pace {
         Self {
             rate: START,
             base: (i64::MAX, i64::MAX, now_us),
-            seen: (0.0, 0),
+            queue: (i64::MAX, false),
             sent: 0,
             lost: 0,
             decided_us: now_us,
@@ -68,21 +74,25 @@ impl Pace {
         }
         self.base.0 = self.base.0.min(way_us);
         let queue = way_us - self.base.0.min(self.base.1);
-        self.seen = (self.seen.0 + queue as f64, self.seen.1 + 1);
+        let heard = now_us.saturating_sub(self.decided_us) >= EVERY_US - HEARD_US;
+        self.queue = match self.queue {
+            (shortest, before) if before == heard => (shortest.min(queue), heard),
+            _ => (queue, heard),
+        };
         self.decide(now_us);
     }
 
     /// Nothing comes back at all.
     pub fn silent(&mut self) {
         self.set(self.rate / 2.0);
-        (self.sent, self.lost, self.seen) = (0, 0, (0.0, 0));
+        (self.sent, self.lost, self.queue) = (0, 0, (i64::MAX, false));
     }
 
     fn decide(&mut self, now_us: u64) {
         if now_us.saturating_sub(self.decided_us) < EVERY_US {
             return;
         }
-        let queue = self.seen.0 / f64::from(self.seen.1.max(1));
+        let queue = self.queue.0;
         let loss = f64::from(self.lost) / f64::from(self.sent.max(1));
         // Not faster than it could have shown: a rate that was not used
         // (the disk, the window) proves nothing.
@@ -96,7 +106,7 @@ impl Pace {
             self.rate
         };
         self.set(next);
-        (self.sent, self.lost, self.seen) = (0, 0, (0.0, 0));
+        (self.sent, self.lost, self.queue) = (0, 0, (i64::MAX, false));
         self.decided_us = now_us;
     }
 
@@ -133,8 +143,30 @@ mod tests {
         for path in [1e6, 5e6, 30e6] {
             let (rate, worst) = over(path);
             assert!(rate > path * 0.5 && rate < path * 1.3, "{path}: {rate}");
-            assert!(worst < 25_000.0, "{path}: {worst} µs in the queue");
+            assert!(worst < 12_000.0, "{path}: {worst} µs in the queue");
         }
+    }
+
+    #[test]
+    fn jitter_is_no_queue_but_a_standing_one_is() {
+        // Two seconds in which every piece waits `standing` µs and every
+        // other 6 ms on top.
+        let rate = |standing: i64| {
+            let mut p = Pace::new(0);
+            p.arrived(500, 0);
+            let mut now = 0.0f64;
+            for i in 0.. {
+                now += 1024.0 / p.rate() * 1e6;
+                if now > 2e6 {
+                    break;
+                }
+                p.sent();
+                p.arrived(500 + standing + (i % 2) * 6_000, now as u64);
+            }
+            p.rate()
+        };
+        assert!(rate(0) > START * 4.0, "{}", rate(0));
+        assert!(rate(4_000) < START / 4.0, "{}", rate(4_000));
     }
 
     #[test]

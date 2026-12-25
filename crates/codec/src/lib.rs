@@ -18,6 +18,8 @@
 mod cuda;
 #[cfg(any(feature = "vaapi", feature = "nvidia", feature = "vulkan"))]
 mod ff;
+#[cfg(any(feature = "vaapi", test))]
+mod filler;
 #[cfg(feature = "nvidia")]
 pub mod nvidia;
 pub mod synthetic;

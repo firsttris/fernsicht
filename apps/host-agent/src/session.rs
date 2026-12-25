@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use fernsicht_capture::Frame;
 use fernsicht_core::Slot;
 use fernsicht_input::{Dedup, InputSink};
-use fernsicht_net::{LossEstimator, RateController, Signals};
+use fernsicht_net::{LossEstimator, RateController, Signals, encoder_kbps, fec};
 use fernsicht_proto::{Bye, ByeReason, Codec, Feedback, InputHeader};
 use fernsicht_secure::PublicKey;
 
@@ -44,6 +44,8 @@ pub(crate) struct Session {
     pub(crate) loss: LossEstimator,
     /// Adapts the bitrate to the loss the client reports.
     pub(crate) rate: RateController,
+    /// When the encoder's bitrate last changed (see [`make_room`]).
+    pub(crate) encoder_set: Instant,
     /// Sender overflows counted at the last report.
     pub(crate) overflows_seen: u64,
     /// The round trip the client last reported (with keyframe requests).
@@ -127,6 +129,31 @@ pub(crate) fn log_session(s: &Session, who: &str) {
     );
 }
 
+/// Shortest time between two changes that only follow the recovery shards:
+/// each may cost the encoder a keyframe, and the loss wavers.
+const ROOM_EVERY: Duration = Duration::from_secs(3);
+
+/// The encoder's part of `budget` while FEC expects `loss`.
+fn make_room(s: &Session, budget: u32, loss: f32) -> u32 {
+    let share = |loss| fec::overhead(budget, u32::from(s.params.fps), loss);
+    encoder_kbps(
+        budget,
+        share(loss),
+        share(LossEstimator::FLOOR),
+        s.shared.delivery_kbps.load(Ordering::Relaxed),
+    )
+}
+
+fn set_encoder(s: &mut Session, kbps: u32) {
+    let stats = &s.shared.stats;
+    let before = s.shared.target_kbps.swap(kbps, Ordering::Relaxed);
+    if kbps < before || before == 0 && kbps < s.params.bitrate_kbps {
+        HostStats::bump(&stats.bitrate_cuts);
+    }
+    stats.bitrate_kbps.store(u64::from(kbps), Ordering::Relaxed);
+    s.encoder_set = Instant::now();
+}
+
 pub(crate) fn on_feedback(s: &mut Session, fb: &Feedback) {
     if fb.request_keyframe {
         // Its frame id is the highest seen, not the last complete: the
@@ -176,12 +203,18 @@ pub(crate) fn on_feedback(s: &mut Session, fb: &Feedback) {
             fb.ce_packets,
             if overflow { ", sender behind" } else { "" }
         );
-        let stats = &s.shared.stats;
-        let before = s.shared.target_kbps.swap(kbps, Ordering::Relaxed);
-        if kbps < before || before == 0 && kbps < s.params.bitrate_kbps {
-            HostStats::bump(&stats.bitrate_cuts);
+        set_encoder(s, make_room(s, kbps, estimate));
+    } else if s.encoder_set.elapsed() >= ROOM_EVERY {
+        let kbps = make_room(s, s.rate.current(), estimate);
+        if kbps != s.shared.target_kbps.load(Ordering::Relaxed) {
+            log::info!(
+                "session {:08x}: picture {:.1} Mbit/s, the rest for {:.1} % loss",
+                s.params.session_id,
+                f64::from(kbps) / 1000.0,
+                estimate * 100.0
+            );
+            set_encoder(s, kbps);
         }
-        stats.bitrate_kbps.store(u64::from(kbps), Ordering::Relaxed);
     }
     log::debug!(
         "feedback: loss {:.2} % recovered {} dropped {} → FEC sized for {:.1} %",
