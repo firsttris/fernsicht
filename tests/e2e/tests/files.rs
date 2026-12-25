@@ -11,7 +11,7 @@ use fernsicht_client::files::{FileProgress, FileStep};
 use fernsicht_client::{ClientConfig, ClientSecurity, Identity, InputHandle, RunSummary, Trusted};
 use fernsicht_e2e::{Host, ImpairedLink, Impairment, exclusive};
 use fernsicht_files::place::Folder;
-use fernsicht_host_agent::control::{Request, request};
+use fernsicht_host_agent::control::{Request, request_with};
 use fernsicht_host_agent::{HostConfig, HostSecurity, InputKind};
 use fernsicht_input::Recorder;
 
@@ -75,7 +75,9 @@ impl Setup {
     ) -> (Vec<FileProgress>, RunSummary, ImpairedLink) {
         self.session(1, (down, Impairment::none()), |_| {
             let path = file.to_path_buf();
-            request(&self.dir.join("control.sock"), &Request::Send { path }).unwrap();
+            let open = std::fs::File::open(file).unwrap();
+            let control = self.dir.join("control.sock");
+            request_with(&control, &Request::Send { path }, Some(&open)).unwrap();
         })
     }
 

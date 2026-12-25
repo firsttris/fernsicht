@@ -22,7 +22,7 @@ into IP fragments. Once a session is secure, every packet travels inside a **Sea
 | Feedback (2) | client → host | every 100 ms: frames completed and dropped, packets received, lost and recovered, the queue delay, packets marked CE, the delivery rate; asks for a keyframe or the pointer image |
 | ClockPing (3) / ClockPong (4) | both | clock sync: the client's send time, the host's receive and send times |
 | Hello (5) / HelloAck (6) | client → host / back | the session request (size, fps, bitrate, the codecs the client decodes and which of them in 10 bit, whether it wants intra refresh) and the answer (session ID, size, fps, codec, whether the stream refreshes, whether this device may only watch) |
-| Bye (7) | both | the session ends |
+| Bye (7) | both | the session ends; from the host with why, in one more byte |
 | Cursor (8) / CursorShape (9) | host → client | pointer position and visibility per frame, and the image's hotspot once the host learnt it (where input put the pointer against where its image appears: KMS does not tell); the pointer image in 1 KiB pieces when it changes |
 | Input (10) / InputAck (11) | client → host / back | mouse, keyboard and gamepad events with sequence numbers (a pad's buttons and axes; its model, so a PlayStation pad becomes a DualSense; its motion sensors in 1/16 °/s and 1/8192 g, and its touchpad); the host's acknowledgement |
 | Audio (12) | host → client | an Opus frame and, again, the frame before it |
@@ -208,6 +208,11 @@ picture or the input (`crates/files`):
 A paired device's new handshake replaces its own running session. If another device's session runs,
 the host answers Reject (busy) unless the Hello says to take over (bit 3 of its options, set only once
 the user agreed, so that hosts that don't know the bit still take a usual Hello). A session ends with Bye or after 5 s of silence.
+The host's Bye says why: ended there, taken over, unpaired, other rights, or stopped. After the last
+two the client connects again, after the others it ends and says so. Clients up to 0.1.9 do not read a
+Bye with a reason, so one without follows it.
+What a later version adds to the options of Hello or the flags of HelloAck is ignored by a peer that
+does not know it (up to 0.1.9: refused, and with it the session).
 Errors that only cost packets (the network gone for a moment, a full buffer, a monitor in standby)
 don't end a session: the host keeps trying and FEC or a keyframe repairs the picture. If one of the
 host's pipeline threads stops anyway, the host ends the session and sends Bye, so the client never

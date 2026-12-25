@@ -10,7 +10,7 @@ use fernsicht_desktop::backend::{
     Backend, Device, SessionState, StreamSettings, ThisMachine, default_dir, keys_command,
 };
 use fernsicht_host_agent::control::PairingOpened;
-use tauri::State;
+use tauri::{Emitter, State};
 
 type Shared<'a> = State<'a, Arc<Backend>>;
 
@@ -164,11 +164,20 @@ fn main() {
         .manage(backend)
         // Files dropped on the app go to the session's host, or to the
         // device connected with this computer.
-        .on_window_event(move |_, event| {
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
-                && let Err(e) = on_drop.send_files(paths)
-            {
-                log::info!("dropped files: {e:#}");
+        .on_window_event(move |window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                // Not on the window's thread: a file on a network share or
+                // a host that is slow to answer would freeze it.
+                let (backend, window, paths) = (on_drop.clone(), window.clone(), paths.clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    let refused = backend.send_files(&paths);
+                    // The UI listens for it (`onFilesNotSent` in api.ts).
+                    if !refused.is_empty()
+                        && let Err(e) = window.emit("files-not-sent", refused)
+                    {
+                        log::warn!("telling the page: {e}");
+                    }
+                });
             }
         })
         .invoke_handler(tauri::generate_handler![

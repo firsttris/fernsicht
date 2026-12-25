@@ -1,8 +1,8 @@
 import { Button, IconButton, Logo, ThemeButton, formatDeviceId } from "@fernsicht/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
-import { Check, Copy, Monitor, Settings } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy, Monitor, Settings, X } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import {
   type HostService,
@@ -10,6 +10,7 @@ import {
   actions,
   errorText,
   inApp,
+  onFilesNotSent,
   thisMachineQuery,
 } from "../lib/api";
 import { versionQuery } from "../lib/updates";
@@ -50,8 +51,32 @@ export function AppLayout() {
         <Version />
       </nav>
       <main className="flex min-w-0 grow flex-col gap-6 px-8 py-7 max-md:px-5">
+        <NotSent />
         <Outlet />
       </main>
+    </div>
+  );
+}
+
+/** Files dropped on the app that went nowhere, until closed. */
+function NotSent() {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => onFilesNotSent(setNames), []);
+  if (names.length === 0) return null;
+  return (
+    <div
+      role="alert"
+      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3"
+    >
+      <span className="min-w-0 break-words">
+        {t(
+          "Nicht gesendet: {names}. Es gehen nur Dateien, und nur an ein verbundenes Gerät (kein Browser).",
+          { names: names.join(", ") },
+        )}
+      </span>
+      <IconButton label={t("Meldung schließen")} onClick={() => setNames([])}>
+        <X size={16} />
+      </IconButton>
     </div>
   );
 }

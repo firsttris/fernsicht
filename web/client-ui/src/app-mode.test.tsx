@@ -15,9 +15,16 @@ const backend = vi.hoisted(() => ({
   session: { active: false } as SessionState,
   fail: {} as Record<string, Failure>,
   calls: [] as [string, unknown][],
+  listeners: {} as Record<string, (e: { payload: unknown }) => void>,
 }));
 
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "0.1.9" }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, f: (e: { payload: unknown }) => void) => {
+    backend.listeners[name] = f;
+    return () => delete backend.listeners[name];
+  },
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => true,
   invoke: async (cmd: string, args?: unknown) => {
@@ -170,6 +177,15 @@ describe("Desktop-App", () => {
     expect(within(card).queryByText("Über Tailscale")).not.toBeInTheDocument();
     // No account-id connect without the rendezvous server.
     expect(screen.queryByRole("button", { name: "Verbinden" })).not.toBeInTheDocument();
+  });
+
+  it("says which dropped files did not go", async () => {
+    const { user } = await renderApp("/devices");
+    await waitFor(() => expect(backend.listeners["files-not-sent"]).toBeDefined());
+    act(() => backend.listeners["files-not-sent"]!({ payload: ["a.pdf", "Ordner"] }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nicht gesendet: a.pdf, Ordner.");
+    await user.click(screen.getByRole("button", { name: "Meldung schließen" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("finds devices by address", async () => {

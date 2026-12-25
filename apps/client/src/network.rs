@@ -789,7 +789,6 @@ fn on_hello_ack(
             t.start_session();
         }
         // Only a session that may control the host shares the clipboard.
-        cfg.hud.tell_session(ack.view_only);
         if ack.view_only {
             log::info!("this device may only watch: no input goes to the host");
         } else if cfg.input.is_some() {
@@ -823,6 +822,10 @@ fn on_hello_ack(
                 crypto: net.crypto.clone(),
             }));
         }
+    }
+    // Now, not before: whoever hears it may type.
+    if net.session.is_none() {
+        cfg.hud.tell_session(ack.view_only);
     }
     net.session = Some((ack.session_id, ack.codec));
     // Losses heal by intra refresh: a gap needs no keyframe.

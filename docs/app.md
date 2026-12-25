@@ -162,8 +162,9 @@ If the host is not heard from for a second and a half (Wi-Fi gone, this computer
 restarted), the window keeps the last picture and says so; the app's session page does, too. A short
 gap just ends. After five seconds the client starts over with a new socket and a new handshake, again
 and again for two minutes, and goes on in the same window when the host answers. What was typed
-meanwhile is dropped. A session the host ended (“Trennen” there, another device took over, this
-device was unpaired) is not taken up again.
+meanwhile, or before the first session began, is dropped. A session the host ended (“Trennen” there, another device took over, this
+device was unpaired) is not taken up again, and the app says which it was. One the host ended because
+it stops, was updated or changed this device's rights is.
 
 ### No sleep during a session
 

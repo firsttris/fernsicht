@@ -170,7 +170,8 @@ fn find_pair_connect_and_forget() {
     assert!(remote.session().active, "commands do not end the session");
     let photo = dir.join("mein Foto.jpg");
     std::fs::write(&photo, [7; 3000]).unwrap();
-    remote.send_files(&[photo]).unwrap();
+    let none: [&str; 0] = [];
+    assert_eq!(remote.send_files(&[photo]), none);
     wait_for("the file", || {
         (remote.session().file).is_some_and(|f| f.state == FileStep::Done && f.done == 3000)
     });
@@ -180,8 +181,11 @@ fn find_pair_connect_and_forget() {
     // The client takes none here (`--no-files`): it is asked, and says no.
     let note = dir.join("notiz.txt");
     std::fs::write(&note, "hallo").unwrap();
-    app.send_files(&[note]).unwrap();
-    assert!(app.send_files(&["relativ.txt".into()]).is_err());
+    let sent = app.send_files(&[dir.join("fehlt.txt"), note, dir.clone()]);
+    assert_eq!(
+        sent,
+        ["fehlt.txt", &dir.file_name().unwrap().to_string_lossy()]
+    );
     let stats = remote.session().stats.unwrap();
     assert!(stats.overlay.glass_to_glass_us.avg > 0, "{stats:?}");
     assert!(app.this_machine().host.unwrap().session.is_some());
