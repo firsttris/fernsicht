@@ -18,6 +18,7 @@ import {
 } from "../lib/host";
 import { NO_ZOOM, type TouchMode, type Zoom } from "../lib/touch";
 import { useVisiblePart } from "../lib/viewport";
+import { useWhileLive } from "../lib/while-live";
 import { t } from "../strings";
 import { isOver, useConnectionPhase } from "./connection-phase";
 import { RemoteScreen } from "./remote-screen";
@@ -41,6 +42,7 @@ export function LiveSessionPage({
   const [stats, setStats] = useState<SessionStats>();
   const [noHevc, setNoHevc] = useState(false);
   const phase = useConnectionPhase(session);
+  useWhileLive(phase === "live" || phase === "interrupted");
   const [size, setSize] = useState({ width: session.width, height: session.height });
   const [fullscreen, setFullscreen] = useFullscreen();
   const [monitors, setMonitors] = useState<HostMonitors>();

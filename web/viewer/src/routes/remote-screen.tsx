@@ -3,13 +3,15 @@
  * pointer drawn over the picture, mouse and keyboard to the host. In gaming
  * mode a click captures the pointer (relative movement, as games want it).
  */
-import type { SessionMode } from "@fernsicht/ui";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { Button, type SessionMode } from "@fernsicht/ui";
+import { VolumeX } from "lucide-react";
+import { type RefObject, useEffect, useRef } from "react";
 
 import { type FrameTiming, type LiveSession, frameTiming } from "../lib/host";
 import { NO_ZOOM, type TouchMode, type Zoom } from "../lib/touch";
 import { t } from "../strings";
 import { useHostPointer } from "./host-pointer";
+import { usePlayback } from "./playback";
 import { useGamepads, useRemoteInput } from "./remote-input";
 
 /** The picture, the pointer, and the input that goes to the host. */
@@ -36,16 +38,8 @@ export function RemoteScreen({
   const zoomed = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const pointer = useRef<HTMLCanvasElement>(null);
-  const [needsClick, setNeedsClick] = useState(false);
 
-  // Picture and sound. Playing with sound needs a click on the page; the
-  // connect button usually was one.
-  useEffect(() => {
-    const v = video.current;
-    if (!v) return;
-    v.srcObject = session.stream;
-    v.play()?.catch(() => setNeedsClick(true));
-  }, [session]);
+  const { playback, listen } = usePlayback(video, session.stream, muted);
 
   // Each frame shown: how long it took to decode and to reach the screen.
   useEffect(() => {
@@ -67,49 +61,55 @@ export function RemoteScreen({
   useRemoteInput(session, mode, box, zoomed, video, { touchMode, zoom, onZoom });
 
   return (
-    <div
-      ref={box}
-      data-testid="remote-screen"
-      className="absolute inset-0 touch-none select-none"
-      style={{ cursor: mode === "desktop" && !session.viewOnly ? "none" : "default" }}
-    >
+    <>
       <div
-        ref={zoomed}
-        className="absolute inset-0 origin-top-left"
-        style={
-          zoom.scale > 1
-            ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }
-            : undefined
-        }
+        ref={box}
+        data-testid="remote-screen"
+        className="absolute inset-0 touch-none select-none"
+        style={{ cursor: mode === "desktop" && !session.viewOnly ? "none" : "default" }}
       >
-        <video
-          ref={video}
-          autoPlay
-          playsInline
-          muted={muted}
-          className="h-full w-full object-contain"
-          aria-label={t("Bildschirm von {name}", { name: session.hostName })}
-        />
-        {/* Placed by the pointer effect above, not by React. */}
-        <canvas
-          ref={pointer}
-          aria-hidden
-          className="pointer-events-none absolute"
-          style={{ display: "none" }}
-        />
+        <div
+          ref={zoomed}
+          className="absolute inset-0 origin-top-left"
+          style={
+            zoom.scale > 1
+              ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }
+              : undefined
+          }
+        >
+          <video
+            ref={video}
+            autoPlay
+            playsInline
+            muted={muted || playback === "silent"}
+            className="h-full w-full object-contain"
+            aria-label={t("Bildschirm von {name}", { name: session.hostName })}
+          />
+          {/* Placed by the pointer effect above, not by React. */}
+          <canvas
+            ref={pointer}
+            aria-hidden
+            className="pointer-events-none absolute"
+            style={{ display: "none" }}
+          />
+        </div>
       </div>
-      {needsClick && (
+      {/* Beside the screen, not in it: a click there goes to the host. */}
+      {playback === "click" && (
         <button
           type="button"
           className="absolute inset-0 flex items-center justify-center bg-black/60 text-lg text-foreground"
-          onClick={() => {
-            void video.current?.play();
-            setNeedsClick(false);
-          }}
+          onClick={listen}
         >
           {t("Zum Starten klicken")}
         </button>
       )}
-    </div>
+      {playback === "silent" && (
+        <Button className="absolute inset-x-0 bottom-6 mx-auto w-fit" onClick={listen}>
+          <VolumeX size={16} aria-hidden />
+          {t("Ton einschalten")}
+        </Button>
+      )}
+    </>
   );
 }

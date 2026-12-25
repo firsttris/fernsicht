@@ -543,6 +543,53 @@ describe("Web-Viewer am Host", () => {
     expect(picture.muted).toBe(false);
   });
 
+  describe("where the browser refuses to play by itself", () => {
+    const refused = () => new DOMException("play() without a click", "NotAllowedError");
+    const play = (as: (this: HTMLVideoElement) => Promise<void>) =>
+      vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(as as () => Promise<void>);
+    afterEach(() => void vi.restoreAllMocks());
+
+    it("shows the picture without sound and offers the sound", async () => {
+      let clicked = false;
+      play(async function () {
+        if (!this.muted && !clicked) throw refused();
+      });
+      const { pc, user } = await connected();
+      const picture = screen.getByLabelText<HTMLVideoElement>("Bildschirm von zentrale");
+      const offer = await screen.findByText("Ton einschalten");
+      expect(picture.muted).toBe(true);
+      const before = pc.channel.sent.length;
+      clicked = true;
+      await user.click(offer);
+      expect(picture.muted).toBe(false);
+      expect(offer).not.toBeInTheDocument();
+      // The click was for the page, not for the host.
+      expect(pc.channel.sent.slice(before).filter((m) => m.t === "b")).toEqual([]);
+    });
+
+    it("waits for a click if not even the picture may play", async () => {
+      let clicked = false;
+      play(async () => {
+        if (!clicked) throw refused();
+      });
+      const { user } = await connected();
+      const start = await screen.findByRole("button", { name: "Zum Starten klicken" });
+      clicked = true;
+      await user.click(start);
+      expect(start).not.toBeInTheDocument();
+      const picture = screen.getByLabelText<HTMLVideoElement>("Bildschirm von zentrale");
+      expect(picture.muted).toBe(false);
+    });
+  });
+
+  it("asks before the page goes while the session runs", async () => {
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const { pc } = await connected();
+    expect(asks()).toBe(true);
+    act(() => pc.drop());
+    expect(asks()).toBe(false);
+  });
+
   it("disconnects with a goodbye", async () => {
     const { pc, router, user } = await connected();
     await user.click(screen.getByRole("button", { name: "Trennen" }));

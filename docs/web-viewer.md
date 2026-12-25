@@ -62,6 +62,10 @@ network. The host serves the page itself.
   page then says that a firewall or a VPN may be in the way. “Neu verbinden”
   (connect again) starts the next session at once, in the same mode, if the
   host remembers the browser; otherwise it leads to the PIN.
+- **While it runs** the page asks before it closes or reloads (Ctrl+W and
+  Ctrl+R would end the session), and on secure pages it keeps the screen on.
+- **Sound:** a browser that refuses sound before a click on the page shows
+  the picture without it and the button “Ton einschalten” (turn sound on).
 - **Monitors:** with two or more monitors on the host, “Bildschirm wählen”
   (choose screen) in the toolbar switches the one shown.
 - **System keys:** Ctrl+Alt+Del, the Super key (KDE: Meta) and similar keys are in
@@ -71,7 +75,7 @@ network. The host serves the page itself.
 - **Toolbar by keyboard:** Ctrl+Alt+T moves the keyboard into the toolbar,
   Esc gives it back to the host; Ctrl+Alt+F shows and hides the toolbar.
 - **What does not work:** Keys that the browser keeps for itself (for
-  example Ctrl+W) do not reach the host. Use the app for that.
+  example Ctrl+T) do not reach the host. Use the app for that.
 - **As an app on the phone:** iPhones have no full screen for web pages.
   Add the page to the home screen (Safari: Share → “Add to Home Screen”)
   and open it from there: then the browser's bars are gone. It keeps its

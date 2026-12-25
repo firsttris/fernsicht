@@ -47,6 +47,7 @@ const ENGLISH = {
   "Verbindung wird aufgebaut …": "Connecting …",
   "Verbindung unterbrochen …": "Connection interrupted …",
   "Bildschirm von {name}": "Screen of {name}",
+  "Ton einschalten": "Turn sound on",
   "Zum Starten klicken": "Click to start",
   "Text an den Host": "Text for the host",
 
