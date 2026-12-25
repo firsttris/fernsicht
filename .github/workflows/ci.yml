@@ -293,14 +293,11 @@ jobs:
         env:
           FERNSICHT_REQUIRE_OPUS: "1"
           FERNSICHT_REQUIRE_SDL: "1"
-      - run: cargo build --release --locked -p fernsicht-client --features window,vulkan
-      - run: ./packaging/windows-client.sh
-      # What a user gets: it starts with nothing but its own folder.
-      - run: env -i SYSTEMROOT="$SYSTEMROOT" target/fernsicht-windows/fernsicht-client.exe --version
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fernsicht-client-windows
-          path: target/fernsicht-windows
+
+  windows-installer:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true'
+    uses: ./.github/workflows/windows-installer.yml
 
   fuzz:
     name: Fuzz · ${{ matrix.target }}

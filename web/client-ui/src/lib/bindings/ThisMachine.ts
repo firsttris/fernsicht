@@ -9,6 +9,7 @@ import type { Status } from "./Status";
 export type ThisMachine = { name: string, host: Status | null, 
 /**
  * The host service: installed, running, which version, and whether
- * this app can install it.
+ * this app can install it. `None` where there is no host for the
+ * system (Windows).
  */
-service: HostService, };
+service: HostService | null, };

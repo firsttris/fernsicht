@@ -415,6 +415,8 @@ impl ApplicationHandler<UserEvent> for App {
             .with_title(&title)
             .with_inner_size(LogicalSize::new(self.state.width, self.state.height))
             .with_maximized(self.state.maximized);
+        #[cfg(windows)]
+        let attrs = attrs.with_window_icon(crate::icon::of_the_program());
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => {

@@ -1,16 +1,36 @@
 //! Opening the releases page in the user's browser.
 
-use std::process::{Command, Stdio};
-
-use anyhow::Context;
-
 /// Where new versions are.
 const RELEASES: &str = "https://github.com/firsttris/fernsicht/releases/latest";
+
+#[cfg(windows)]
+pub fn open_releases() -> anyhow::Result<()> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, url) = (wide("open"), wide(RELEASES));
+    let none = std::ptr::null();
+    // SAFETY: both texts end with a zero and outlive the call.
+    let done = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            url.as_ptr(),
+            none,
+            none,
+            SW_SHOWNORMAL,
+        )
+    };
+    // "If the function succeeds, it returns a value greater than 32."
+    anyhow::ensure!(done as usize > 32, "opening {RELEASES}: {}", done as usize);
+    Ok(())
+}
 
 /// The environment for a program outside the AppImage: the AppImage's
 /// start script points library and plugin paths (`LD_LIBRARY_PATH`,
 /// `GTK_PATH`, …) into itself, where the system's programs find the wrong
 /// ones. Lists keep their other entries.
+#[cfg(not(windows))]
 fn outside_bundle(
     vars: impl Iterator<Item = (String, String)>,
     bundle: &str,
@@ -28,7 +48,12 @@ fn outside_bundle(
     .collect()
 }
 
+#[cfg(not(windows))]
 pub fn open_releases() -> anyhow::Result<()> {
+    use std::process::{Command, Stdio};
+
+    use anyhow::Context;
+
     let mut open = Command::new("xdg-open");
     if let Some(bundle) = std::env::var("APPDIR").ok().filter(|d| !d.is_empty()) {
         // Names or values that are not UTF-8 stay behind.
@@ -47,7 +72,7 @@ pub fn open_releases() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
 

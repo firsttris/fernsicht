@@ -2,6 +2,9 @@
 //! client program (headless): find, pair, connect, overlay, disconnect,
 //! forget, and the host on "this machine".
 
+// With the host, which is for Linux.
+#![cfg(not(windows))]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

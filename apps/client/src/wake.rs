@@ -31,6 +31,7 @@ fn format_mac(mac: Mac) -> String {
 /// `ip`'s hardware address in `/proc/net/arp` (proc_net(5): IP address, HW
 /// type, flags, HW address, mask, device). An entry the kernel could not
 /// resolve has flags 0 and no address.
+#[cfg_attr(windows, cfg(test))]
 fn in_arp_table(table: &str, ip: IpAddr) -> Option<Mac> {
     table.lines().skip(1).find_map(|l| {
         let mut f = l.split_whitespace();
@@ -42,8 +43,29 @@ fn in_arp_table(table: &str, ip: IpAddr) -> Option<Mac> {
 /// The hardware address of `addr`, if this machine talked to it directly
 /// (IPv4, same network) a moment ago.
 pub fn mac_of(addr: SocketAddr) -> Option<String> {
-    let table = std::fs::read_to_string("/proc/net/arp").ok()?;
-    in_arp_table(&table, addr.ip()).map(format_mac)
+    neighbour(addr.ip()).map(format_mac)
+}
+
+#[cfg(not(windows))]
+fn neighbour(ip: IpAddr) -> Option<Mac> {
+    in_arp_table(&std::fs::read_to_string("/proc/net/arp").ok()?, ip)
+}
+
+/// SendARP answers from the system's table, and asks the network if the
+/// address is not there.
+#[cfg(windows)]
+fn neighbour(ip: IpAddr) -> Option<Mac> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::SendARP;
+    let IpAddr::V4(ip) = ip.to_canonical() else {
+        return None;
+    };
+    let mut mac: Mac = [0; 6];
+    let mut len = mac.len() as u32;
+    // Its addresses are in network order in memory.
+    let to = u32::from_ne_bytes(ip.octets());
+    // SAFETY: `len` is the size of `mac`; both live through the call.
+    let error = unsafe { SendARP(to, 0, mac.as_mut_ptr().cast(), &mut len) };
+    (error == 0 && len == 6 && mac != [0; 6]).then_some(mac)
 }
 
 /// Six bytes of ones, then the address sixteen times (AMD's "Magic Packet

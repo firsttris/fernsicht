@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["nsis"],
+    "publisher": "Fernsicht",
+    "homepage": "https://firsttris.github.io/fernsicht/",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "externalBin": ["binaries/fernsicht-client"],
+    "resources": {
+      "../../web/viewer/dist/": null,
+      "../../target/windows-libs/bin/*.dll": "./",
+      "../../target/windows-libs/licenses/*": "licenses/",
+      "../../LICENSE": "licenses/Fernsicht.txt",
+      "../../NOTICE": "licenses/Fernsicht-notice.txt"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["German", "English"],
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

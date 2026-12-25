@@ -1,0 +1,82 @@
+<!doctype html>
+<!-- The computer in the pictures of a session (screenshots.mjs): a desktop
+     with an editor and a terminal, 1440 × 900. -->
+<html lang="en">
+  <meta charset="utf-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0 }
+    body {
+      width: 1440px; height: 900px; overflow: hidden; position: relative;
+      font: 14px/1.5 Inter, "Noto Sans", system-ui, sans-serif; color: #e5e9f0;
+      background:
+        radial-gradient(60% 90% at 85% 15%, #f0a56b 0, transparent 60%),
+        radial-gradient(70% 90% at 10% 100%, #2a9d8f 0, transparent 65%),
+        linear-gradient(135deg, #30336b, #6d4c91 55%, #b8557a);
+    }
+    .window {
+      position: absolute; overflow: hidden; border-radius: 10px; background: #1f2430;
+      box-shadow: 0 24px 60px rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .08);
+    }
+    .title {
+      display: flex; align-items: center; justify-content: center; position: relative;
+      height: 36px; background: #2b3140; color: #aeb6c6; font-size: 13px;
+    }
+    .title::after { content: "–   □   ✕"; position: absolute; right: 16px; white-space: pre }
+    pre { font: 14px/1.65 "JetBrains Mono", "DejaVu Sans Mono", monospace; padding: 16px 20px }
+    .files { width: 200px; background: #1a1e28; padding: 14px 18px; color: #97a1b5; line-height: 2 }
+    .files b { color: #fff; font-weight: 500 }
+    .row { display: flex; height: 100% }
+    .k { color: #c792ea } .f { color: #82aaff } .s { color: #c3e88d } .c { color: #697098 } .n { color: #f78c6c }
+    .panel {
+      position: absolute; inset: auto 0 0; height: 44px; display: flex; align-items: center; gap: 10px;
+      padding: 0 16px; background: rgb(20 22 32 / .82);
+    }
+    .panel i { width: 28px; height: 28px; border-radius: 7px }
+    .clock { margin-left: auto; font-variant-numeric: tabular-nums }
+  </style>
+  <body>
+    <div class="window" style="left: 70px; top: 96px; width: 860px; height: 600px">
+      <div class="title">orbit.rs — garden</div>
+      <div class="row">
+        <div class="files">garden<br />▾ src<br />&nbsp;&nbsp; main.rs<br />&nbsp;&nbsp; <b>orbit.rs</b><br />&nbsp;&nbsp; scene.rs<br />▸ assets<br />Cargo.toml<br />README.md</div>
+        <pre><span class="c">/// Where a planet is, t days after the start.</span>
+<span class="k">pub fn</span> <span class="f">position</span>(orbit: &amp;Orbit, t: <span class="k">f64</span>) -> Vec2 {
+    <span class="k">let</span> turn = TAU * t / orbit.period + orbit.phase;
+    Vec2::<span class="f">new</span>(turn.<span class="f">cos</span>(), turn.<span class="f">sin</span>()) * orbit.radius
+}
+
+<span class="c">/// The planets, drawn as they are now.</span>
+<span class="k">pub fn</span> <span class="f">draw</span>(scene: &amp;Scene, frame: &amp;<span class="k">mut</span> Frame) {
+    <span class="k">for</span> planet <span class="k">in</span> &amp;scene.planets {
+        <span class="k">let</span> at = <span class="f">position</span>(&amp;planet.orbit, scene.time);
+        frame.<span class="f">circle</span>(at, planet.size, planet.colour);
+        <span class="k">if</span> planet.named {
+            frame.<span class="f">label</span>(at, &amp;planet.name, <span class="n">12.0</span>);
+        }
+    }
+}
+
+<span class="k">const</span> TITLE: &amp;<span class="k">str</span> = <span class="s">"Garden of planets"</span>;</pre>
+      </div>
+    </div>
+    <div class="window" style="left: 800px; top: 440px; width: 570px; height: 360px">
+      <div class="title">Terminal</div>
+      <pre><span class="s">~/garden</span> $ cargo test
+   Compiling garden v0.3.0
+    Finished `test` profile in 2.14s
+     Running unittests src/main.rs
+
+running 3 tests
+test orbit::a_turn_ends_where_it_began ... <span class="s">ok</span>
+test orbit::half_a_turn_is_opposite ... <span class="s">ok</span>
+test scene::planets_keep_their_names ... <span class="s">ok</span>
+
+test result: <span class="s">ok</span>. 3 passed; 0 failed
+<span class="s">~/garden</span> $ ▌</pre>
+    </div>
+    <div class="panel">
+      <i style="background: #82aaff"></i><i style="background: #f0a56b"></i><i style="background: #2a9d8f"></i><i style="background: #c792ea"></i>
+      <span class="clock">14:32</span>
+    </div>
+  </body>
+</html>
