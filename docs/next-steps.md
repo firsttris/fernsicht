@@ -40,6 +40,9 @@ From the [performance](performance.md) page, in its recommended order:
 
 ## 4. Features
 
+- **Windows, the rest:** the client runs ([modules](modules.md#on-windows)). Open: a look at it on a
+  real machine (first: does Vulkan Video decode there), then the app (Tauri), an installer and its
+  place in the releases.
 - **More than four controllers**, and the DualSense's adaptive triggers
   and lightbar (gyro and touchpad work).
 - **PipeWire portal capture** as a second capture backend: no root needed, works where KMS cannot

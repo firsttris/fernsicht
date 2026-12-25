@@ -35,6 +35,7 @@ use wayland_protocols_wlr::data_control::v1::client::{
 };
 
 use crate::transfer::MAX_TEXT;
+use crate::{Content, Current};
 
 /// The largest picture that is read (PNG).
 const MAX_PICTURE: usize = 32 * 1024 * 1024;
@@ -58,20 +59,6 @@ pub fn pick_text_type(offered: &[String]) -> Option<&'static str> {
 /// The type every desktop offers a copied picture in.
 pub const PICTURE_TYPE: &str = "image/png";
 
-/// What a clipboard holds.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Content {
-    Text(String),
-    /// A picture as PNG.
-    Picture(Vec<u8>),
-}
-
-impl From<&str> for Content {
-    fn from(text: &str) -> Self {
-        Content::Text(text.into())
-    }
-}
-
 /// The type to read what a selection offers in.
 pub fn pick_type(offered: &[String]) -> Option<&'static str> {
     let picture = offered.iter().any(|o| o == PICTURE_TYPE);
@@ -83,17 +70,6 @@ const WAIT_MS: i32 = 50;
 
 enum Command {
     Set(Content),
-}
-
-/// Whether what the clipboard holds when it is opened counts as a
-/// change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Current {
-    /// It comes as the first of [`Clipboard::changes`].
-    Report,
-    /// Only what is copied from now on (the host: the client's clipboard
-    /// wins when a session starts).
-    Skip,
 }
 
 /// A desktop's clipboard, until dropped.

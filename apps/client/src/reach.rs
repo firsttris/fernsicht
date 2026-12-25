@@ -81,9 +81,17 @@ pub(crate) fn now(cfg: &ClientConfig, elsewhere: Option<SocketAddrV4>) -> String
     choose(&each_once(first, others), &security.host)
 }
 
-/// One socket for IPv4 and IPv6 where the system has both.
+/// One socket for IPv4 and IPv6 where the system has both. Said explicitly:
+/// Windows' IPv6 sockets otherwise leave IPv4 out (IPV6_V6ONLY is on there),
+/// and only before they are bound.
 fn any_socket() -> std::io::Result<(UdpSocket, bool)> {
-    UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0))
+    let both = || {
+        let socket = socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::DGRAM, None)?;
+        socket.set_only_v6(false)?;
+        socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0)).into())?;
+        Ok::<_, std::io::Error>(UdpSocket::from(socket))
+    };
+    both()
         .map(|s| (s, true))
         .or_else(|_| UdpSocket::bind("0.0.0.0:0").map(|s| (s, false)))
 }

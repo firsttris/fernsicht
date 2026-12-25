@@ -2,7 +2,7 @@
 // what Fernsicht builds on, plus the "Dependency Dashboard" issue listing what is open. Their own
 // pull requests: the FFmpeg the AppImage carries (packaging/ffmpeg.sh, with the ffmpeg-next
 // crates), the Vulkan headers it is built with, the NVENC/NVDEC headers within 12.1 (on purpose the
-// oldest FFmpeg takes, for NVIDIA drivers from 530 on), the SDL3 for gamepads (packaging/sdl3.sh),
+// oldest FFmpeg takes, for NVIDIA drivers from 530 on), the SDL3 for gamepads (packaging/sdl3.sh, windows-libs.sh),
 // the Fedora of the dev image and GPU runner (dev/) and Bun (package.json and the dev image). The
 // tarballs' sha256 cannot be made by Renovate: renovate-pins.yml sets them on the Renovate branch.
 // Everything else (the other packages, the actions, the images) comes with the shared settings of
@@ -60,7 +60,7 @@
     {
       // SDL3 (release-3.4.18); previews and prereleases do not match
       customType: "regex",
-      managerFilePatterns: ["/^packaging/sdl3\\.sh$/"],
+      managerFilePatterns: ["/^packaging/(sdl3|windows-libs)\\.sh$/"],
       matchStrings: ["\\nsdl_version=(?<currentValue>\\d+\\.\\d+\\.\\d+)\\n"],
       depNameTemplate: "libsdl-org/SDL",
       datasourceTemplate: "github-releases",
@@ -138,7 +138,9 @@
       ],
       schedule: ["at any time"],
       automerge: false,
-      dependencyDashboardApproval: false,
+      // The next Fedora's image is there half a year before the release, and RPM Fusion does not
+      // fit it yet: on request in the dashboard, once Bazzite is on it.
+      dependencyDashboardApproval: true,
     },
     {
       // Bun: packageManager in package.json and the dev image's (dev/Containerfile, COPY --from

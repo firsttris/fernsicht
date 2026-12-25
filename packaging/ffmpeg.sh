@@ -23,11 +23,8 @@ nvcodec_tag=n12.1.14.1
 nvcodec_commit=7c8e7fc751f803c672b42c37d9199c8a4f98b327
 # Vulkan headers (the loader is the system's, loaded at runtime); 1.4.317 or
 # newer enables the AV1 Vulkan encoder.
-# 1.4.370 has no VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME any more, which
-# FFmpeg 9.1 names (libavutil/hwcontext_vulkan.c; fixed after 9.1): it comes
-# with the next FFmpeg.
-vulkan_tag=vulkan-sdk-1.4.363.0
-vulkan_commit=6802bb4733b63ed5efd3adb308a6c885ef180ea1
+vulkan_tag=vulkan-sdk-1.4.370.0
+vulkan_commit=ca4ece43971296ea761ab4d80425b2bdc142db71
 
 cd "$(dirname "$0")/.."
 prefix=$(realpath -m "${1:-target/ffmpeg}")
@@ -60,6 +57,11 @@ echo "$ffmpeg_sha256  $tarball" | sha256sum --check --quiet
 tar -xf "$tarball" -C "$work"
 
 cd "$work/ffmpeg-$ffmpeg_version"
+# The headers have no VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME since 1.4.370;
+# FFmpeg 9.1 names it. Its release/9.1 branch writes the text instead: the
+# next FFmpeg has that, and this line finds nothing there.
+sed -i 's/VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME/"VK_KHR_portability_subset"/' \
+    libavutil/hwcontext_vulkan.c
 # Nothing found by itself (--disable-autodetect): what is used is named.
 # The decoders only parse, the GPU decodes; hand-written assembly would
 # only speed up decoding on the CPU.

@@ -1,13 +1,13 @@
 //! Where a file goes: into the user's download folder, under the name the
 //! sender gave it, made harmless, and never over a file that is there.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use fernsicht_core::desktop::DesktopUser;
 use fernsicht_proto::{MAX_FILE_NAME, MAX_FILE_PATH};
+
+use crate::system;
 
 /// Room for " (999)" and the name of the unfinished file.
 const NAME_ROOM: usize = 32;
@@ -73,7 +73,41 @@ fn fitted(plain: &str) -> String {
         .rev()
         .find(|&i| stem.is_char_boundary(i))
         .unwrap_or(0);
-    format!("{}{ext}", &stem[..end])
+    system::allowed(format!("{}{ext}", &stem[..end]))
+}
+
+/// `name` as Windows takes it. A colon would write into a stream of
+/// another file, a device's name (`CON`, `nul.txt`) to the device, and dots
+/// and spaces at the end are dropped silently ("Naming Files, Paths, and
+/// Namespaces").
+#[cfg(any(windows, test))]
+pub(crate) fn windows_name(name: &str) -> String {
+    let plain: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '|' | '?' | '*' | '/' | '\\' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let plain = plain.trim_end_matches(['.', ' ']);
+    if plain.is_empty() {
+        return "_".into();
+    }
+    let stem = plain.split('.').next().unwrap_or_default().trim_end();
+    let numbered = |s: &str| {
+        let digit = |d: char| matches!(d, '0'..='9' | '¹' | '²' | '³');
+        let mut rest = s.chars().skip(3);
+        ["COM", "LPT"].iter().any(|p| s.starts_with(p))
+            && rest.next().is_some_and(digit)
+            && rest.next().is_none()
+    };
+    let upper = stem.to_uppercase();
+    match upper.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => format!("_{plain}"),
+        s if numbered(s) => format!("_{plain}"),
+        _ => plain.to_owned(),
+    }
 }
 
 /// Name and extension (with its dot).
@@ -101,12 +135,7 @@ pub fn folder(to: &Folder) -> io::Result<PathBuf> {
     match to {
         Folder::Off => Err(io::ErrorKind::PermissionDenied.into()),
         Folder::At(dir) => Ok(dir.clone()),
-        Folder::Downloads => {
-            let user = fernsicht_core::desktop::desktop_user()
-                .ok_or_else(|| io::Error::other("nobody is logged in at the desktop"))?;
-            become_user(&user)?;
-            Ok(downloads_of(&user))
-        }
+        Folder::Downloads => system::downloads(),
     }
 }
 
@@ -114,58 +143,6 @@ pub fn folder(to: &Folder) -> io::Result<PathBuf> {
 fn candidates(name: &str) -> impl Iterator<Item = String> {
     let (stem, ext) = split(name);
     std::iter::once(name.to_owned()).chain((1..1000).map(move |n| format!("{stem} ({n}){ext}")))
-}
-
-/// The download folder in `user-dirs.dirs` (xdg-user-dirs), if it names
-/// one: `XDG_DOWNLOAD_DIR="$HOME/Downloads"`.
-pub fn download_dir(user_dirs: &str, home: &Path) -> Option<PathBuf> {
-    let value = user_dirs.lines().find_map(|l| {
-        let v = l.trim().strip_prefix("XDG_DOWNLOAD_DIR=")?.trim();
-        v.strip_prefix('"')?.strip_suffix('"')
-    })?;
-    match value.strip_prefix("$HOME/") {
-        Some(rest) => Some(home.join(rest)),
-        None if value.starts_with('/') => Some(PathBuf::from(value)),
-        // "$HOME/" alone means there is none.
-        None => None,
-    }
-}
-
-/// `user`'s download folder.
-pub fn downloads_of(user: &DesktopUser) -> PathBuf {
-    let dirs = std::fs::read_to_string(user.home.join(".config/user-dirs.dirs"));
-    dirs.ok()
-        .and_then(|t| download_dir(&t, &user.home))
-        .unwrap_or_else(|| user.home.join("Downloads"))
-}
-
-/// Makes this thread touch files as `user` from now on: the host runs as
-/// root, and a link in the user's folder must not lead it anywhere the
-/// user could not write. Raw system calls, because glibc's `setgroups`
-/// changes all threads (credentials(7), "C library/kernel differences").
-/// Leaving file-system uid 0 also drops the capabilities that skip file
-/// permissions (capabilities(7)). Nothing to do for a host that is the
-/// user already.
-pub fn become_user(user: &DesktopUser) -> io::Result<()> {
-    // SAFETY: plain system calls on integers; setgroups reads no group.
-    unsafe {
-        if libc::geteuid() == user.uid {
-            return Ok(());
-        }
-        if libc::syscall(libc::SYS_setgroups, 0usize, std::ptr::null::<libc::gid_t>()) != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // These two never fail but by keeping the old value, which the
-        // second call of each returns.
-        libc::syscall(libc::SYS_setfsgid, user.gid);
-        libc::syscall(libc::SYS_setfsuid, user.uid);
-        let gid = libc::syscall(libc::SYS_setfsgid, u32::MAX);
-        let uid = libc::syscall(libc::SYS_setfsuid, u32::MAX);
-        if (uid, gid) != (user.uid.into(), user.gid.into()) {
-            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
-        }
-    }
-    Ok(())
 }
 
 /// A file that is still arriving, hidden beside where it goes. Dropped
@@ -197,7 +174,7 @@ impl Unfinished {
     }
 
     pub fn write(&self, data: &[u8], offset: u64) -> io::Result<()> {
-        self.file.write_all_at(data, offset)
+        system::write_at(&self.file, data, offset)
     }
 
     /// The file is whole: gives it its name, or the next one free.
@@ -230,17 +207,11 @@ fn down(folder: PathBuf) -> io::Result<PathBuf> {
     }
 }
 
-/// Creates the first of `names` that is not there. For the user alone:
-/// what they are sent is nobody else's business.
+/// Creates the first of `names` that is not there, for the user alone.
 fn first_free(dir: &Path, names: impl Iterator<Item = String>) -> io::Result<(PathBuf, File)> {
     for name in names {
         let path = dir.join(name);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
+        match system::create_new(&path) {
             Ok(f) => return Ok((path, f)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
@@ -283,6 +254,26 @@ mod tests {
     }
 
     #[test]
+    fn windows_gets_names_it_takes() {
+        for (name, want) in [
+            ("Bericht März.pdf", "Bericht März.pdf"),
+            ("a.txt:hidden", "a.txt_hidden"),
+            ("what?*.txt", "what__.txt"),
+            ("CON", "_CON"),
+            ("nul.txt", "_nul.txt"),
+            ("Com1.log", "_Com1.log"),
+            ("COM².x", "_COM².x"),
+            ("compass.txt", "compass.txt"),
+            ("com10", "com10"),
+            ("dots. .", "dots"),
+            (".gitignore", ".gitignore"),
+            ("...", "_"),
+        ] {
+            assert_eq!(windows_name(name), want, "{name:?}");
+        }
+    }
+
+    #[test]
     fn a_way_there_only_leads_down() {
         for (name, want) in [
             ("a.txt", "a.txt"),
@@ -313,8 +304,11 @@ mod tests {
         assert_eq!(write("p/b.txt").unwrap(), d.join("p/b.txt"));
         assert_eq!(write("p/b.txt").unwrap(), d.join("p/b (1).txt"));
         // Neither through a link nor over a file.
-        std::os::unix::fs::symlink("/tmp", d.join("p/out")).unwrap();
-        assert!(write("p/out/a.txt").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/tmp", d.join("p/out")).unwrap();
+            assert!(write("p/out/a.txt").is_err());
+        }
         assert!(write("p/b.txt/a.txt").is_err());
         std::fs::remove_dir_all(&d).unwrap();
     }
@@ -341,25 +335,15 @@ mod tests {
     }
 
     #[test]
-    fn the_download_folder_is_the_desktops() {
-        let home = Path::new("/home/a");
-        let of = |t: &str| download_dir(t, home);
-        assert_eq!(
-            of("# x\nXDG_DOWNLOAD_DIR=\"$HOME/Heruntergeladen\"\n"),
-            Some("/home/a/Heruntergeladen".into())
-        );
-        assert_eq!(of("XDG_DOWNLOAD_DIR=\"/data/dl\""), Some("/data/dl".into()));
-        assert_eq!(of("XDG_DOWNLOAD_DIR=\"dl\""), None);
-        assert_eq!(of("XDG_DESKTOP_DIR=\"$HOME/x\""), None);
-    }
-
-    #[test]
     fn nothing_is_overwritten_and_nothing_unfinished_stays() {
         let d = dir("place");
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("a.txt"), "mine").unwrap();
         // A link to somewhere else is a name that is taken.
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/nowhere/x", d.join("a (1).txt")).unwrap();
+        #[cfg(not(unix))]
+        std::fs::write(d.join("a (1).txt"), "taken").unwrap();
         let f = Unfinished::create(&d, "a.txt").unwrap();
         f.write(b"ello", 1).unwrap();
         f.write(b"h", 0).unwrap();
@@ -368,35 +352,6 @@ mod tests {
         assert_eq!(std::fs::read(d.join("a.txt")).unwrap(), b"mine");
         drop(Unfinished::create(&d, "b.txt").unwrap());
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 3);
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    /// As root (CI's containers), the thread loses root's way around file
-    /// permissions, and other threads keep it.
-    #[test]
-    fn a_thread_can_become_the_user() {
-        // SAFETY: no preconditions.
-        if unsafe { libc::geteuid() } != 0 {
-            eprintln!("skipped: not root");
-            return;
-        }
-        let d = dir("user");
-        std::fs::create_dir_all(&d).unwrap();
-        let user = DesktopUser {
-            uid: 12345,
-            gid: 12345,
-            name: "x".into(),
-            home: d.clone(),
-        };
-        let at = d.clone();
-        std::thread::spawn(move || {
-            become_user(&user).unwrap();
-            let e = Unfinished::create(&at, "a").unwrap_err();
-            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
-        })
-        .join()
-        .unwrap();
-        assert!(Unfinished::create(&d, "a").is_ok());
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

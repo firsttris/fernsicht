@@ -27,13 +27,41 @@ impl Language {
     }
 
     /// What this process's environment asks for: the first of these that
-    /// is set and not empty decides (POSIX, locale(7)).
+    /// is set and not empty decides (POSIX, locale(7)). On Windows, which
+    /// does not set them, the language the system speaks.
     pub fn of_environment() -> Self {
         ["LC_ALL", "LC_MESSAGES", "LANG"]
             .iter()
             .find_map(|v| std::env::var(v).ok().filter(|l| !l.is_empty()))
+            .or_else(of_system)
             .map_or(Language::English, |l| Self::of_locale(&l))
     }
+}
+
+#[cfg(not(windows))]
+fn of_system() -> Option<String> {
+    None
+}
+
+/// The language Windows shows its own windows in ("de-DE").
+#[cfg(windows)]
+fn of_system() -> Option<String> {
+    use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+    // LOCALE_NAME_MAX_LENGTH
+    let mut name = [0u16; 85];
+    // SAFETY: the buffer is as long as said. A language id is a locale id
+    // with the default order (MAKELCID(id, SORT_DEFAULT)).
+    let len = unsafe {
+        LCIDToLocaleName(
+            GetUserDefaultUILanguage().into(),
+            name.as_mut_ptr(),
+            name.len() as i32,
+            0,
+        )
+    };
+    // With the closing zero; 0 is a failure.
+    let len = usize::try_from(len).ok()?.checked_sub(1)?;
+    String::from_utf16(&name[..len]).ok()
 }
 
 #[cfg(test)]
@@ -48,5 +76,15 @@ mod tests {
         for l in ["", "C", "C.UTF-8", "en_US.UTF-8", "fr_FR", "den_CA"] {
             assert_eq!(Language::of_locale(l), Language::English, "{l}");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_names_its_language() {
+        assert!(
+            of_system().is_some_and(|l| l.len() >= 2),
+            "{:?}",
+            of_system()
+        );
     }
 }

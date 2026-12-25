@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ash::vk;
 use fernsicht_codec::{DecodedFrame, Picture, PictureKind};
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+#[cfg(not(windows))]
+use raw_window_handle::HasWindowHandle;
+use raw_window_handle::{HandleError, HasDisplayHandle, WindowHandle};
 use winit::window::Window;
 
 use super::renderer::Target;
@@ -85,6 +87,21 @@ pub struct WindowPresenter {
 // presenter is used by one thread (&mut self).
 unsafe impl Send for WindowPresenter {}
 
+#[cfg(not(windows))]
+fn handle_of(window: &Window) -> Result<WindowHandle<'_>, HandleError> {
+    window.window_handle()
+}
+
+/// On Windows winit keeps the handle for the thread that runs the event
+/// loop, as much in Win32 wants it there. Presenting does not.
+#[cfg(windows)]
+fn handle_of(window: &Window) -> Result<WindowHandle<'_>, HandleError> {
+    use winit::platform::windows::WindowExtWindows;
+    // SAFETY: only for a Vulkan surface, which any thread may create and
+    // present to; the window lives as long as the presenter (an Arc).
+    unsafe { window.window_handle_any_thread() }
+}
+
 impl WindowPresenter {
     /// A presenter for `window` on the GPU `prefer` names (the decoder's,
     /// so its pictures import without a copy). While `tearing` is set
@@ -99,8 +116,7 @@ impl WindowPresenter {
             .display_handle()
             .map_err(|e| format!("display handle: {e}"))?
             .as_raw();
-        let handle = window
-            .window_handle()
+        let handle = handle_of(&window)
             .map_err(|e| format!("window handle: {e}"))?
             .as_raw();
         let extensions = ash_window::enumerate_required_extensions(display)

@@ -537,7 +537,7 @@ impl Renderer {
     /// unless it is the memory imported last.
     fn import_shared(
         &mut self,
-        memory: std::os::fd::BorrowedFd<'_>,
+        memory: fernsicht_capture::handle::HandleRef<'_>,
         size: u64,
         id: u64,
         device_uuid: [u8; 16],

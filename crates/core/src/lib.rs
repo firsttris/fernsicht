@@ -5,6 +5,7 @@
 
 pub mod clock;
 pub mod colour;
+#[cfg(not(windows))]
 pub mod desktop;
 pub mod language;
 pub mod latency;

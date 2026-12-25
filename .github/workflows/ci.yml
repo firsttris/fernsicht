@@ -253,6 +253,55 @@ jobs:
             exit 1
           fi
 
+  # The client on Windows: its crates' tests as Windows programs, and the
+  # client with its libraries as a folder to try. The host stays Linux.
+  windows:
+    name: Windows · client, clippy and tests
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      PACKAGES: >-
+        -p fernsicht-client -p fernsicht-codec -p fernsicht-render -p fernsicht-gpu
+        -p fernsicht-net -p fernsicht-proto -p fernsicht-secure -p fernsicht-core
+        -p fernsicht-files -p fernsicht-clipboard -p fernsicht-audio -p fernsicht-input
+        -p fernsicht-capture -p fernsicht-shader
+      FEATURES: --features fernsicht-client/window,fernsicht-client/vulkan,fernsicht-input/gamepad
+      # No Visual C++ runtime to install beside the client.
+      RUSTFLAGS: -D warnings -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # stable branch, 2026-09-11
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/windows-libs
+          key: windows-libs-${{ hashFiles('packaging/windows-libs.sh') }}
+      - name: FFmpeg, SDL3 and Opus
+        run: |
+          ./packaging/windows-libs.sh
+          echo "FFMPEG_DIR=$(cygpath -m "$PWD/target/windows-libs/ffmpeg")" >> "$GITHUB_ENV"
+          cygpath -w "$PWD/target/windows-libs/bin" >> "$GITHUB_PATH"
+      - run: cargo clippy $PACKAGES --lib --bins --tests $FEATURES
+      - run: scripts/annotate-failures.sh cargo test $PACKAGES --lib --bins --tests $FEATURES --no-fail-fast
+        env:
+          FERNSICHT_REQUIRE_OPUS: "1"
+          FERNSICHT_REQUIRE_SDL: "1"
+      - run: cargo build --release --locked -p fernsicht-client --features window,vulkan
+      - run: ./packaging/windows-client.sh
+      # What a user gets: it starts with nothing but its own folder.
+      - run: env -i SYSTEMROOT="$SYSTEMROOT" target/fernsicht-windows/fernsicht-client.exe --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fernsicht-client-windows
+          path: target/fernsicht-windows
+
   fuzz:
     name: Fuzz · ${{ matrix.target }}
     needs: changes

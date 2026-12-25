@@ -1,7 +1,7 @@
 name: Renovate · tarball sha256
 
 # On a Renovate branch (.github/renovate.json5): Renovate changes ffmpeg_version or sdl_version in
-# packaging/ffmpeg.sh and packaging/sdl3.sh only. This sets the sha256 the scripts check the
+# packaging/ffmpeg.sh, sdl3.sh and windows-libs.sh only. This sets the sha256 the scripts check the
 # tarball against, commits it and starts the runs that build it: CI (SDL3 for the tests) and, when
 # ffmpeg.sh changed (FFmpeg or its headers), Release on the branch (it only builds there, it
 # publishes from tags). A commit pushed with the workflow's token starts no workflow by itself,
@@ -9,7 +9,7 @@ name: Renovate · tarball sha256
 on:
   push:
     branches: ["renovate/**"]
-    paths: ["packaging/ffmpeg.sh", "packaging/sdl3.sh"]
+    paths: ["packaging/ffmpeg.sh", "packaging/sdl3.sh", "packaging/windows-libs.sh"]
 
 permissions:
   contents: write
@@ -38,6 +38,8 @@ jobs:
           pin packaging/ffmpeg.sh ffmpeg "https://ffmpeg.org/releases/ffmpeg-VERSION.tar.xz"
           pin packaging/sdl3.sh sdl \
             "https://github.com/libsdl-org/SDL/releases/download/release-VERSION/SDL3-VERSION.tar.gz"
+          pin packaging/windows-libs.sh sdl \
+            "https://github.com/libsdl-org/SDL/releases/download/release-VERSION/SDL3-VERSION-win32-x64.zip"
       - name: Commit and start the builds
         env:
           GH_TOKEN: ${{ github.token }}

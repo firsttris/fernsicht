@@ -53,20 +53,34 @@ fernsicht-input = { workspace = true, features = ["gamepad"] }
 fernsicht-clipboard.workspace = true
 fernsicht-files.workspace = true
 fernsicht-net.workspace = true
-libc.workspace = true
-libloading = { workspace = true, optional = true }
 fernsicht-proto.workspace = true
 fernsicht-secure.workspace = true
 fernsicht-render.workspace = true
 log.workspace = true
+socket2.workspace = true
 winit = { workspace = true, optional = true }
 raw-window-handle = { workspace = true, optional = true }
+
+[target.'cfg(not(windows))'.dependencies]
+libc.workspace = true
+libloading = { workspace = true, optional = true }
 wayland-backend = { workspace = true, optional = true }
 wayland-client = { workspace = true, optional = true }
 wayland-protocols = { workspace = true, optional = true }
 x11-dl = { workspace = true, optional = true }
 
-[dev-dependencies]
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(not(windows))'.dev-dependencies]
 wayland-server.workspace = true
 
 [lints]

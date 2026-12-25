@@ -231,6 +231,7 @@ fn a_file_cut_off_leaves_nothing_behind() {
     }
     // The file gets shorter while it goes: the sender gives up.
     f.set_len(0).unwrap();
+    drop(f);
     let end = |why| [("a".to_owned(), State::Failed(why))];
     assert_eq!(wait_for_ends(&sent, 1), end(Why::Changed));
     assert_eq!(wait_for_ends(&received, 1), end(Why::Cancelled));

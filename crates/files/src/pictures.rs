@@ -3,9 +3,6 @@
 //! sender and a receiver of their own, so that one does not wait behind a
 //! large file, and only the newest is worth sending.
 
-use std::fs::File;
-use std::io::Write;
-use std::os::fd::FromRawFd;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, unbounded};
@@ -63,7 +60,7 @@ impl Pictures {
         if echo || png.is_empty() || png.len() > MAX_PICTURE || self.last.as_ref() == Some(&png) {
             return false;
         }
-        match in_memory(&png) {
+        match crate::system::in_memory(&png) {
             Ok(file) => self.outbox.add_only(file),
             Err(e) => {
                 log::warn!("clipboard picture: {e}");
@@ -101,19 +98,4 @@ impl Pictures {
         }
         true
     }
-}
-
-/// Bytes as an open file without a name, for the sender.
-fn in_memory(bytes: &[u8]) -> std::io::Result<File> {
-    // SAFETY: a plain system call with a constant name; what it returns is
-    // a new descriptor nobody else owns.
-    let mut file = unsafe {
-        let fd = libc::memfd_create(c"fernsicht-picture".as_ptr(), libc::MFD_CLOEXEC);
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        File::from_raw_fd(fd)
-    };
-    file.write_all(bytes)?;
-    Ok(file)
 }

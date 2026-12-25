@@ -3,7 +3,14 @@
 
 use std::path::Path;
 
+/// This machine's name, if it has one.
+#[cfg(windows)]
+pub fn hostname() -> Option<String> {
+    hostname_from(&std::env::var("COMPUTERNAME").ok()?)
+}
+
 /// This machine's name (the kernel's hostname), if it has one.
+#[cfg(not(windows))]
 pub fn hostname() -> Option<String> {
     hostname_from(&std::fs::read_to_string("/proc/sys/kernel/hostname").ok()?)
 }
@@ -28,7 +35,7 @@ pub fn os_name() -> String {
     ["/etc/os-release", "/usr/lib/os-release"]
         .iter()
         .find_map(|p| os_name_from(&std::fs::read_to_string(p).ok()?))
-        .unwrap_or_else(|| "Linux".into())
+        .unwrap_or_else(|| if cfg!(windows) { "Windows" } else { "Linux" }.into())
 }
 
 /// A GPU's name from a pci.ids database: the marketing name in brackets

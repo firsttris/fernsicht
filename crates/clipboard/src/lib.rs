@@ -3,14 +3,48 @@
 //!
 //! - [`wayland`]: a Wayland desktop's clipboard through data control, the
 //!   protocol for clipboard managers (no window, no focus needed).
+//! - `windows`: Windows' clipboard.
 //! - [`transfer`]: a text across the lossy link, in chunks with
 //!   acknowledgements.
 
+#[cfg(any(windows, test))]
+mod dib;
 pub mod transfer;
+#[cfg(not(windows))]
 pub mod wayland;
+#[cfg(windows)]
+pub mod windows;
 
 pub use transfer::{CHUNK, Incoming, MAX_TEXT, Outgoing, Received, Reply, Sync};
-pub use wayland::{Clipboard, Content, Current};
+#[cfg(not(windows))]
+pub use wayland::Clipboard;
+#[cfg(windows)]
+pub use windows::Clipboard;
+
+/// What a clipboard holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Content {
+    Text(String),
+    /// A picture as PNG.
+    Picture(Vec<u8>),
+}
+
+impl From<&str> for Content {
+    fn from(text: &str) -> Self {
+        Content::Text(text.into())
+    }
+}
+
+/// Whether what the clipboard holds when it is opened counts as a
+/// change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Current {
+    /// It comes as the first of [`Clipboard::changes`].
+    Report,
+    /// Only what is copied from now on (the host: the client's clipboard
+    /// wins when a session starts).
+    Skip,
+}
 
 /// Whose clipboard a session shares.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

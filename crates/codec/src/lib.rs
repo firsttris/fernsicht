@@ -28,8 +28,7 @@ pub mod vaapi;
 #[cfg(feature = "vulkan")]
 pub mod vulkan;
 
-use std::os::fd::BorrowedFd;
-
+use fernsicht_capture::handle::HandleRef;
 use fernsicht_capture::{DmaBuf, Frame};
 use fernsicht_core::colour::Colour;
 use fernsicht_proto::Codec;
@@ -131,7 +130,7 @@ pub enum Picture<'a> {
     /// the next [`Decoder::picture`]. `id` changes when the memory does:
     /// an import of another id is stale.
     Exported {
-        memory: BorrowedFd<'a>,
+        memory: HandleRef<'a>,
         size: u64,
         id: u64,
         device_uuid: [u8; 16],

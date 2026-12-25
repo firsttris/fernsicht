@@ -11,8 +11,17 @@ publish.workspace = true
 crossbeam-channel.workspace = true
 fernsicht-core.workspace = true
 fernsicht-proto.workspace = true
-libc.workspace = true
 log.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
 
 [dev-dependencies]
 proptest.workspace = true

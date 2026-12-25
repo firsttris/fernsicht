@@ -10,7 +10,6 @@
 //! copies it into the encoder's image in the same submission
 //! ([`Converter::convert_with`]).
 
-use std::os::fd::{FromRawFd, OwnedFd};
 use std::sync::Arc;
 
 use ash::vk;
@@ -338,7 +337,7 @@ impl Converter {
 
     /// A new descriptor for the output memory (for CUDA's
     /// `cuImportExternalMemory`, which takes ownership of it).
-    pub fn export_output(&self) -> Result<OwnedFd, String> {
+    pub fn export_output(&self) -> Result<fernsicht_capture::handle::Handle, String> {
         let fd_api = self.gpu.memory_fd.as_ref().ok_or("no external memory")?;
         // SAFETY: the memory was allocated exportable as an opaque fd.
         unsafe {
@@ -349,7 +348,7 @@ impl Converter {
                         .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD),
                 )
                 .map_err(err("export output memory"))?;
-            Ok(OwnedFd::from_raw_fd(fd))
+            Ok(fernsicht_capture::handle::from_raw(fd))
         }
     }
 

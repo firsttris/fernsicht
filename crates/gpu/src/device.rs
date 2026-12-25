@@ -149,12 +149,19 @@ pub enum Prefer {
 impl Prefer {
     /// The GPU behind a render node such as `/dev/dri/renderD128`; `Best`
     /// if there is no such node.
+    #[cfg(not(windows))]
     pub fn render_node(path: &str) -> Self {
         use std::os::unix::fs::MetadataExt;
         std::fs::metadata(path).map_or(Prefer::Best, |m| {
             let (major, minor) = dev_numbers(m.rdev());
             Prefer::RenderNode(major, minor)
         })
+    }
+
+    /// Windows has no render nodes.
+    #[cfg(windows)]
+    pub fn render_node(_path: &str) -> Self {
+        Prefer::Best
     }
 
     fn matches(&self, c: &Candidate) -> bool {
@@ -168,6 +175,7 @@ impl Prefer {
 
 /// Major and minor of a device number (Linux's encoding, as glibc's
 /// `major()`/`minor()`).
+#[cfg(any(not(windows), test))]
 fn dev_numbers(dev: u64) -> (u32, u32) {
     let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
     let minor = (dev & 0xff) | ((dev >> 12) & !0xff);

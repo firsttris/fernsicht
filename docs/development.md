@@ -68,6 +68,24 @@ FERNSICHT_CLIENT=target/release/fernsicht-client apps/desktop/target/release/fer
 The app looks for the client next to itself, then in the `PATH`. `FERNSICHT_CLIENT` shows it the way
 as long as nothing is installed.
 
+### The client on Windows
+
+In Git Bash, with Rust (MSVC), Visual Studio's C++ tools, CMake and LLVM (for bindgen):
+
+```sh
+./packaging/windows-libs.sh      # FFmpeg, SDL3 and Opus into target/windows-libs
+FFMPEG_DIR=$(cygpath -m "$PWD/target/windows-libs/ffmpeg") RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo build --release -p fernsicht-client --features window,vulkan
+./packaging/windows-client.sh    # a folder that runs elsewhere: target/fernsicht-windows
+```
+
+CI does the same (**Windows · client, clippy and tests**) and keeps the folder as the artifact
+`fernsicht-client-windows`. Releases do not carry it yet, and there is no app for Windows: pairing
+and connecting work on the [command line](command-line.md).
+
+On Linux the crates compile for Windows with mingw-w64 (`--target x86_64-pc-windows-gnu`), and most
+of their tests run in Wine ([testing](testing.md#rust)). That finds most mistakes before CI does.
+
 ### The interfaces in a browser
 
 With demo data, no host needed:

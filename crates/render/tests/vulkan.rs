@@ -336,12 +336,13 @@ fn bad_pictures_are_errors_not_crashes() {
         r.render_to_rgba(Some(&odd), Over::default(), 64, 64)
             .is_err()
     );
+    let nothing = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let not_nv12 = fernsicht_capture::DmaBuf {
         width: 64,
         height: 64,
         fourcc: fernsicht_capture::dmabuf::formats::XRGB8888,
         modifier: 0,
-        objects: vec![Arc::new(std::fs::File::open("/dev/null").unwrap().into())],
+        objects: vec![Arc::new(std::fs::File::open(nothing).unwrap().into())],
         planes: vec![fernsicht_capture::DmaBufPlane {
             object: 0,
             offset: 0,

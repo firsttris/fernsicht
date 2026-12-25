@@ -17,6 +17,9 @@ pub mod pace;
 pub mod pictures;
 pub mod place;
 pub mod sending;
+#[cfg_attr(windows, path = "system/windows.rs")]
+#[cfg_attr(not(windows), path = "system/unix.rs")]
+mod system;
 pub mod tree;
 
 /// Pieces that may be on their way at once: 4 MiB, 60 MB/s over a round
