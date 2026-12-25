@@ -5,7 +5,9 @@ import { AppWindow, Unplug } from "lucide-react";
 import { useEffect } from "react";
 
 import { actions, deviceQuery, errorText, inApp, sessionQuery } from "../lib/api";
+import type { FileProgress } from "../lib/bindings/FileProgress";
 import { t } from "../strings";
+import { SentFile } from "./session-file";
 
 /**
  * Running session. In the desktop app the video itself is drawn by the
@@ -82,12 +84,22 @@ export function SessionPage() {
       onSelectMonitor={(i) => void actions.selectMonitor(i)}
       onDisconnect={() => void actions.disconnect().then(back)}
     >
-      {app ? <NativeWindowNotice name={name} away={session?.away ?? false} /> : undefined}
+      {app ? (
+        <NativeWindowNotice name={name} away={session?.away ?? false} file={session?.file} />
+      ) : undefined}
     </SessionView>
   );
 }
 
-function NativeWindowNotice({ name, away }: { name: string; away: boolean }) {
+function NativeWindowNotice({
+  name,
+  away,
+  file,
+}: {
+  name: string;
+  away: boolean;
+  file?: FileProgress | null;
+}) {
   if (away) {
     return (
       <div
@@ -113,6 +125,16 @@ function NativeWindowNotice({ name, away }: { name: string; away: boolean }) {
           "Dort gehen Maus und Tastatur an den Host, im Vollbild auch die Super-Taste und Alt+Tab. Strg+Alt+Umschalt+T öffnet dort die Leiste mit Ton, Latenz, Vollbild und Trennen, ebenso der Zeiger, wenn er oben in der Mitte kurz ruht. Strg+Alt+Entf und Co. gibt es hier oben unter „Tasten senden“.",
         )}
       </span>
+      {file ? (
+        <SentFile file={file} host={name} />
+      ) : (
+        <span>
+          {t(
+            "Dateien auf dieses oder das andere Fenster ziehen: Sie gehen in den Download-Ordner von „{name}“.",
+            { name },
+          )}
+        </span>
+      )}
     </div>
   );
 }

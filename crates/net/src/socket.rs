@@ -31,6 +31,9 @@ pub enum Dscp {
     Video = 34,
     /// EF: small and urgent, input, sound, pointer, feedback (WMM voice).
     Interactive = 46,
+    /// CS1: files, which use only what the rest leaves (WMM background,
+    /// RFC 8325 4.2.10; LE, its successor, is best effort to most Wi-Fi).
+    Background = 8,
 }
 
 impl Dscp {

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::Sender;
 use fernsicht_net::fec::FecConfig;
-use fernsicht_net::socket;
+use fernsicht_net::socket::{self, Dscp};
 use fernsicht_proto::{
     AudioHeader, HostAddress, MAX_DATAGRAM, Monitor, Monitors, SEALED_OVERHEAD, SealedHeader,
 };
@@ -32,6 +32,15 @@ impl Link {
                 let _ = tx.try_send(WebOut::Packet(packet.to_vec()));
                 Ok(())
             }
+        }
+    }
+
+    /// Sends a packet of a file, which waits behind everything else on
+    /// Wi-Fi.
+    pub(crate) fn send_background(&self, packet: &[u8]) -> std::io::Result<()> {
+        match self {
+            Link::Udp(l) => l.send_marked(packet, Some(Dscp::Background)),
+            Link::Web(_) => self.send(packet),
         }
     }
 
@@ -168,11 +177,20 @@ pub(crate) struct UdpLink {
 
 impl UdpLink {
     pub(crate) fn send(&self, packet: &[u8]) -> std::io::Result<()> {
+        self.send_marked(packet, None)
+    }
+
+    /// `mark`: other than the socket's own marking.
+    fn send_marked(&self, packet: &[u8], mark: Option<Dscp>) -> std::io::Result<()> {
+        let send = |p: &[u8]| match mark {
+            Some(m) => socket::send_marked(&self.socket, self.peer, p, m).map(|_| ()),
+            None => self.socket.send_to(p, self.peer).map(|_| ()),
+        };
         if !self.confirmed.load(Ordering::Acquire) {
             return Ok(());
         }
         let Some(crypto) = &self.crypto else {
-            return self.socket.send_to(packet, self.peer).map(|_| ());
+            return send(packet);
         };
         let mut buf = [0u8; MAX_DATAGRAM];
         let (counter, n) = crypto
@@ -183,9 +201,7 @@ impl UdpLink {
             counter,
         }
         .write(&mut buf);
-        self.socket
-            .send_to(&buf[..SealedHeader::LEN + n], self.peer)
-            .map(|_| ())
+        send(&buf[..SealedHeader::LEN + n])
     }
 
     /// Sends datagrams in one go: sealed (or copied) one after the other

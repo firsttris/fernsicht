@@ -1,0 +1,21 @@
+[package]
+name = "fernsicht-files"
+description = "Files between client and host: the transfer, its pace, and where they go"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+crossbeam-channel.workspace = true
+fernsicht-core.workspace = true
+fernsicht-proto.workspace = true
+libc.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

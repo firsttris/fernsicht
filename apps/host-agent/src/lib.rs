@@ -20,6 +20,7 @@ mod config;
 pub mod control;
 mod dispatch;
 mod encode;
+mod files;
 mod health;
 mod http;
 mod input;
@@ -95,6 +96,8 @@ pub struct HostAgent {
     web: Option<WebServer>,
     /// The ways to this host.
     reach: Arc<tailscale::Reach>,
+    /// Files for the connected device.
+    files: Arc<files::Outgoing>,
     /// Ends the thread that asks Tailscale.
     tailscale_stop: Arc<AtomicBool>,
 }
@@ -165,6 +168,7 @@ impl HostAgent {
             status,
             web,
             reach,
+            files: Arc::default(),
             tailscale_stop,
         })
     }
@@ -250,9 +254,12 @@ impl HostAgent {
         let t = control::serve(
             path,
             sec.clone(),
-            self.status.clone(),
-            self.cfg.settings.clone(),
-            self.reach.clone(),
+            control::Running {
+                session: self.status.clone(),
+                settings: self.cfg.settings.clone(),
+                reach: self.reach.clone(),
+                files: self.files.clone(),
+            },
             stop.clone(),
         )
         .with_context(|| format!("control socket {}", path.display()))?;

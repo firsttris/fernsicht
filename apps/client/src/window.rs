@@ -28,6 +28,7 @@ use crate::panels::Shown;
 use crate::toolbar::{self, Toolbar};
 
 mod bar;
+mod files;
 
 enum UserEvent {
     /// The client thread has ended (duration over, host gone, error).
@@ -42,6 +43,8 @@ enum UserEvent {
     Away(bool),
     /// The host takes no input from this device.
     ViewOnly,
+    /// How a file for the host goes.
+    File(fernsicht_client::files::FileProgress),
 }
 
 /// How the window behaves.
@@ -80,6 +83,8 @@ struct App {
     /// Keeps this screen on during the session. Before `window` for the
     /// same reason.
     awake: Option<crate::awake::KeepAwake>,
+    /// Files dropped on the window (Wayland). Before `window`, too.
+    drops: Option<crate::drops::Drops>,
     cfg: Option<ClientConfig>,
     stop: Arc<AtomicBool>,
     proxy: EventLoopProxy<UserEvent>,
@@ -129,6 +134,9 @@ struct App {
     refused: bool,
     /// The hint about the toolbar shows until then.
     hint_until: Option<Instant>,
+    /// Files dropped here go to the host.
+    files: Arc<fernsicht_client::files::FileShare>,
+    file: Option<files::Shown>,
     /// Buttons held whose press went to the host: their release does too,
     /// wherever the pointer is then.
     held: Vec<u16>,
@@ -397,6 +405,8 @@ impl ApplicationHandler<UserEvent> for App {
             self.shortcuts = crate::shortcuts::ShortcutLock::new(&window);
         }
         self.awake = crate::awake::KeepAwake::new(&window);
+        let files = self.files.clone();
+        self.drops = crate::drops::Drops::new(&window, move |path| files.send(path));
         self.hint_until = Some(Instant::now() + HINT);
         let for_presenter = window.clone();
         // Vulkan on the VAAPI decoder's GPU: its pictures import
@@ -425,14 +435,18 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        let before = (self.toolbar, self.hint_until);
+        let until = |f: &Option<files::Shown>| f.as_ref().and_then(|f| f.until);
+        let before = (self.toolbar, self.hint_until, until(&self.file));
         self.toolbar = toolbar::rested(self.toolbar, now);
         self.hint_until = self.hint_until.filter(|t| *t > now);
-        self.redraw |= before != (self.toolbar, self.hint_until);
+        self.file.take_if(|f| f.until.is_some_and(|t| t <= now));
+        self.redraw |= before != (self.toolbar, self.hint_until, until(&self.file));
         self.update_panels();
         self.update_pointer(event_loop);
         // The next time something changes without an event.
-        let next = self.toolbar.opens_at().into_iter().chain(self.hint_until);
+        let next = (self.toolbar.opens_at().into_iter())
+            .chain(self.hint_until)
+            .chain(until(&self.file));
         event_loop.set_control_flow(match next.min() {
             Some(when) => ControlFlow::WaitUntil(when),
             None => ControlFlow::Wait,
@@ -533,6 +547,8 @@ impl ApplicationHandler<UserEvent> for App {
                     input.push(e);
                 }
             }
+            // X11; on Wayland winit has no drag and drop (`drops`).
+            WindowEvent::DroppedFile(path) => self.files.send(path),
             _ => {}
         }
     }
@@ -568,6 +584,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Stats(s) => self.stats = Some(s),
             UserEvent::Away(away) => self.away = away,
             UserEvent::ViewOnly => self.only_watch(),
+            UserEvent::File(f) => self.file = Some(files::shown(f, Instant::now())),
         }
     }
 }
@@ -613,6 +630,11 @@ pub fn run(
     hud.on_stats(move |s| {
         let _ = proxy.send_event(UserEvent::Stats(s));
     });
+    let proxy = event_loop.create_proxy();
+    let files = cfg.files.clone();
+    files.on_progress(move |f| {
+        let _ = proxy.send_event(UserEvent::File(f.clone()));
+    });
     let pads_focused = Arc::new(AtomicBool::new(false));
     let _gamepads = match (&input, options.gamepads) {
         (Some(input), true) => fernsicht_input::gamepad::Gamepads::start(
@@ -651,6 +673,7 @@ pub fn run(
         pads_focused,
         shortcuts: None,
         awake: None,
+        drops: None,
         monitors,
         pointer,
         shown_pointer: None,
@@ -667,6 +690,8 @@ pub fn run(
         away: false,
         refused: false,
         hint_until: None,
+        files,
+        file: None,
         held: Vec::new(),
     };
     event_loop.run_app(&mut app)?;

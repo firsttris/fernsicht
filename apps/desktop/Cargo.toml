@@ -48,3 +48,4 @@ all = { level = "warn", priority = -1 }
 
 [dev-dependencies]
 escargot = "1.0"
+fernsicht-files = { path = "../../crates/files" }

@@ -11,6 +11,7 @@ talk to a running host (for example the system service).
 fernsicht-host-agent [OPTIONS]
 fernsicht-host-agent pair      # open pairing, show the PIN for the new device
 fernsicht-host-agent status    # the host's key, paired devices, the session
+fernsicht-host-agent send FILE …       # to the download folder of the connected device
 fernsicht-host-agent access X watch    # a device may only watch: no input, no clipboard (`control`: everything again)
 fernsicht-host-agent unpair X  # forget a paired device or remembered browser (its key, or a name only it has); its session ends
 fernsicht-host-agent disconnect  # end the running session (a device's or a browser's)
@@ -31,6 +32,7 @@ fernsicht-host-agent disconnect  # end the running session (a device's or a brow
 | `--audio` | `desktop` with KMS, `off` with the test pattern | `desktop` (what this computer plays), `tone` (440 Hz test tone), `off` |
 | `--input` | off | accept mouse, keyboard and gamepads from paired clients (virtual devices through `/dev/uinput`); with it the desktop's clipboard is shared |
 | `--no-clipboard` | | do not share the desktop's clipboard with clients |
+| `--no-files` | | take no files from clients (they go to the desktop user's download folder, only with `--input`) |
 | `--pair` | | open pairing for 5 minutes at start and show the PIN |
 | `--state-dir` | `/var/lib/fernsicht` as root, else `~/.config/fernsicht/host` | the host's key and paired clients |
 | `--control` | `/run/fernsicht/control.sock` for the service, else the user's runtime directory | the running host's control socket |
@@ -73,6 +75,7 @@ given).
 | `--no-audio` | | do not play the host's sound |
 | `--no-gamepad` | | leave this machine's gamepads out |
 | `--no-clipboard` | | do not share this machine's clipboard with the host |
+| `--no-files` | | take no files from the host (they go to the download folder) |
 | `--headless` | | no window: decode only and print the overlay |
 | `--record <file>` | | save the received video: `ffplay file.h264`; HEVC as `file.h265`; AV1 is raw OBUs, `ffplay -f obu file.obu` |
 | `--duration <s>` | until Ctrl+C | stop after this many seconds |

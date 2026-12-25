@@ -217,6 +217,10 @@ pub enum AppLine {
     Away {
         away: bool,
     },
+    /// A file for the host is on its way, there, or failed.
+    File {
+        file: crate::files::FileProgress,
+    },
     Stats(AppStats),
 }
 

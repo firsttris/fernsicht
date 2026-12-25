@@ -169,6 +169,9 @@ impl App {
                     .to_owned(),
             ]);
         }
+        if let Some(f) = &self.file {
+            return Some(super::files::text(&f.file, &self.title, self.language));
+        }
         self.hint_until
             .filter(|_| !self.toolbar.is_open())
             .map(|_| {

@@ -341,8 +341,10 @@ collected in [performance.md](performance.md).
    - Never run live: real KMS on the bazzite (HDMI-A-1). The user starts
      `sudo ./target/release/fernsicht-host-agent --capture kms --encoder nvenc --pair`
      on the bazzite, and the zentrale connects as the client.
-7. **Small things in the app:** file transfer (the clipboard works for
-   text).
+7. **File transfer:** built both ways and tested end to end (loss, a
+   narrow path) and with a compositor of the tests' own; not yet seen
+   live: dropping a file on the window in KDE, the root service writing
+   to a real user's download folder, a transfer over Wi-Fi.
 8. **Bitrate adaptation in the web viewer:** built (TWCC estimate, tested
    behind a simulated 3 Mbit/s link); not seen live on a phone over mobile
    data yet.

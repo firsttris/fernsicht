@@ -26,13 +26,15 @@ RuntimeDirectoryMode=0755
 # Hardening that leaves KMS, uinput, the GPU's clocks (/sys) and the
 # desktop's sound working. Only the capabilities it uses: KMS framebuffers
 # (SYS_ADMIN), /dev/uinput and the desktop user's sound socket and cookie
-# (DAC_*), thread priorities (SYS_NICE), large UDP buffers (NET_ADMIN).
+# (DAC_*), files written as that user (SETUID, SETGID), thread priorities (SYS_NICE), large UDP buffers (NET_ADMIN).
 # Not DeviceAllow= (or ProtectClock=, which sets it): any entry closes all
 # other devices (DRM, NVIDIA, uinput); not ProtectKernelTunables=: /sys.
-CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_SYS_NICE CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_SYS_NICE CAP_NET_ADMIN CAP_SETUID CAP_SETGID
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
+# Files a device sends go to the desktop user's download folder.
+ReadWritePaths=-/home -/var/home
 ProtectControlGroups=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

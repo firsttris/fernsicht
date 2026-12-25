@@ -149,6 +149,10 @@ impl HostAgent {
         let clipboard = (input.is_some() && !is_web)
             .then(|| crate::clipboard::open(&self.cfg.clipboard))
             .flatten();
+        let files = (input.is_some() && !is_web)
+            .then(|| crate::files::open(&self.cfg.files, &link, params.session_id))
+            .flatten();
+        let outgoing = (!is_web).then(|| self.files.connect(&link, params.session_id));
         let threads =
             self.spawn_threads(&pipe, (source, encoder, bounds), codec, web, &mut input)?;
 
@@ -178,6 +182,8 @@ impl HostAgent {
             input_seen: Dedup::default(),
             input_errors: RepeatedError::default(),
             clipboard,
+            files,
+            outgoing,
             _gpu: gpu,
             _awake: awake,
         };

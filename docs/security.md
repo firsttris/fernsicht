@@ -64,8 +64,8 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
 
 - The host service runs as root, because KMS capture needs `CAP_SYS_ADMIN` and input injection needs
   `/dev/uinput` (and `/dev/uhid` for DualSense pads). Its unit keeps only the capabilities it uses (`CAP_SYS_ADMIN`, `CAP_DAC_OVERRIDE`,
-  `CAP_DAC_READ_SEARCH`, `CAP_SYS_NICE`, `CAP_NET_ADMIN`), mounts the system read-only except its
-  state and runtime directories, and forbids loading kernel modules, new privileges, namespaces and
+  `CAP_DAC_READ_SEARCH`, `CAP_SYS_NICE`, `CAP_NET_ADMIN`, `CAP_SETUID`, `CAP_SETGID`), mounts the system read-only except its
+  state and runtime directories and `/home` (for files sent to the user), and forbids loading kernel modules, new privileges, namespaces and
   set-uid files (`packaging/fernsicht-host-agent.service`). A small privileged helper for capture only
   is a possible next step ([next steps](next-steps.md)).
 - The control socket (`/run/fernsicht/control.sock`) is local only; pairing and unpairing go through
@@ -76,9 +76,18 @@ WireGuard and IPsec do. Packets that fail to open are dropped silently.
   data control). Only a session that may control the desktop (input on) shares it; a view-only
   session and the web viewer never do, and `--no-clipboard` turns it off. Its texts travel inside
   the session's sealed packets.
+- **Files** are taken only from a session that may control the desktop. Of the name only the last part
+  counts, without control or direction characters and leading dots; nothing that exists is replaced
+  (“a (1).pdf”), and a file cut off is deleted. The root service writes them as the desktop's user: the
+  writing thread takes on their file-system user and group (`setfsuid`) and with that loses root's way
+  around permissions, so a link in the user's folder leads nowhere they could not write themselves. The
+  other way, the host reads a file as whoever asked for it on the control socket, and the client writes
+  it to its own user's download folder. A paired host can thus put files there without a question, as
+  a paired device can on the host; they are for the user alone (`0600`) and never opened or executable. `--no-files`
+  on either side turns it off.
 - **A device can be allowed to only watch** (the app's settings, or `fernsicht-host-agent access <name> watch`).
   It gets picture and sound and may switch the monitor. The host enforces it: such a session has no input
-  device and no clipboard, so whatever the client sends goes nowhere. It cannot end another device's session
+  device, no clipboard and sends no files, so whatever the client sends goes nowhere. It cannot end another device's session
   either. The change ends a session the device has running, and the next one starts with the new rights. This
   holds for paired devices and remembered browsers; someone who enters a PIN the host shows (a browser with
   the PIN, a device pairing again) gets full rights.

@@ -51,6 +51,10 @@ fuzz_target!(|data: &[u8]| {
         Packet::Clipboard(c, data) => c.encode(data, &mut buf),
         Packet::ClipboardAck(p) => p.encode(&mut buf),
         Packet::HostAddress(p) => p.encode(&mut buf),
+        Packet::FileOffer(p) => p.encode(&mut buf),
+        Packet::FileChunk(c, data) => c.encode(data, &mut buf),
+        Packet::FileAck(p) => p.encode(&mut buf),
+        Packet::FileCancel(p) => p.encode(&mut buf),
     };
     assert_eq!(Packet::decode(&buf[..n]), Ok(packet));
 });

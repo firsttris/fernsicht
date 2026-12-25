@@ -20,7 +20,7 @@
     </p>
     <ul>
       <li>KMS capture and hardware encoding (VAAPI, NVENC, Vulkan Video) in AV1, HEVC or H.264</li>
-      <li>Mouse, keyboard, sound, several monitors and a shared clipboard</li>
+      <li>Mouse, keyboard, sound, several monitors, a shared clipboard and files</li>
       <li>Gaming mode with a captured pointer and up to four controllers, 60 to 144 fps</li>
       <li>A web viewer served by the host, for any browser and phone in the LAN</li>
       <li>Forward error correction and bitrate adaptation for Wi-Fi and lossy networks</li>

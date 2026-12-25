@@ -1,0 +1,194 @@
+//! Files through both threads, over a link that loses packets.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use fernsicht_core::clock::now_us;
+use fernsicht_files::inbox::{Inbox, refuse};
+use fernsicht_files::outbox::Outbox;
+use fernsicht_files::place::Folder;
+use fernsicht_files::{Progress, State, Why};
+use fernsicht_proto::Packet;
+
+type Told = Arc<Mutex<Vec<Progress>>>;
+
+struct Link {
+    out: Arc<Outbox>,
+    sent: Told,
+    received: Told,
+    dir: PathBuf,
+}
+
+/// Loses about one packet in `lose` (0: none), the same ones each time.
+fn dice(lose: u32) -> impl Fn() -> bool {
+    let n = Mutex::new(0x9E37_79B9_7F4A_7C15u64);
+    move || {
+        let mut n = n.lock().unwrap();
+        *n ^= *n << 13;
+        *n ^= *n >> 7;
+        *n ^= *n << 17;
+        lose != 0 && (*n >> 20).is_multiple_of(u64::from(lose))
+    }
+}
+
+fn link(name: &str, lose: u32, takes: bool) -> Link {
+    let dir = std::env::temp_dir().join(format!("fs-across-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("from")).unwrap();
+    let (sent, received) = (Told::default(), Told::default());
+    let out: Arc<OnceLock<Arc<Outbox>>> = Arc::default();
+
+    let (back, lost) = (out.clone(), dice(lose));
+    let answers = move |p: &[u8]| {
+        if let (false, Ok(Packet::FileAck(a)), Some(out)) = (lost(), Packet::decode(p), back.get())
+        {
+            out.heard(a);
+        }
+    };
+    let told = received.clone();
+    let to = Folder::At(dir.join("to"));
+    let answers = Arc::new(answers);
+    let answer = answers.clone();
+    let inbox = Inbox::start(
+        1,
+        to,
+        move |p: &[u8]| answer(p),
+        move |p| told.lock().unwrap().push(p),
+    )
+    .unwrap();
+
+    let lost = dice(lose);
+    let there = move |p: &[u8]| {
+        if lost() {
+            return;
+        }
+        match Packet::decode(p).unwrap() {
+            Packet::FileOffer(o) if !takes => refuse(&o, |p| answers(p)),
+            Packet::FileOffer(o) => inbox.offered(&o),
+            Packet::FileChunk(c, data) => inbox.piece(c, data, now_us()),
+            Packet::FileCancel(c) => inbox.cancelled(&c),
+            p => panic!("{p:?}"),
+        }
+    };
+    let told = sent.clone();
+    let outbox = Arc::new(Outbox::start(1, there, move |p| told.lock().unwrap().push(p)).unwrap());
+    assert!(out.set(outbox.clone()).is_ok());
+    Link {
+        out: outbox,
+        sent,
+        received,
+        dir,
+    }
+}
+
+fn bytes(n: usize) -> Vec<u8> {
+    (0..n).map(|i| (i * 31 + i / 1024) as u8).collect()
+}
+
+fn ends(t: &Told) -> Vec<(String, State)> {
+    let t = t.lock().unwrap();
+    t.iter()
+        .filter(|p| p.state != State::Moving)
+        .map(|p| (p.name.clone(), p.state))
+        .collect()
+}
+
+fn wait_for_ends(t: &Told, n: usize) -> Vec<(String, State)> {
+    let until = Instant::now() + Duration::from_secs(40);
+    while ends(t).len() < n {
+        assert!(Instant::now() < until, "{:?}", t.lock().unwrap().last());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    ends(t)
+}
+
+fn put(l: &Link, name: &str, data: &[u8]) -> PathBuf {
+    let p = l.dir.join("from").join(name);
+    std::fs::write(&p, data).unwrap();
+    p
+}
+
+fn files_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| {
+            d.map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn files_arrive_whole_one_after_the_other_despite_losses() {
+    let l = link("loss", 30, true);
+    let (big, empty) = (bytes(1_500_001), Vec::new());
+    let path = put(&l, "groß.bin", &big);
+    l.out.add(path.clone(), None);
+    l.out.add(put(&l, "leer", &empty), None);
+    l.out.add(path, None);
+    let done = |n: &str| (n.to_owned(), State::Done);
+    assert_eq!(
+        wait_for_ends(&l.sent, 3),
+        [done("groß.bin"), done("leer"), done("groß.bin")]
+    );
+    assert_eq!(wait_for_ends(&l.received, 3)[2], done("groß (1).bin"));
+    let to = l.dir.join("to");
+    assert_eq!(files_in(&to), ["groß (1).bin", "groß.bin", "leer"]);
+    assert_eq!(std::fs::read(to.join("groß.bin")).unwrap(), big);
+    assert_eq!(std::fs::read(to.join("groß (1).bin")).unwrap(), big);
+    let last = l.sent.lock().unwrap().last().cloned().unwrap();
+    assert_eq!((last.done, last.size), (1_500_001, 1_500_001));
+    std::fs::remove_dir_all(&l.dir).unwrap();
+}
+
+#[test]
+fn what_cannot_be_sent_is_said() {
+    let l = link("refused", 0, false);
+    l.out.add(put(&l, "a", b"x"), None);
+    l.out.add(l.dir.join("from"), None);
+    l.out.add("/dev/null".into(), None);
+    l.out.add(l.dir.join("nothing"), None);
+    let why: Vec<State> = wait_for_ends(&l.sent, 4).into_iter().map(|e| e.1).collect();
+    let unreadable = State::Failed(Why::Unreadable);
+    assert_eq!(
+        why,
+        [
+            State::Failed(Why::Refused),
+            unreadable,
+            unreadable,
+            unreadable
+        ]
+    );
+    assert!(files_in(&l.dir.join("to")).is_empty());
+    std::fs::remove_dir_all(&l.dir).unwrap();
+}
+
+#[test]
+fn a_file_cut_off_leaves_nothing_behind() {
+    let l = link("cut", 0, true);
+    let Link {
+        out,
+        sent,
+        received,
+        dir,
+    } = l;
+    let path = dir.join("from/a");
+    // Larger than what goes in the moment before the session ends.
+    let f = std::fs::File::create(&path).unwrap();
+    f.set_len(20_000_000_000).unwrap();
+    out.add(path, None);
+    let until = Instant::now() + Duration::from_secs(20);
+    while received.lock().unwrap().is_empty() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The file gets shorter while it goes: the sender gives up.
+    f.set_len(0).unwrap();
+    let end = |why| [("a".to_owned(), State::Failed(why))];
+    assert_eq!(wait_for_ends(&sent, 1), end(Why::Changed));
+    assert_eq!(wait_for_ends(&received, 1), end(Why::Cancelled));
+    assert!(files_in(&dir.join("to")).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

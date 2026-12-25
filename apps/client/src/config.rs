@@ -70,6 +70,11 @@ pub struct ClientConfig {
     /// Whose clipboard the session shares with the host (with input only).
     /// Off by default here: the program turns it on.
     pub clipboard: fernsicht_clipboard::Place,
+    /// Files for the host, handed in by the window and the app.
+    pub files: Arc<crate::files::FileShare>,
+    /// Where files the host sends go. Off by default here: the program
+    /// turns it on.
+    pub downloads: fernsicht_files::place::Folder,
 }
 
 impl Default for ClientConfig {
@@ -102,6 +107,8 @@ impl Default for ClientConfig {
             security: None,
             record: None,
             clipboard: fernsicht_clipboard::Place::Off,
+            files: Arc::default(),
+            downloads: fernsicht_files::place::Folder::Off,
         }
     }
 }

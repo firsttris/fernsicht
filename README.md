@@ -64,7 +64,7 @@ Briefly per area; the details are on the linked page of the [documentation](http
 
 | Area | What Fernsicht does |
 |---|---|
-| 🖥️ [Remote desktop](https://firsttris.github.io/fernsicht/app.html#a-session) | Mouse and keyboard reliably over UDP, every event exactly once; the pointer drawn by the client so it never lags; several monitors with switching in the session; system keys (Meta, Alt+Tab, Ctrl+Alt+Del) in fullscreen or from a menu; a shared clipboard (text, on KDE, Sway, Hyprland, COSMIC); a lost connection comes back by itself |
+| 🖥️ [Remote desktop](https://firsttris.github.io/fernsicht/app.html#a-session) | Mouse and keyboard reliably over UDP, every event exactly once; the pointer drawn by the client so it never lags; several monitors with switching in the session; system keys (Meta, Alt+Tab, Ctrl+Alt+Del) in fullscreen or from a menu; a shared clipboard (text, on KDE, Sway, Hyprland, COSMIC); files by drag and drop, both ways; a lost connection comes back by itself |
 | 🎮 [Game streaming](https://firsttris.github.io/fernsicht/app.html#gamepads) | Gaming mode with a captured pointer (relative mouse), up to four controllers that appear on the host as Xbox 360 pads Steam knows (any layout through SDL3, rumble back to the controller), PlayStation pads as DualSense pads with gyro and touchpad, 60 to 144 fps |
 | ⚡ [Low latency](https://firsttris.github.io/fernsicht/video.html) | KMS capture at vblank, zero-copy into VAAPI, NVENC or Vulkan Video, low-latency encoder settings, Reed-Solomon FEC (retransmits only in the LAN, for what FEC cannot repair), UDP paced at the rate the path delivers, a per-stage [latency overlay](https://firsttris.github.io/fernsicht/app.html#latency-overlay) |
 | 🎞️ [AV1, HEVC, H.264](https://firsttris.github.io/fernsicht/video.html#codecs) | Each session takes the best codec both sides do in hardware, switchable in the settings; 10-bit desktops stream in 10 bit (HEVC Main 10, AV1) without banding; HDR desktops are recognised and tone-mapped for the client's display |
@@ -263,7 +263,7 @@ Build features, the test layers, the GPU runners and the release flow are in
 
 | Folder | Content |
 |---|---|
-| `crates/` | The pipeline: `core`, `proto` (packet format), `net` (FEC, pacing, clock sync), `capture` (KMS), `gpu`, `codec` (VAAPI, NVENC/NVDEC), `render` (Vulkan), `input`, `clipboard`, `audio`, `secure` (pairing, Noise) |
+| `crates/` | The pipeline: `core`, `proto` (packet format), `net` (FEC, pacing, clock sync), `capture` (KMS), `gpu`, `codec` (VAAPI, NVENC/NVDEC), `render` (Vulkan), `input`, `clipboard`, `files`, `audio`, `secure` (pairing, Noise) |
 | `apps/host-agent` | `fernsicht-host-agent`: the host service, sessions, the web viewer and WebRTC |
 | `apps/client` | `fernsicht-client`: network, decoding, the Vulkan window, discovery and pairing |
 | `apps/desktop` | The Tauri app around `web/client-ui`: devices, pairing, sessions, sharing this computer |

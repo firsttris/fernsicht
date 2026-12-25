@@ -90,6 +90,8 @@ pub struct DirectionStats {
     pub reordered: AtomicU64,
     /// Marked CE by the bottleneck.
     pub ce_marked: AtomicU64,
+    /// How long datagrams waited for the bottleneck: all together, µs.
+    pub waited_us: AtomicU64,
 }
 
 /// What the link observed.
@@ -396,6 +398,8 @@ fn forward(
         let wire = Duration::from_micros(data.len() as u64 * 8_000 / u64::from(imp.rate_kbps));
         path.busy_until = Some(start + wire);
         queued = wait + wire;
+        let us = queued.as_micros() as u64;
+        stats.waited_us.fetch_add(us, Ordering::Relaxed);
         ce = imp.mark_ce_above.is_some_and(|above| wait > above);
         if ce {
             stats.ce_marked.fetch_add(1, Ordering::Relaxed);

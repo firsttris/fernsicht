@@ -13,6 +13,8 @@
 //!                                  may only watch; ends its session)
 //! {"cmd":"disconnect"}           → {"ok":true} (ends the running session)
 //! {"cmd":"set","gpu_boost":true} → {"ok":true} (kept in the state directory)
+//! {"cmd":"send","path":"/home/x/a.pdf"} → {"ok":true} (that file goes to the
+//!                                  connected device; read as the caller)
 //! ```
 //!
 //! Who may ask: root, the user the host runs as, and the user at the
@@ -30,6 +32,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::files::Outgoing;
 use crate::tailscale::Reach;
 use crate::{HostSecurity, HostSettings};
 
@@ -52,6 +55,10 @@ pub enum Request {
     },
     Set {
         gpu_boost: Option<bool>,
+    },
+    /// Send a file to the connected device; read as the caller.
+    Send {
+        path: PathBuf,
     },
 }
 
@@ -138,6 +145,15 @@ pub struct SessionStatus {
 /// Shared between the host's loop (writes) and the socket (reads).
 pub type StatusCell = Arc<Mutex<Option<SessionStatus>>>;
 
+/// What the control socket reports and reaches, besides the paired devices.
+#[derive(Clone, Default)]
+pub struct Running {
+    pub session: StatusCell,
+    pub settings: Arc<HostSettings>,
+    pub reach: Arc<Reach>,
+    pub files: Arc<Outgoing>,
+}
+
 /// Where the control socket goes by default: `/run/fernsicht` as root,
 /// the user's runtime directory otherwise.
 pub fn default_path() -> PathBuf {
@@ -171,9 +187,7 @@ pub fn handle(
     uid: u32,
     allowed: &[u32],
     sec: &HostSecurity,
-    session: &StatusCell,
-    settings: &HostSettings,
-    reach: &Reach,
+    run: &Running,
 ) -> Value {
     if !allowed.contains(&uid) {
         return failed("not allowed: only root and the desktop's user");
@@ -204,11 +218,11 @@ pub fn handle(
                     paired_at: b.paired_at,
                 }))
                 .collect(),
-            session: session.lock().ok().and_then(|s| s.clone()),
+            session: run.session.lock().ok().and_then(|s| s.clone()),
             pairing: sec.pairing_remaining().map(|d| d.as_secs()),
-            gpu_boost: settings.gpu_boost(),
-            tailnet: reach.tailnet(),
-            viewer: reach.viewer(),
+            gpu_boost: run.settings.gpu_boost(),
+            tailnet: run.reach.tailnet(),
+            viewer: run.reach.viewer(),
         }),
         Request::Pair => {
             let pin = fernsicht_secure::pairing::new_pin();
@@ -220,7 +234,7 @@ pub fn handle(
         }
         Request::Set {
             gpu_boost: Some(on),
-        } => match settings.set_gpu_boost(on) {
+        } => match run.settings.set_gpu_boost(on) {
             Ok(()) => done(),
             Err(e) => failed(&format!("saving the setting: {e}")),
         },
@@ -240,6 +254,10 @@ pub fn handle(
         Request::Access { device, view_only } => match sec.set_view_only(&device, view_only) {
             Ok(()) => done(),
             Err(e) => failed(&format!("{device}: {e}")),
+        },
+        Request::Send { path } => match run.files.send(path, uid) {
+            Ok(()) => done(),
+            Err(e) => failed(e),
         },
         Request::Unpair { device: None } => failed("which device?"),
     }
@@ -296,9 +314,7 @@ pub fn allowed_uids() -> Vec<u32> {
 pub fn serve(
     path: &Path,
     sec: Arc<HostSecurity>,
-    session: StatusCell,
-    settings: Arc<HostSettings>,
-    reach: Arc<Reach>,
+    run: Running,
     stop: Arc<AtomicBool>,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {
     if let Some(dir) = path.parent() {
@@ -319,15 +335,7 @@ pub fn serve(
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let allowed = allowed_uids();
-                        answer(
-                            stream,
-                            &allowed,
-                            &sec,
-                            &session,
-                            &settings,
-                            &reach,
-                            REQUEST_TIME,
-                        );
+                        answer(stream, &allowed, &sec, &run, REQUEST_TIME);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(50));
@@ -352,9 +360,7 @@ fn answer(
     stream: UnixStream,
     allowed: &[u32],
     sec: &HostSecurity,
-    session: &StatusCell,
-    settings: &HostSettings,
-    reach: &Reach,
+    run: &Running,
     within: Duration,
 ) {
     let _ = stream.set_nonblocking(false);
@@ -364,17 +370,13 @@ fn answer(
     // Who it is comes first: a caller who may not ask is answered without
     // reading anything.
     if !allowed.contains(&uid) {
-        let _ = writeln!(
-            w,
-            "{}",
-            handle("", uid, allowed, sec, session, settings, reach)
-        );
+        let _ = writeln!(w, "{}", handle("", uid, allowed, sec, run));
         return;
     }
     let Some(line) = read_line_within(&stream, within) else {
         return;
     };
-    let reply = handle(line.trim(), uid, allowed, sec, session, settings, reach);
+    let reply = handle(line.trim(), uid, allowed, sec, run);
     let _ = writeln!(w, "{reply}");
 }
 
@@ -454,9 +456,7 @@ mod tests {
             ours,
             &[],
             &sec(),
-            &StatusCell::default(),
-            &HostSettings::default(),
-            &Reach::default(),
+            &Running::default(),
             Duration::from_secs(5),
         );
         assert!(started.elapsed() < Duration::from_secs(1));
@@ -484,9 +484,7 @@ mod tests {
             ours,
             &[me],
             &sec(),
-            &StatusCell::default(),
-            &HostSettings::default(),
-            &Reach::default(),
+            &Running::default(),
             Duration::from_millis(200),
         );
         assert!(started.elapsed() < Duration::from_millis(600));
@@ -501,9 +499,7 @@ mod tests {
             1000,
             &[1000],
             &s,
-            &StatusCell::default(),
-            &HostSettings::default(),
-            &Reach::default(),
+            &Running::default(),
         );
         assert_eq!(r["ok"], true);
         assert!(s.take_end_request());
@@ -513,69 +509,29 @@ mod tests {
     #[test]
     fn status_pair_and_unpair() {
         let s = sec();
-        let cell: StatusCell = Arc::default();
-        let st = handle(
-            r#"{"cmd":"status"}"#,
-            1000,
-            &[1000],
-            &s,
-            &cell,
-            &HostSettings::default(),
-            &Reach::default(),
-        );
+        let run = Running::default();
+        let st = handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run);
         assert_eq!(st["ok"], true);
         assert_eq!(st["name"], "zentrale");
         assert_eq!(st["paired"][0]["name"], "bazzite");
         assert_eq!(st["session"], Value::Null);
         assert_eq!(st["pairing"], Value::Null);
 
-        let p = handle(
-            r#"{"cmd":"pair"}"#,
-            1000,
-            &[1000],
-            &s,
-            &cell,
-            &HostSettings::default(),
-            &Reach::default(),
-        );
+        let p = handle(r#"{"cmd":"pair"}"#, 1000, &[1000], &s, &run);
         assert_eq!(p["pin"].as_str().unwrap().len(), 6);
         assert!(
-            handle(
-                r#"{"cmd":"status"}"#,
-                1000,
-                &[1000],
-                &s,
-                &cell,
-                &HostSettings::default(),
-                &Reach::default()
-            )["pairing"]
+            handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run)["pairing"]
                 .as_u64()
                 .unwrap()
                 > 290
         );
-        handle(
-            r#"{"cmd":"stop_pairing"}"#,
-            1000,
-            &[1000],
-            &s,
-            &cell,
-            &HostSettings::default(),
-            &Reach::default(),
-        );
+        handle(r#"{"cmd":"stop_pairing"}"#, 1000, &[1000], &s, &run);
         assert_eq!(
-            handle(
-                r#"{"cmd":"status"}"#,
-                1000,
-                &[1000],
-                &s,
-                &cell,
-                &HostSettings::default(),
-                &Reach::default()
-            )["pairing"],
+            handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run)["pairing"],
             Value::Null
         );
 
-        *cell.lock().unwrap() = Some(SessionStatus {
+        *run.session.lock().unwrap() = Some(SessionStatus {
             client: "bazzite".into(),
             address: "192.168.178.20:5000".into(),
             width: 2560,
@@ -584,15 +540,7 @@ mod tests {
             encrypted: true,
             since: 7,
         });
-        let st = handle(
-            r#"{"cmd":"status"}"#,
-            0,
-            &[0],
-            &s,
-            &cell,
-            &HostSettings::default(),
-            &Reach::default(),
-        );
+        let st = handle(r#"{"cmd":"status"}"#, 0, &[0], &s, &run);
         assert_eq!(st["session"]["width"], 2560);
 
         let u = handle(
@@ -600,9 +548,7 @@ mod tests {
             1000,
             &[1000],
             &s,
-            &cell,
-            &HostSettings::default(),
-            &Reach::default(),
+            &run,
         );
         assert_eq!(u["ok"], true);
         assert!(s.paired().is_empty());
@@ -611,9 +557,7 @@ mod tests {
             1000,
             &[1000],
             &s,
-            &cell,
-            &HostSettings::default(),
-            &Reach::default(),
+            &run,
         );
         assert_eq!(again["ok"], false);
     }
@@ -621,30 +565,23 @@ mod tests {
     #[test]
     fn the_gpu_boost_setting_is_kept() {
         let s = sec();
-        let cell: StatusCell = Arc::default();
         let dir = std::env::temp_dir().join(format!("fernsicht-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("settings.json");
-        let set = HostSettings::load(file.clone());
+        let set = Arc::new(HostSettings::load(file.clone()));
+        let run = Running {
+            settings: set.clone(),
+            ..Running::default()
+        };
         assert!(set.gpu_boost(), "on unless switched off");
-        let st = handle(
-            r#"{"cmd":"status"}"#,
-            1000,
-            &[1000],
-            &s,
-            &cell,
-            &set,
-            &Reach::default(),
-        );
+        let st = handle(r#"{"cmd":"status"}"#, 1000, &[1000], &s, &run);
         assert_eq!(st["gpu_boost"], true);
         let r = handle(
             r#"{"cmd":"set","gpu_boost":false}"#,
             1000,
             &[1000],
             &s,
-            &cell,
-            &set,
-            &Reach::default(),
+            &run,
         );
         assert_eq!(r["ok"], true);
         assert!(!set.gpu_boost());
@@ -652,26 +589,10 @@ mod tests {
             !HostSettings::load(file.clone()).gpu_boost(),
             "kept on disk"
         );
-        let bad = handle(
-            r#"{"cmd":"set"}"#,
-            1000,
-            &[1000],
-            &s,
-            &cell,
-            &set,
-            &Reach::default(),
-        );
+        let bad = handle(r#"{"cmd":"set"}"#, 1000, &[1000], &s, &run);
         assert_eq!(bad["ok"], false);
         // A stranger may not change it.
-        let r = handle(
-            r#"{"cmd":"set","gpu_boost":true}"#,
-            1001,
-            &[1000],
-            &s,
-            &cell,
-            &set,
-            &Reach::default(),
-        );
+        let r = handle(r#"{"cmd":"set","gpu_boost":true}"#, 1001, &[1000], &s, &run);
         assert_eq!(r["ok"], false);
         assert!(!set.gpu_boost());
         // A broken file: the default.
@@ -683,54 +604,28 @@ mod tests {
     #[test]
     fn strangers_and_nonsense_are_turned_away() {
         let s = sec();
-        let cell: StatusCell = Arc::default();
-        let r = handle(
-            r#"{"cmd":"pair"}"#,
-            1001,
-            &[0, 1000],
-            &s,
-            &cell,
-            &HostSettings::default(),
-            &Reach::default(),
-        );
+        let run = Running::default();
+        let r = handle(r#"{"cmd":"pair"}"#, 1001, &[0, 1000], &s, &run);
         assert_eq!(r["ok"], false);
         assert!(s.pairing_remaining().is_none(), "no pairing for strangers");
+        assert_eq!(handle("hello", 1000, &[1000], &s, &run)["ok"], false);
         assert_eq!(
-            handle(
-                "hello",
-                1000,
-                &[1000],
-                &s,
-                &cell,
-                &HostSettings::default(),
-                &Reach::default()
-            )["ok"],
+            handle(r#"{"cmd":"rm -rf"}"#, 1000, &[1000], &s, &run)["ok"],
             false
         );
         assert_eq!(
-            handle(
-                r#"{"cmd":"rm -rf"}"#,
-                1000,
-                &[1000],
-                &s,
-                &cell,
-                &HostSettings::default(),
-                &Reach::default()
-            )["ok"],
+            handle(r#"{"cmd":"unpair"}"#, 1000, &[1000], &s, &run)["ok"],
             false
         );
-        assert_eq!(
-            handle(
-                r#"{"cmd":"unpair"}"#,
-                1000,
-                &[1000],
-                &s,
-                &cell,
-                &HostSettings::default(),
-                &Reach::default()
-            )["ok"],
-            false
-        );
+    }
+
+    #[test]
+    fn a_file_needs_a_session_and_its_whole_path() {
+        let ask = |request| handle(request, 1000, &[1000], &sec(), &Running::default());
+        let r = ask(r#"{"cmd":"send","path":"/tmp/a.txt"}"#);
+        assert_eq!(r["error"], crate::files::NOBODY);
+        let r = ask(r#"{"cmd":"send","path":"a.txt"}"#);
+        assert_eq!(r["error"], crate::files::NOT_WHOLE);
     }
 
     #[test]
@@ -739,15 +634,7 @@ mod tests {
         let path = dir.join("control.sock");
         let s = Arc::new(sec());
         let stop = Arc::new(AtomicBool::new(false));
-        let t = serve(
-            &path,
-            s.clone(),
-            Arc::default(),
-            Arc::default(),
-            Arc::default(),
-            stop.clone(),
-        )
-        .unwrap();
+        let t = serve(&path, s.clone(), Running::default(), stop.clone()).unwrap();
         let st: Status = ask(&path, &Request::Status).unwrap();
         assert_eq!(st.name, "zentrale");
         assert_eq!(st.paired[0].name, "bazzite");

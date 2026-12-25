@@ -51,6 +51,7 @@ fernsicht-gpu = { workspace = true, optional = true }
 fernsicht-core.workspace = true
 fernsicht-input = { workspace = true, features = ["gamepad"] }
 fernsicht-clipboard.workspace = true
+fernsicht-files.workspace = true
 fernsicht-net.workspace = true
 libc.workspace = true
 libloading = { workspace = true, optional = true }
@@ -66,6 +67,7 @@ wayland-protocols = { workspace = true, optional = true }
 x11-dl = { workspace = true, optional = true }
 
 [dev-dependencies]
+wayland-server.workspace = true
 
 [lints]
 workspace = true

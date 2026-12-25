@@ -4,10 +4,15 @@
 //! packet kind and flags. All integers are little-endian. Parsing never
 //! panics and never allocates; malformed input yields a [`DecodeError`].
 
+mod files;
 mod wire;
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 
+pub use files::{
+    FILE_CHUNK, FileAck, FileCancel, FileChunk, FileOffer, FileState, Gap, MAX_FILE_LEN,
+    MAX_FILE_NAME, MAX_GAPS,
+};
 use thiserror::Error;
 use wire::{Reader, Writer};
 
@@ -64,6 +69,10 @@ pub enum Kind {
     Clipboard = 24,
     ClipboardAck = 25,
     HostAddress = 26,
+    FileOffer = 27,
+    FileChunk = 28,
+    FileAck = 29,
+    FileCancel = 30,
 }
 
 impl Kind {
@@ -95,6 +104,10 @@ impl Kind {
             24 => Kind::Clipboard,
             25 => Kind::ClipboardAck,
             26 => Kind::HostAddress,
+            27 => Kind::FileOffer,
+            28 => Kind::FileChunk,
+            29 => Kind::FileAck,
+            30 => Kind::FileCancel,
             _ => return None,
         })
     }
@@ -128,7 +141,11 @@ impl Kind {
             | Kind::Rumble
             | Kind::Clipboard
             | Kind::ClipboardAck
-            | Kind::HostAddress => 0,
+            | Kind::HostAddress
+            | Kind::FileOffer
+            | Kind::FileChunk
+            | Kind::FileAck
+            | Kind::FileCancel => 0,
         }
     }
 }
@@ -1961,6 +1978,11 @@ pub enum Packet<'a> {
     Clipboard(ClipboardChunk, &'a [u8]),
     ClipboardAck(ClipboardAck),
     HostAddress(HostAddress),
+    FileOffer(FileOffer<'a>),
+    /// A piece of a file, and its bytes.
+    FileChunk(FileChunk, &'a [u8]),
+    FileAck(FileAck),
+    FileCancel(FileCancel),
 }
 
 impl<'a> Packet<'a> {
@@ -2120,6 +2142,13 @@ impl<'a> Packet<'a> {
                 }
                 Packet::Rumble(m)
             }
+            Kind::FileOffer => Packet::FileOffer(FileOffer::read(r)?),
+            Kind::FileChunk => {
+                let (c, data) = FileChunk::read(r)?;
+                Packet::FileChunk(c, data)
+            }
+            Kind::FileAck => Packet::FileAck(FileAck::read(r)?),
+            Kind::FileCancel => Packet::FileCancel(FileCancel::read(r)?),
             Kind::HostAddress => {
                 let a = HostAddress::read(&mut r)?;
                 if !r.is_empty() {
