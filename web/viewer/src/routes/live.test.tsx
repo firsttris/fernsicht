@@ -448,9 +448,16 @@ describe("Web-Viewer am Host", () => {
     fireEvent.keyDown(mode, { code: "Tab", key: "Tab" });
     fireEvent.keyDown(mode, { code: "Enter", key: "Enter" });
     expect(keys()).toEqual([]);
+    // Let go in the toolbar what was pressed on the page.
+    fireEvent.keyDown(document.body, { code: "ControlLeft" });
+    fireEvent.keyUp(mode, { code: "ControlLeft" });
+    expect(keys()).toEqual([
+      { t: "k", c: 29, p: true },
+      { t: "k", c: 29, p: false },
+    ]);
     // From the page itself they go to the host.
     fireEvent.keyDown(document.body, { code: "KeyA" });
-    expect(keys()).toEqual([{ t: "k", c: 30, p: true }]);
+    expect(keys().slice(2)).toEqual([{ t: "k", c: 30, p: true }]);
   });
 
   it("mutes the host's sound", async () => {

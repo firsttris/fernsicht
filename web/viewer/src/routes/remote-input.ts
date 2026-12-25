@@ -12,7 +12,7 @@ import {
   toAbsolute,
   wheelStep,
 } from "../lib/input";
-import { keysGoToHost, linuxKeyCode } from "../lib/keys";
+import { keyStep, keysGoToHost } from "../lib/keys";
 import { type TouchMode, type Zoom, createTouchController } from "../lib/touch";
 
 /** Gamepads: polled once per frame (the API has no events for changes).
@@ -131,18 +131,18 @@ export function useRemoteInput(
       const { dx, dy } = step;
       if (dx || dy) session.send({ t: "w", dx, dy });
     };
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    let keys: readonly number[] = [];
     const onKey = (e: KeyboardEvent) => {
-      // The session's own controls keep their keys.
-      if (session.viewOnly || !keysGoToHost(e.target)) return;
-      // Strg+Alt+F shows and hides the toolbar, Strg+Alt+T goes into it.
-      if (e.ctrlKey && e.altKey && (e.code === "KeyF" || e.code === "KeyT")) return;
-      const code = linuxKeyCode(e.code);
-      if (code === undefined) return;
-      e.preventDefault();
-      if (!e.repeat) session.send({ t: "k", c: code, p: e.type === "keydown" });
+      if (session.viewOnly) return;
+      const step = keyStep(keys, e, keysGoToHost(e.target), mac);
+      keys = step.held;
+      if (step.handled) e.preventDefault();
+      for (const m of step.messages) session.send(m);
     };
     const release = () => {
       held = 0;
+      keys = [];
       session.send({ t: "release" });
     };
     const noMenu = (e: Event) => e.preventDefault();

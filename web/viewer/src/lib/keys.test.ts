@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { keysGoToHost, linuxKeyCode } from "./keys";
+import { type KeyInput, keyStep, keysGoToHost, linuxKeyCode } from "./keys";
 
 describe("keys", () => {
   it.each([
@@ -56,5 +56,66 @@ describe("where keys go", () => {
     expect(keysGoToHost(el("item"))).toBe(false);
     expect(keysGoToHost(el("other"))).toBe(false);
     document.body.innerHTML = "";
+  });
+});
+
+describe("keys held on the host", () => {
+  const event = (type: "keydown" | "keyup", code: string, over: Partial<KeyInput> = {}) => ({
+    type,
+    code,
+    repeat: false,
+    ctrlKey: false,
+    altKey: false,
+    ...over,
+  });
+  /** Runs the events; what goes to the host, as "+30" and "-30". */
+  const run = (events: [KeyInput, boolean?][], mac = false) => {
+    let held: readonly number[] = [];
+    const sent = events.flatMap(([e, toHost = true]) => {
+      const step = keyStep(held, e, toHost, mac);
+      held = step.held;
+      return step.messages.map((m) => `${m.p ? "+" : "-"}${m.c}`);
+    });
+    return { held, sent };
+  };
+
+  it("lets go of what the host has down, wherever the focus is by then", () => {
+    const chord = { ctrlKey: true, altKey: true };
+    const { held, sent } = run([
+      [event("keydown", "ControlLeft")],
+      [event("keydown", "AltLeft", { ctrlKey: true })],
+      // Goes into the toolbar.
+      [event("keydown", "KeyT", chord)],
+      [event("keyup", "KeyT", chord), false],
+      [event("keyup", "AltLeft", { ctrlKey: true }), false],
+      [event("keyup", "ControlLeft"), false],
+    ]);
+    expect(sent).toEqual(["+29", "+56", "-56", "-29"]);
+    expect(held).toEqual([]);
+  });
+
+  it("sends nothing of keys pressed in the session's own controls", () => {
+    expect(run([[event("keydown", "Enter"), false], [event("keyup", "Enter")]]).sent).toEqual([]);
+  });
+
+  it("leaves the repeating to the host", () => {
+    const again = keyStep([30], event("keydown", "KeyA", { repeat: true }), true, false);
+    expect(again).toEqual({ held: [30], messages: [], handled: true });
+  });
+
+  it("lets go with Cmd what macOS never reports, but no modifier", () => {
+    const events: [KeyInput][] = [
+      [event("keydown", "ShiftLeft")],
+      [event("keydown", "MetaLeft")],
+      [event("keydown", "KeyC")],
+      [event("keydown", "KeyC")],
+      [event("keyup", "MetaLeft")],
+    ];
+    expect(run(events, true)).toEqual({
+      sent: ["+42", "+125", "+46", "-46", "+46", "-46", "-125"],
+      held: [42],
+    });
+    // Elsewhere the keyup comes: a key held through Meta stays down.
+    expect(run(events).held).toEqual([42, 46]);
   });
 });

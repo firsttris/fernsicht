@@ -4,6 +4,8 @@
  * the host's keyboard layout decides what they type, as with a real
  * keyboard plugged into it.
  */
+import type { FromBrowser } from "./bindings/FromBrowser";
+
 const KEYS: Record<string, number> = {
   Escape: 1,
   Minus: 12,
@@ -120,4 +122,57 @@ export function keysGoToHost(target: EventTarget | null): boolean {
     return false;
   }
   return !target.closest("button, a[href], input, select, textarea");
+}
+
+/** A key pressed or let go on the host. */
+export type KeyMessage = Extract<FromBrowser, { t: "k" }>;
+
+/** What a key step needs of a `KeyboardEvent`. */
+export interface KeyInput {
+  type: string;
+  code: string;
+  repeat: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+}
+
+const META: ReadonlySet<number> = new Set([125, 126]);
+/** Ctrl, Shift, Alt and Meta, left and right. */
+const MODIFIERS: ReadonlySet<number> = new Set([29, 42, 54, 56, 97, 100, ...META]);
+
+/**
+ * One keyboard event against the keys held on the host (Linux codes).
+ * `toHost`: the key was pressed where keys go to the host. A press counts
+ * only there; letting go of a key the host has down always does, also when
+ * the focus moved meanwhile (Ctrl+Alt+T into the toolbar). `mac`: macOS
+ * reports no keyup for keys let go while Cmd is down, so they go with it.
+ * `handled`: the browser must not act on the event itself.
+ */
+export function keyStep(
+  held: readonly number[],
+  e: KeyInput,
+  toHost: boolean,
+  mac: boolean,
+): { held: readonly number[]; messages: KeyMessage[]; handled: boolean } {
+  const ignored = { held, messages: [], handled: false };
+  const c = linuxKeyCode(e.code);
+  if (c === undefined) return ignored;
+  const up = (codes: readonly number[]) => codes.map((c): KeyMessage => ({ t: "k", c, p: false }));
+  if (e.type === "keyup") {
+    if (!held.includes(c)) return ignored;
+    const stuck = mac && META.has(c) ? held.filter((k) => !MODIFIERS.has(k)) : [];
+    const gone = [...stuck, c];
+    return { held: held.filter((k) => !gone.includes(k)), messages: up(gone), handled: true };
+  }
+  if (!toHost) return ignored;
+  // Ctrl+Alt+F shows and hides the toolbar, Ctrl+Alt+T goes into it.
+  if (e.ctrlKey && e.altKey && (e.code === "KeyF" || e.code === "KeyT")) return ignored;
+  if (e.repeat) return { held, messages: [], handled: true };
+  // Down again without having come up (Cmd+C twice on macOS): up first.
+  const again = held.includes(c);
+  return {
+    held: again ? held : [...held, c],
+    messages: [...(again ? up([c]) : []), { t: "k", c, p: true }],
+    handled: true,
+  };
 }

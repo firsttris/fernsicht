@@ -3,10 +3,7 @@
  * host. Those keyboards report characters, not keys, so the host's keyboard
  * layout decides which key (and Shift or AltGr) makes a character.
  */
-import type { FromBrowser } from "./bindings/FromBrowser";
-
-/** A key pressed or let go on the host. */
-export type KeyMessage = Extract<FromBrowser, { t: "k" }>;
+import type { KeyMessage } from "./keys";
 
 export type HostLayout = "de" | "us";
 
