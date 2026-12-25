@@ -135,7 +135,8 @@ The browser keeps what it remembers per address: one remembered over
   your finger moves the pointer like on a touchpad, which is easier for
   small targets. In Gaming mode this always applies (phones have no
   pointer capture).
-- **On-screen keyboard:** keyboard icon in the toolbar. What you type is
+- **On-screen keyboard:** the keyboard icon in the toolbar opens and
+  closes it. What you type is
   sent to the host as key presses, word suggestions included. The picture
   shrinks to the part above the keyboard. For the typing the
   viewer assumes that the host uses the keyboard layout of the browser

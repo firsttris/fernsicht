@@ -20,6 +20,20 @@ export function useTouchScreen(): boolean {
 }
 
 /**
+ * The toolbar's keyboard button: closes the keyboard, or opens it. Android's
+ * back button closes it and leaves the focus in the field, where another
+ * `focus()` does nothing: so out of it first.
+ * `open`: the keyboard covers part of the page.
+ */
+export function toggleKeyboard(field: HTMLInputElement | null, touch: boolean, open: boolean) {
+  if (!field) return;
+  const focused = document.activeElement === field;
+  field.blur();
+  // Without a touch screen there is no keyboard to see: the focus decides.
+  if (!focused || (touch && !open)) field.focus();
+}
+
+/**
  * The on-screen keyboard's target: an almost invisible text field. What
  * the keyboard writes into it goes to the host as key presses (phone
  * keyboards report text, not keys); hardware keys still go the usual way.
@@ -40,6 +54,7 @@ export function TextInput({
     before.current = SENTINEL;
   };
   return (
+    // 16 px text (`text-base`): iOS zooms into fields with smaller.
     <input
       ref={input}
       data-keys-to-host
@@ -49,7 +64,7 @@ export function TextInput({
       autoCorrect="off"
       spellCheck={false}
       defaultValue={SENTINEL}
-      className="fixed bottom-0 left-0 h-px w-px opacity-0"
+      className="fixed bottom-0 left-0 h-px w-px text-base opacity-0"
       onInput={(e) => {
         const el = e.currentTarget;
         const { backspaces, text } = diffText(before.current, el.value);

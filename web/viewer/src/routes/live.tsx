@@ -27,7 +27,7 @@ import { useVisiblePart } from "../lib/viewport";
 import { t } from "../strings";
 import { useConnectionPhase } from "./connection-phase";
 import { RemoteScreen } from "./remote-screen";
-import { TextInput, useTouchScreen } from "./text-input";
+import { TextInput, toggleKeyboard, useTouchScreen } from "./text-input";
 
 export function LiveSessionPage({
   session,
@@ -129,7 +129,11 @@ export function LiveSessionPage({
       onFullscreenChange={document.fullscreenEnabled ? setFullscreen : undefined}
       monitors={monitors}
       onSelectMonitor={(i) => session.send({ t: "monitor", i })}
-      onShowKeyboard={session.viewOnly ? undefined : () => keyboard.current?.focus()}
+      onShowKeyboard={
+        session.viewOnly
+          ? undefined
+          : () => toggleKeyboard(keyboard.current, touch, visible !== null)
+      }
       touchMode={touch && !session.viewOnly ? touchMode : undefined}
       onTouchModeChange={setTouchMode}
       zoomed={zoom.scale > 1}

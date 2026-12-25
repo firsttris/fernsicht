@@ -2,13 +2,14 @@
  * The viewer served by a host: PIN, a live WebRTC session (with fakes for
  * the browser's WebRTC objects), input to the host, the host's pointer.
  */
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadRemembered, prove, saveRemembered } from "../lib/browser";
 import { currentSession } from "../lib/host";
 import { FakePeerConnection, installFakes } from "../test-rtc";
 import { renderViewer } from "../test-utils";
+import { toggleKeyboard } from "./text-input";
 
 let pinOk = true;
 let pairing = true;
@@ -438,6 +439,51 @@ describe("Web-Viewer am Host", () => {
     expect(sentKeys().slice(-2)).toEqual(["+14", "-14"]);
     fireEvent.keyDown(field, { key: "Enter", code: "" });
     expect(sentKeys().slice(-2)).toEqual(["+28", "-28"]);
+  });
+
+  it("takes text, not guessed keys, from the iPhone's keyboard", async () => {
+    const { pc } = await connected();
+    fireEvent.click(screen.getByRole("button", { name: "Bildschirmtastatur" }));
+    const field = screen.getByLabelText("Text an den Host");
+    const sentKeys = () =>
+      pc.channel.sent.filter((m) => m.t === "k").map((m) => `${m.p ? "+" : "-"}${m.c}`);
+    // Safari names a key for the character; the text field tells which it was.
+    expect(fireEvent.keyDown(field, { key: "h", code: "KeyH" })).toBe(true);
+    fireEvent.input(field, { target: { value: "\u200b\u200bh" } });
+    fireEvent.keyUp(field, { key: "h", code: "KeyH" });
+    expect(sentKeys()).toEqual(["+35", "-35"]);
+    // Enter and Backspace go as keys, once, and leave the field alone.
+    for (const [key, code] of [
+      ["Enter", 28],
+      ["Backspace", 14],
+    ] as const) {
+      expect(fireEvent.keyDown(field, { key, code: key })).toBe(false);
+      fireEvent.keyUp(field, { key, code: key });
+      expect(sentKeys().slice(2)).toEqual([`+${code}`, `-${code}`]);
+      pc.channel.sent.splice(-2);
+    }
+  });
+
+  it("opens and closes the on-screen keyboard with one button", async () => {
+    await connected();
+    const button = screen.getByRole("button", { name: "Bildschirmtastatur" });
+    const field = screen.getByLabelText("Text an den Host");
+    fireEvent.click(button);
+    expect(field).toHaveFocus();
+    fireEvent.click(button);
+    expect(field).not.toHaveFocus();
+  });
+
+  it("opens the keyboard again that Android's back button closed", () => {
+    render(<input aria-label="field" />);
+    const field = screen.getByLabelText<HTMLInputElement>("field");
+    const focused = vi.fn();
+    field.addEventListener("focus", focused);
+    toggleKeyboard(field, true, false);
+    toggleKeyboard(field, true, false);
+    expect(focused).toHaveBeenCalledTimes(2);
+    toggleKeyboard(field, true, true);
+    expect(field).not.toHaveFocus();
   });
 
   it("keeps the keys of its own toolbar", async () => {

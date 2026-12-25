@@ -109,6 +109,10 @@ export function linuxKeyCode(code: string): number | undefined {
   return undefined;
 }
 
+/** Whether `target` is the field the on-screen keyboard types into. */
+export const inTextField = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest("[data-keys-to-host]") !== null;
+
 /**
  * Whether a key pressed with the focus on `target` goes to the host: yes
  * on the picture and the page itself (and the field the on-screen keyboard
@@ -117,7 +121,7 @@ export function linuxKeyCode(code: string): number | undefined {
  */
 export function keysGoToHost(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return true;
-  if (target.closest("[data-keys-to-host]")) return true;
+  if (inTextField(target)) return true;
   if (target.closest("[role=toolbar], [role=menu], [role=dialog], [role=radiogroup]")) {
     return false;
   }

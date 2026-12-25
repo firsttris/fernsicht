@@ -91,6 +91,28 @@ export function typeText(text: string, layout: HostLayout): KeyMessage[] {
   return out;
 }
 
+/** Keys that write text without being a character themselves: an accent's
+ * dead key, an input method's, and what Android's keyboards call all keys. */
+const WRITING: ReadonlySet<string> = new Set(["Dead", "Process", "Unidentified"]);
+
+/**
+ * Whether a key pressed in the text field only writes into it: the field's
+ * `input` event then tells what. Safari gives the keys of its on-screen
+ * keyboard a `code` guessed from the character, so the key alone would type
+ * something else on the host ("?" as "ß" without Shift). Enter, Backspace
+ * and combinations go as keys.
+ */
+export function writesText(e: {
+  key: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+  isComposing: boolean;
+}): boolean {
+  if (e.isComposing || WRITING.has(e.key)) return true;
+  return [...e.key].length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey;
+}
+
 /** Presses and releases one key. */
 export function tapKey(code: number): KeyMessage[] {
   return [

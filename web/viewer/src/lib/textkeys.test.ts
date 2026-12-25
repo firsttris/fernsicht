@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BACKSPACE, diffText, guessLayout, tapKey, typeText } from "./textkeys";
+import { BACKSPACE, diffText, guessLayout, tapKey, typeText, writesText } from "./textkeys";
 
 const keys = (events: Record<string, unknown>[]) =>
   events.map((e) => `${e.p ? "+" : "-"}${e.c as number}`).join(" ");
@@ -52,5 +52,31 @@ describe("helpers", () => {
     expect(guessLayout([])).toBe("us");
     // Browsers (and test stubs) that report no usable language.
     expect(guessLayout([undefined, null])).toBe("us");
+  });
+});
+
+describe("keys pressed in the text field", () => {
+  const key = (key: string, over = {}) => ({
+    key,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    isComposing: false,
+    ...over,
+  });
+
+  it("only write, if they make a character", () => {
+    for (const k of ["a", "?", " ", "ß", "Dead", "Unidentified"]) {
+      expect(writesText(key(k)), k).toBe(true);
+    }
+    expect(writesText(key("Enter", { isComposing: true }))).toBe(true);
+  });
+
+  it("go as keys otherwise", () => {
+    for (const k of ["Enter", "Backspace", "ArrowLeft", "Shift"]) {
+      expect(writesText(key(k)), k).toBe(false);
+    }
+    expect(writesText(key("c", { ctrlKey: true }))).toBe(false);
+    expect(writesText(key("v", { metaKey: true }))).toBe(false);
   });
 });

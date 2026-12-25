@@ -12,7 +12,8 @@ import {
   toAbsolute,
   wheelStep,
 } from "../lib/input";
-import { keyStep, keysGoToHost } from "../lib/keys";
+import { inTextField, keyStep, keysGoToHost } from "../lib/keys";
+import { writesText } from "../lib/textkeys";
 import { type TouchMode, type Zoom, createTouchController } from "../lib/touch";
 
 /** Gamepads: polled once per frame (the API has no events for changes).
@@ -135,6 +136,8 @@ export function useRemoteInput(
     let keys: readonly number[] = [];
     const onKey = (e: KeyboardEvent) => {
       if (session.viewOnly) return;
+      // The on-screen keyboard's text field sends what is written itself.
+      if (e.type === "keydown" && inTextField(e.target) && writesText(e)) return;
       const step = keyStep(keys, e, keysGoToHost(e.target), mac);
       keys = step.held;
       if (step.handled) e.preventDefault();
