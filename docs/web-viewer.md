@@ -136,7 +136,8 @@ The browser keeps what it remembers per address: one remembered over
   small targets. In Gaming mode this always applies (phones have no
   pointer capture).
 - **On-screen keyboard:** keyboard icon in the toolbar. What you type is
-  sent to the host as key presses, word suggestions included. For this the
+  sent to the host as key presses, word suggestions included. The picture
+  shrinks to the part above the keyboard. For the typing the
   viewer assumes that the host uses the keyboard layout of the browser
   language (German or US).
 - Portrait and landscape both work; the video adapts when you rotate the

@@ -23,6 +23,7 @@ import {
   summarize,
 } from "../lib/host";
 import { NO_ZOOM, type TouchMode, type Zoom } from "../lib/touch";
+import { useVisiblePart } from "../lib/viewport";
 import { t } from "../strings";
 import { useConnectionPhase } from "./connection-phase";
 import { RemoteScreen } from "./remote-screen";
@@ -52,6 +53,7 @@ export function LiveSessionPage({
   const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
   const keyboard = useRef<HTMLInputElement>(null);
   const touch = useTouchScreen();
+  const visible = useVisiblePart();
 
   // The overlay, once per second; the host's share comes on the channel.
   useEffect(() => {
@@ -110,6 +112,7 @@ export function LiveSessionPage({
   return (
     <SessionView
       overVideo
+      visible={visible}
       session={{
         deviceName: session.hostName,
         width: size.width,

@@ -190,6 +190,12 @@ describe("SessionView", () => {
     expect(onDisconnect).toHaveBeenCalledOnce();
   });
 
+  it("stays above the on-screen keyboard", () => {
+    setup({ visible: { top: 40, height: 300 } });
+    const page = screen.getByRole("toolbar").closest<HTMLElement>(".h-dvh")!;
+    expect(page).toHaveStyle({ height: "300px", transform: "translateY(40px)" });
+  });
+
   it("toggles sound", async () => {
     const { user } = setup();
     await user.click(screen.getByRole("button", { name: "Ton ausschalten" }));

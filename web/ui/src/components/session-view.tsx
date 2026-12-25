@@ -25,6 +25,8 @@ import { SendKeysMenu } from "./send-keys";
 export interface SessionViewProps {
   /** The picture is in this page, under the toolbar. */
   overVideo?: boolean;
+  /** The part of the page to stay in (above the on-screen keyboard), CSS px. */
+  visible?: { top: number; height: number } | null;
   session: SessionInfo;
   stats: SessionStats | undefined;
   mode: SessionMode;
@@ -80,6 +82,7 @@ export function SessionView({
   onFullscreenChange,
   onDisconnect,
   overVideo = false,
+  visible,
   children,
 }: SessionViewProps) {
   const [chromeVisible, setChromeVisible] = useState(true);
@@ -122,6 +125,9 @@ export function SessionView({
       // The bars lie on the picture there: dark, as the picture's frame.
       data-theme={overVideo ? "dark" : undefined}
       className="relative h-dvh overflow-hidden bg-stage text-foreground"
+      style={
+        visible ? { height: visible.height, transform: `translateY(${visible.top}px)` } : undefined
+      }
     >
       <div
         className="absolute inset-0 flex items-center justify-center bg-stage"
