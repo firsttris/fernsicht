@@ -153,7 +153,8 @@ With several GPUs, Vulkan runs on the one that holds the pictures; `FERNSICHT_VU
 a device name) overrides that.
 
 The Vulkan renderer draws NV12 or P010 as RGB, letterboxed, with the host's pointer and the window's
-panels on top. No path copies the picture through the CPU:
+panels on top. The picture gets there without a CPU copy (where the import or export fails, it goes
+through the CPU):
 
 | Decoder | Way into Vulkan | Cost at 1080p |
 |---|---|---|

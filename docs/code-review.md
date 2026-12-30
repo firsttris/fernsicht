@@ -65,7 +65,8 @@ FFmpeg's limits on the next latency step.
 ### A7 · A render error after acquiring a swapchain image loses the image
 
 - **Status:** fixed. All work that can fail happens before the image is acquired, and acquiring
-  waits at most 100 ms.
+  waits at most 100 ms. Left: a failed submit after acquire (device lost) still loses the image,
+  but then the renderer is broken anyway.
 
 ### A8 · Use-after-free when the client exits on Wayland
 
@@ -455,7 +456,7 @@ measured. Security findings were added with their fix.
 | E7 | Dead UI and code | fixed: removed; paired devices can be removed in the settings |
 | E8 | German terminal output, missing `--help` texts | fixed: terminal output is English, the interface stays German |
 | E9 | Unknown flag bits handled unevenly; FEC settings unvalidated | fixed: every packet kind refuses unknown bits; `Packetizer::new` validates |
-| E10 | CI: unpinned actions, redundant runs, unchecked `appimagetool` | fixed: pinned, `contents: read`, only the affected jobs; `scripts/check.sh` runs them locally |
+| E10 | CI: unpinned actions, redundant runs, unchecked `appimagetool` | fixed: pinned (the owner's reusable workflows stay on `@v1`), `contents: read`, only the affected jobs; `scripts/check.sh` runs them locally |
 | E11 | Old dependencies, MSRV unchecked, no JS linter | fixed: updated, MSRV checked in CI, Biome |
 | E12 | Inconsistent names | fixed: `fernsicht-host-agent.service`, the app's UI in `web/client-ui`, Super key |
 | E13 | Classes in the web viewer | fixed: pure steps and closures |

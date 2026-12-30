@@ -6,7 +6,7 @@ description: >-
 # Status
 
 Fernsicht streams picture, sound and input between your computers and to browsers. In the LAN it
-takes about 10 ms from screen to screen, without the monitor's own delay
+takes about 10 ms from screen to screen at 1080p60, without the monitor's own delay
 ([performance](performance.md)).
 
 ✅ means built and covered by automatic tests, not necessarily [tried by a person](#seen-working-live).

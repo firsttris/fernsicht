@@ -213,7 +213,7 @@ sudo usermod -aG render "$USER"
 `setup-runner.sh`.
 
 **The GPU resets during a VAAPI test (AMD).** Mesa 26.2 with Linux 7.3 hangs the video encoder
-("Failed to map output buffers", then `vcn_unified` ring timeouts and a GPU reset in `journalctl -k`).
+when an encoder is made anew at a size used before ("Failed to map output buffers", then `vcn_unified` ring timeouts and a GPU reset in `journalctl -k`).
 The runner image therefore pins Mesa (`MESA_VERSION` in `dev/runner/Containerfile`, 26.0.3 from
 Fedora 44), and the affected test skips itself on that combination.
 
