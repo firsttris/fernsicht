@@ -20,18 +20,16 @@
   object-fit: contain;
 }
 
-/* The install command in the closing block: as wide as the text, wrapping on a phone */
+/* The install command in the closing block: as wide as the text, wrapping instead of scrolling */
 .sl-markdown-content .showcase-hero .expressive-code {
   max-width: 40rem;
   margin: 0 auto 1.4rem;
   text-align: left;
 }
 
-@media screen and (max-width: 29.99em) {
-  .sl-markdown-content .showcase-hero .expressive-code pre code .code {
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
+.sl-markdown-content .showcase-hero .expressive-code pre code .code {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* The logo is drawn in white (as the app's icon), so it sits on a dark tile in the light header */
