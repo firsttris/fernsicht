@@ -1,3 +1,8 @@
+---
+description: >-
+  How the Fernsicht host reads the screen with KMS, how to run it by hand, troubleshooting and limits.
+---
+
 # KMS capture
 
 The host agent can grab the screen directly over KMS (`--capture kms`). It

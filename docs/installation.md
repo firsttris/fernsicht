@@ -1,3 +1,8 @@
+---
+description: >-
+  Install Fernsicht on Linux: the AppImage, sharing a computer, the host as a systemd service, building from source and uninstalling.
+---
+
 # Installing Fernsicht
 
 ## With the AppImage (recommended)

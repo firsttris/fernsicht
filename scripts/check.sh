@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Everything CI checks that runs on a machine without a GPU, in one go:
 # green here before every push (CLAUDE.md). Stops at the first failure.
-# The shell scripts and the docs are checked when the tools are installed
-# (or given as SHELLCHECK and MKDOCS); --quick leaves out the end-to-end and
-# browser tests.
+# The shell scripts are checked when shellcheck is installed (or given as
+# SHELLCHECK); --quick leaves out the end-to-end and browser tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 quick=false
@@ -51,9 +50,12 @@ if [[ -n "$shellcheck" ]]; then
     step "Shell scripts"
     "$shellcheck" packaging/*.sh scripts/*.sh dev/*.sh dev/runner/*.sh
 fi
-zensical=${ZENSICAL:-$(command -v zensical || true)}
-if [[ -n "$zensical" ]]; then
-    step "Documentation"
-    "$zensical" build --strict   # into site/, which .gitignore leaves out
-fi
+step "Documentation website"
+(
+    cd website
+    bun install --frozen-lockfile
+    bun run build
+    bun run typecheck
+    bun run check:dist
+)
 step "All green"

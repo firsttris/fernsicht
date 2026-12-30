@@ -1,3 +1,8 @@
+---
+description: >-
+  Use the Fernsicht app: find and pair computers, run sessions, video window keys, gaming mode, monitors and settings.
+---
+
 # The app
 
 The Fernsicht app lists the computers in your network, pairs with them and starts sessions. The

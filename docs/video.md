@@ -1,3 +1,8 @@
+---
+description: >-
+  The video path in Fernsicht: capture, conversion, encoders, codec negotiation, decoders and the Vulkan renderer.
+---
+
 # Video path
 
 From the framebuffer on the host to the window on the client, the picture stays in GPU memory. This

@@ -1,3 +1,8 @@
+---
+description: >-
+  How Fernsicht pairs devices with SPAKE2, encrypts sessions with Noise IK and protects the web viewer.
+---
+
 # Security
 
 Only devices you paired can connect, and everything they exchange is encrypted and authenticated. The

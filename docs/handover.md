@@ -1,3 +1,8 @@
+---
+description: >-
+  Where the work on Fernsicht stands: machines, what has been seen working live, what has not, and how to go on.
+---
+
 # Handover notes
 
 Where the work stands and how to pick it up: for the next session, human or agent.

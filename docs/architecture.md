@@ -1,3 +1,8 @@
+---
+description: >-
+  The Fernsicht pipeline from screen to screen: capture, encoding, network, decoding, threads and latency measurement.
+---
+
 # Architecture
 
 Fernsicht is two programs and a protocol between them. The host reads the screen, encodes it and

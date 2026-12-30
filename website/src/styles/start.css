@@ -1,0 +1,42 @@
+/* What the start page (docs/index.md) needs beyond @speicherstadt/docs. */
+
+/* Six cards: three columns on the desktop instead of a half-empty second row */
+@media screen and (min-width: 60em) {
+  .showcase-cards.showcase-cards--sechs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* The feature rows show the screenshots at 16:10, the phone in landscape whole */
+.sl-markdown-content .showcase-feature .showcase-shot img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.sl-markdown-content .showcase-feature .showcase-shot--ganz img {
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
+/* The install command in the closing block: as wide as the text, wrapping on a phone */
+.sl-markdown-content .showcase-hero .expressive-code {
+  max-width: 40rem;
+  margin: 0 auto 1.4rem;
+  text-align: left;
+}
+
+@media screen and (max-width: 29.99em) {
+  .sl-markdown-content .showcase-hero .expressive-code pre code .code {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+}
+
+/* The logo is drawn in white (as the app's icon), so it sits on a dark tile in the light header */
+:root[data-theme="light"] .site-title img {
+  background: #18181b;
+  border-radius: 6px;
+  padding: 2px;
+}

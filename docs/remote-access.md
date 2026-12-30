@@ -1,3 +1,8 @@
+---
+description: >-
+  Reach your Fernsicht host from outside your home network today: Tailscale, Cloudflare WARP or port forwarding.
+---
+
 # Remote access
 
 Fernsicht is built for the LAN. Over the internet it works today through a VPN that makes your

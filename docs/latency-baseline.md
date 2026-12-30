@@ -1,3 +1,8 @@
+---
+description: >-
+  How the latency comparison of Fernsicht with Sunshine and Moonlight is measured.
+---
+
 # Latency baseline: Sunshine/Moonlight (phase 0)
 
 The target for phase 1 is glass-to-glass < 20 ms at 1080p60 on the LAN.

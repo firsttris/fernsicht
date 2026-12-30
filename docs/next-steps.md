@@ -1,3 +1,8 @@
+---
+description: >-
+  The next things to build in Fernsicht: what each one is worth to users and how much effort it takes.
+---
+
 # Next steps
 
 What would come next, in a sensible order. The findings of the

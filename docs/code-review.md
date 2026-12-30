@@ -1,3 +1,8 @@
+---
+description: >-
+  Open and fixed findings of the review of the whole code base: bugs, security, performance and clean-up.
+---
+
 # Code review
 
 A review of the whole code base (2026-10-11, commit `eace1a2`): correctness, performance, security,

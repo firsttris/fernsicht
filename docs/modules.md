@@ -1,3 +1,8 @@
+---
+description: >-
+  Every Rust crate, app and web package of Fernsicht and how they fit together.
+---
+
 # Modules
 
 The repository is a Cargo workspace for the Rust side and a Bun workspace for the web side.

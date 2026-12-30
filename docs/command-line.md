@@ -1,3 +1,8 @@
+---
+description: >-
+  Every option of fernsicht-host-agent and fernsicht-client, the command line programs behind the app.
+---
+
 # Command line
 
 Both programs work without the app. The app and the host service use the same options.

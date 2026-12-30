@@ -15,6 +15,5 @@ fuzz/coverage/
 web/e2e/test-results/
 web/e2e/playwright-report/
 
-# Documentation (requirements-docs.txt, zensical build)
-.venv/
-site/
+# Documentation website (website/): dist/ and node_modules/ are ignored above
+website/.astro/

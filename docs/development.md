@@ -1,3 +1,8 @@
+---
+description: >-
+  Build Fernsicht: dev container, feature flags, checks, screenshots, documentation and releases.
+---
+
 # Development
 
 How to build Fernsicht from source, run it without installing, check changes and make a release.
@@ -147,16 +152,20 @@ images.
 
 ## Documentation
 
-These pages are built with [Zensical](https://zensical.org/), the successor of MkDocs Material,
-which reads `mkdocs.yml` as it is, and published to GitHub Pages by the **Docs** workflow on every
-push to `main`; in pull requests the workflow only builds. The home page (`index.md`) is the product
-page with the screenshots, `overview.md` lists every page; `overrides/main.html` adds the link
-preview (Open Graph) to every page. Locally:
+These pages are built from `docs/` by `website/` (Astro Starlight with
+[`@speicherstadt/docs`](https://github.com/Speicherstadt/bausteine/tree/main/packages/docs)). The
+**Docs** workflow publishes them on GitHub Pages on every push to `main`; in pull requests it only
+builds and checks.
+
+- A new page needs a `description:` in its front matter and an entry in `website/src/nav.ts`.
+- The start page (`index.md`) and the overview (`overview.md`) also exist in German (`docs/de/`);
+  change both together.
 
 ```sh
-python -m venv .venv && . .venv/bin/activate
-pip install -r requirements-docs.txt
-zensical serve      # http://127.0.0.1:8000
+cd website
+bun install
+bun run dev                              # preview, http://localhost:4321/fernsicht/
+bun run build && bun run check:dist      # what CI checks: links, anchors, descriptions
 ```
 
 ## Releases

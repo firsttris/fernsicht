@@ -1,3 +1,8 @@
+---
+description: >-
+  Find your way through the Fernsicht documentation: install, connect, understand how it works and how to develop it.
+---
+
 # Overview
 
 Fernsicht is a self-hosted remote desktop and game streaming tool for Linux, written in Rust. It

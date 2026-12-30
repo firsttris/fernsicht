@@ -1,3 +1,8 @@
+---
+description: >-
+  Control your Linux computer from any browser in the LAN, including phones and tablets with gestures and an on-screen keyboard.
+---
+
 # Web viewer
 
 The web viewer lets you use a Fernsicht host from a browser, without

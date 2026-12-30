@@ -1,3 +1,8 @@
+---
+description: >-
+  Set up a machine as a self-hosted GitHub runner for Fernsicht's GPU tests.
+---
+
 # GPU runners
 
 This guide sets up a Bazzite machine so that

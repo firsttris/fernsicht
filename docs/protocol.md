@@ -1,3 +1,8 @@
+---
+description: >-
+  Fernsicht's UDP protocol: packets, forward error correction, pacing, clock sync, reliable input and sound.
+---
+
 # Protocol
 
 Host and client talk over one UDP port (47800 by default) with their own compact protocol. It is

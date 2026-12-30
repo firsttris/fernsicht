@@ -1,3 +1,8 @@
+---
+description: >-
+  What Fernsicht can do today, what has been seen working live on which machines, and what is not built yet.
+---
+
 # Status
 
 What is built, phase by phase. "Done" means implemented and covered by automatic tests; what has not

@@ -1,3 +1,8 @@
+---
+description: >-
+  Latency measurements of Fernsicht, what is already state of the art and what can still get faster.
+---
+
 # Performance
 
 Where Fernsicht can still get faster and better. As of 2026-10-10: what
