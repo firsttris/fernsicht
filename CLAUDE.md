@@ -10,6 +10,10 @@ levels, `performance.md` and `next-steps.md` for what is planned. `handover.md` 
 what has been seen working live and what has not. `code-review.md` lists the open review findings;
 work through them from top to bottom and set each one's status when it is done.
 
+Keep the docs as short as possible and as long as needed. The start page (`docs/index.md`) and the
+overview exist in English and German (`docs/de/`): change both in the same pull request. Use the
+`docs-review` skill (`.agents/skills/`) for every change to Markdown; a new page goes into `website/src/nav.ts`.
+
 ## Reference implementations
 
 Base low-level details on the sources and specifications, not on memory:
@@ -95,7 +99,7 @@ bun run check && bun run --filter '*' typecheck && bun run test
 bun run --filter @fernsicht/client-ui build  # the app needs the built UI
 cd apps/desktop && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 shellcheck packaging/*.sh scripts/*.sh dev/*.sh dev/runner/*.sh
-zensical build --strict                      # when docs/, overrides/ or mkdocs.yml changed
+(cd website && bun install --frozen-lockfile && bun run build && bun run typecheck && bun run check:dist)  # when docs/ or website/ changed
 ```
 
 Code behind the `vaapi`, `nvidia`, `kms` and `window` features is only checked where its

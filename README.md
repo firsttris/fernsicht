@@ -13,7 +13,7 @@ AMD, Intel and NVIDIA, Wayland and X11, AV1, HEVC and H.264 in hardware, end-to-
 [![GPU](https://github.com/firsttris/fernsicht/actions/workflows/gpu.yml/badge.svg)](https://github.com/firsttris/fernsicht/actions/workflows/gpu.yml)
 [![Release](https://img.shields.io/github/v/release/firsttris/fernsicht?logo=github&label=release)](https://github.com/firsttris/fernsicht/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-firsttris.github.io%2Ffernsicht-4f46e5?logo=zensical&logoColor=white)](https://firsttris.github.io/fernsicht/)
+[![Docs](https://img.shields.io/badge/docs-firsttris.github.io%2Ffernsicht-4f46e5?logo=astro&logoColor=white)](https://firsttris.github.io/fernsicht/)
 [![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-lightgrey?logo=linux&logoColor=white)](https://github.com/firsttris/fernsicht/releases/latest)
 
 [Why?](#why-fernsicht) •
@@ -273,7 +273,7 @@ Build features, the test layers, the GPU runners and the release flow are in
 | `web/` | `client-ui` (the app's interface), `viewer` (the web viewer), `ui` (shared components), `e2e` (Playwright) |
 | `tests/`, `fuzz/` | Host and client through an impaired network, cargo-fuzz targets |
 | `packaging/` | AppImage, the host's archive, .deb and .rpm, install scripts, systemd unit |
-| `docs/` | The documentation, built with Zensical |
+| `docs/`, `website/` | The documentation and its website (Astro Starlight) |
 
 ## Contributing
 
