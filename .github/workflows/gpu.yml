@@ -13,6 +13,8 @@ on:
       - "tests/**"
       - "Cargo.*"
       - "dev/**"
+      - "scripts/annotate-failures.sh"
+      - "scripts/ci-changes.sh"
       - ".github/workflows/gpu.yml"
   schedule:
     # Nightly, to catch Mesa/NVIDIA driver updates that break GPU code.

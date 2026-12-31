@@ -10,8 +10,9 @@
 //! falls behind. Any gap in the frame ids breaks the reference chain: the
 //! decoder then waits for a keyframe and the client asks the host for one.
 //!
-//! The threads live in `network`, `present` and `audio`; `config`, `hosts`,
-//! `input`, `monitors` and `summary` hold what an app hands in and gets back.
+//! The threads live in `network` and `present`, `audio` opens where the sound
+//! plays; `config`, `hosts`, `input`, `monitors` and `summary` hold what an app
+//! hands in and gets back.
 
 mod audio;
 mod clipboard;
@@ -87,7 +88,8 @@ const BUFFERS: usize = DECODE_QUEUE + 2;
 pub type PresenterFactory = Box<dyn FnOnce() -> Result<Box<dyn Presenter>, String> + Send>;
 
 /// Connects to `cfg.host` and streams until `stop`, the configured duration,
-/// or the host going away. Frames are decoded but not shown.
+/// or the session ending for good (a lost host is tried again for
+/// `cfg.reconnect_for`, see `reconnect`). Frames are decoded but not shown.
 pub fn run(cfg: ClientConfig, stop: Arc<AtomicBool>) -> anyhow::Result<RunSummary> {
     run_with(
         cfg,
