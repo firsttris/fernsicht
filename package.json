@@ -22,7 +22,7 @@
     "screenshots": "bash scripts/screenshots.sh"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.12",
     "@tauri-apps/cli": "^2.12.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
