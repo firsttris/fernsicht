@@ -56,9 +56,7 @@ const INFO_TIMEOUT_MS = 5000;
 /** What came back from `/api/info`: the host, a page without one (the demo,
  * the development server), or a host that refuses or does not answer. */
 export type HostAnswer =
-  | { kind: "host"; host: HostInfo }
-  | { kind: "none" }
-  | { kind: "failed"; error: ConnectErrorCode };
+  { kind: "host"; host: HostInfo } | { kind: "none" } | { kind: "failed"; error: ConnectErrorCode };
 
 /** Asks who serves this page. */
 export async function fetchHostInfo(): Promise<HostAnswer> {
