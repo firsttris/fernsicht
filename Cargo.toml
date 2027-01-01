@@ -44,7 +44,7 @@ drm = "0.15"
 libc = "0.2"
 libloading = "0.9"
 log = "0.4"
-quick-xml = { version = "0.42", features = ["serialize"] }
+quick-xml = { version = "0.43", features = ["serialize"] }
 naga = { version = "31", features = ["wgsl-in", "spv-out"] }
 raw-window-handle = "0.6"
 env_logger = "0.11"
@@ -64,9 +64,9 @@ spake2 = "0.4"
 socket2 = "0.6"
 # The client on Windows.
 png = "0.18"
-windows-sys = "0.61"
+windows-sys = "0.101"
 # The same with COM, for WASAPI.
-windows = "0.62"
+windows = "0.101"
 thiserror = "2"
 # TypeScript types for the app and the web viewer, from the Rust ones.
 ts-rs = "12.0.1"
